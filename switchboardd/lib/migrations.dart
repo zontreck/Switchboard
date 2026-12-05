@@ -345,6 +345,37 @@ CONSTRAINT `FKUser` FOREIGN KEY (`User`) REFERENCES `users`(`ID`) ON DELETE CASC
   String get migrationID => "0006_MkAuthTokenTable";
 }
 
+/// Extends the access token table so tokens can be listed, labelled and revoked.
+///
+/// - `TokenHash` stores a SHA-256 hash of the signed token, never the token itself.
+/// - `Revoked` / `RevokedAt` mark a token as revoked; a revoked token is refused even if its signature and expiry are valid.
+/// - Rows written before this migration cannot be matched to a token ID, so they are removed.
+class MIGAccessTokenRevocation implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute("DELETE FROM `AccessTokens`;");
+    await connection.execute('''
+      ALTER TABLE `AccessTokens`
+        DROP COLUMN `Token`,
+        MODIFY COLUMN `User` VARCHAR(64) NOT NULL,
+        MODIFY COLUMN `Expires` BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN `TokenHash` VARCHAR(64) NOT NULL DEFAULT '' AFTER `ID`,
+        ADD COLUMN `Scope` INT NOT NULL DEFAULT 0 AFTER `TokenHash`,
+        ADD COLUMN `Flags` INT NOT NULL DEFAULT 0 AFTER `Scope`,
+        ADD COLUMN `IssuedAt` BIGINT NOT NULL DEFAULT 0 AFTER `Flags`,
+        ADD COLUMN `LastUsed` BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN `Label` VARCHAR(255) NOT NULL DEFAULT '',
+        ADD COLUMN `Revoked` TINYINT(1) NOT NULL DEFAULT 0,
+        ADD COLUMN `RevokedAt` BIGINT NOT NULL DEFAULT 0,
+        ADD INDEX `IDX_AccessTokens_Expires` (`Expires`),
+        ADD INDEX `IDX_AccessTokens_Revoked` (`Revoked`);
+    ''');
+  }
+
+  @override
+  String get migrationID => "0007_AccessTokenRevocation";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -356,6 +387,7 @@ class Migrator {
     MIGAccessTokens(),
     MIGAccessTokens2(),
     MIGAuthTokens(),
+    MIGAccessTokenRevocation(),
   ];
 
   /// Executes all pending migrations.
@@ -391,10 +423,13 @@ class Migrator {
         print("> Executing Migration: ${migration.migrationID}");
         try {
           await migration.execute(conn);
-        } on MigrationExecutedException catch (mee, stack) {
+        } on MigrationExecutedException catch (_, stack) {
           print(stack);
         } catch (e) {
-          // Catch everything else.
+          // A genuine failure must not be recorded as executed, otherwise the
+          // schema silently diverges. Stop startup so it can be fixed.
+          print("[ERR] Migration ${migration.migrationID} failed: $e");
+          rethrow;
         }
 
         // Mark the migration as executed.

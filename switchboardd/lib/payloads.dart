@@ -213,16 +213,21 @@ class ServerUserResponse extends BasicResponse {
       super(ID: UUID.ZERO, Path: "", Success: false, Method: "", Reason: "") {
     decode(js);
 
-    user = js['user'];
-    displayName = js['displayName'];
-    alterCount = js['alter_count'];
-    accountLevel = js['level'];
-    id = UUID.parse(js['id']);
-    rootFolder = UUID.parse(js['root_folder']);
-    List<Map<String, dynamic>> lst = js['fields'];
+    // The user payload lives under `data`; fall back to the root for older replies.
+    final Map<String, dynamic> d = js['data'] is Map<String, dynamic>
+        ? js['data'] as Map<String, dynamic>
+        : js;
+    user = d['user'] ?? "";
+    displayName = d['displayName'] ?? "";
+    alterCount = d['alter_count'] ?? 0;
+    accountLevel = d['level'] ?? 0;
+    id = d['id'] == null ? UUID.ZERO : UUID.parse(d['id']);
+    rootFolder = d['root_folder'] == null
+        ? UUID.ZERO
+        : UUID.parse(d['root_folder']);
     fields = [];
-    for (var field in lst) {
-      fields.add(ServerField.decode(field));
+    for (var field in (d['fields'] as List? ?? const [])) {
+      fields.add(ServerField.decode(field as Map<String, dynamic>));
     }
   }
 
@@ -239,8 +244,8 @@ class ServerUserResponse extends BasicResponse {
       "displayName": displayName,
       "alter_count": alterCount,
       "level": accountLevel,
-      "id": id,
-      "root_folder": rootFolder,
+      "id": id.toString(),
+      "root_folder": rootFolder == UUID.ZERO ? null : rootFolder.toString(),
       "fields": lst,
     };
 
@@ -279,8 +284,8 @@ class ClientUser {
 
   factory ClientUser.deserialize(Map<String, dynamic> js) {
     UUID idx = UUID.ZERO;
-    if (js.containsKey("id")) {
-      idx = js['id'];
+    if (js['id'] is String && UUID.validate(js['id'])) {
+      idx = UUID.parse(js['id']);
     }
 
     String username = "";
@@ -692,5 +697,146 @@ class ServerAltersResponse extends BasicResponse {
     };
 
     return js;
+  }
+}
+
+/// A response carrying an arbitrary JSON `data` member.
+///
+/// Used by endpoints ported from the legacy PHP API, whose `data` shapes are
+/// kept identical so existing clients continue to decode them.
+class DataResponse extends BasicResponse {
+  dynamic data;
+
+  DataResponse({
+    required this.data,
+    required super.Success,
+    required super.Path,
+    required super.Method,
+    required super.ID,
+    required super.Reason,
+  });
+
+  DataResponse.fromJson(Map<String, dynamic> js)
+    : super(ID: UUID.ZERO, Success: false, Path: "", Method: "", Reason: "") {
+    decode(js);
+    data = js['data'];
+  }
+
+  @override
+  Map<String, dynamic> encode() {
+    var base = super.encode();
+    base['data'] = data;
+    return base;
+  }
+}
+
+/// Public information about an issued access token.
+///
+/// The token itself (and its hash) is never sent; only metadata needed to
+/// display and revoke sessions.
+class ServerAccessToken {
+  UUID id;
+  UUID user;
+  String username;
+  int scope;
+  int flags;
+  int issuedAt;
+  int expires;
+  int lastUsed;
+  String label;
+  bool revoked;
+  int revokedAt;
+
+  /// True when this is the token that made the request. Set by the server per response.
+  bool current;
+
+  ServerAccessToken({
+    required this.id,
+    required this.user,
+    required this.username,
+    required this.scope,
+    required this.flags,
+    required this.issuedAt,
+    required this.expires,
+    required this.lastUsed,
+    required this.label,
+    required this.revoked,
+    required this.revokedAt,
+    this.current = false,
+  });
+
+  bool get isExpired => expires <= TimeUtils.getUnixTimestamp();
+
+  /// A token is usable only when it is neither revoked nor expired.
+  bool get isActive => !revoked && !isExpired;
+
+  Map<String, dynamic> encode() {
+    return {
+      "id": id.toString(),
+      "user": user.toString(),
+      "username": username,
+      "scope": scope,
+      "flags": flags,
+      "issued": issuedAt,
+      "expires": expires,
+      "last_used": lastUsed,
+      "label": label,
+      "revoked": revoked,
+      "revoked_at": revokedAt,
+      "current": current,
+    };
+  }
+
+  static ServerAccessToken decode(Map<String, dynamic> js) {
+    return ServerAccessToken(
+      id: UUID.parse(js['id']),
+      user: UUID.parse(js['user']),
+      username: js['username'] ?? "",
+      scope: js['scope'] ?? 0,
+      flags: js['flags'] ?? 0,
+      issuedAt: js['issued'] ?? 0,
+      expires: js['expires'] ?? 0,
+      lastUsed: js['last_used'] ?? 0,
+      label: js['label'] ?? "",
+      revoked: js['revoked'] ?? false,
+      revokedAt: js['revoked_at'] ?? 0,
+      current: js['current'] ?? false,
+    );
+  }
+}
+
+/// Response for `/auth/tokens`: a list of access tokens.
+class ServerAccessTokensResponse extends BasicResponse {
+  List<ServerAccessToken> tokens;
+
+  ServerAccessTokensResponse({
+    required this.tokens,
+    required super.Success,
+    required super.Path,
+    required super.Method,
+    required super.ID,
+    required super.Reason,
+  });
+
+  ServerAccessTokensResponse.fromJson(Map<String, dynamic> js)
+    : tokens = [],
+      super(ID: UUID.ZERO, Success: false, Path: "", Method: "", Reason: "") {
+    decode(js);
+    final data = js['data'];
+    if (data is Map && data['tokens'] is List) {
+      for (var entry in data['tokens']) {
+        tokens.add(ServerAccessToken.decode(entry as Map<String, dynamic>));
+      }
+    }
+  }
+
+  @override
+  Map<String, dynamic> encode() {
+    var base = super.encode();
+    base['data'] = {
+      "count": tokens.length,
+      "tokens": tokens.map((t) => t.encode()).toList(),
+    };
+    return base;
   }
 }

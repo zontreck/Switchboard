@@ -1,3 +1,8 @@
+# 0.0.23
+
+- Finished migrating over all server code
+- Refactored the server to have a better structure with request routing, mostly for readability.
+
 # 0.0.22
 
 - Add `ClientUser`, alongside some basic changes
