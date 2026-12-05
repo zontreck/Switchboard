@@ -12,7 +12,7 @@ Future<Uint8List> loadBytes(String url) async {
     options: Options(
       headers: {
         "Cache-Control": "no-cache",
-        "X-SB-Auth": MemoryState.A.authenticationToken,
+        "Authorization": MemoryState.A.authenticationToken,
       },
       responseType: ResponseType.bytes,
     ),

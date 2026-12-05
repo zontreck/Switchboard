@@ -4,6 +4,7 @@ import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/payloads.dart';
+import 'package:switchboardd/tokens.dart';
 
 class NetworkCache {
   String path;
@@ -389,4 +390,23 @@ Future<int> getAlterCount(MySQLConnectionPool pool, UUID user) async {
   });
 
   return 0;
+}
+
+Future<void> registerAccessToken(
+  MySQLConnectionPool pool,
+  UUID user,
+  String token,
+  int expiration,
+) async {
+  await pool.withConnection((conn) async {
+    await conn.execute(
+      "INSERT INTO `AccessTokens` (User, ID, Token, Expire) VALUES (:user, :id, :token, :exp);",
+      {
+        "user": user.toString(),
+        "id": UUID.v4().toString(),
+        "token": token,
+        "exp": expiration,
+      },
+    );
+  });
 }

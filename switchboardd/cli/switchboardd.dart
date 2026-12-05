@@ -532,12 +532,22 @@ Future<void> main(List<String> arguments) async {
         {
           if (loggedIn) {
             // Generate a new access token with the same scope and flags.
+            Duration expiry = TokenScopeHelper.getDurationForScope(
+              authorization.scope,
+            );
+            int expiration = TimeUtils.getUnixTimestamp() + expiry.inSeconds;
+
             var newToken = authorization.signJWT(
               authorization.encodeJWT(),
               privateKey,
-              expiration: TokenScopeHelper.getDurationForScope(
-                authorization.scope,
-              ),
+              expiration: expiry,
+            );
+
+            await registerAccessToken(
+              conn,
+              (await getServerUserByName(conn, authorization.username))!.userID,
+              newToken,
+              expiration,
             );
 
             ServerAuthenticationResponse sar = ServerAuthenticationResponse(

@@ -325,6 +325,26 @@ class MIGAccessTokens2 implements Migration {
   String get migrationID => "0005_AccessTokens2";
 }
 
+class MIGAuthTokens implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `AccessTokens` (
+`User` VARCHAR (64),
+`ID` VARCHAR (64) UNIQUE,
+`Token` BLOB,
+`Expires` int,
+PRIMARY KEY (`ID`),
+CONSTRAINT `FKUser` FOREIGN KEY (`User`) REFERENCES `users`(`ID`) ON DELETE CASCADE ON UPDATE CASCADE
+      )
+        ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+''');
+  }
+
+  @override
+  String get migrationID => "0006_MkAuthTokenTable";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -335,6 +355,7 @@ class Migrator {
     MIGProxyInfo(),
     MIGAccessTokens(),
     MIGAccessTokens2(),
+    MIGAuthTokens(),
   ];
 
   /// Executes all pending migrations.
