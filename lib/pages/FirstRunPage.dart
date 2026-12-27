@@ -81,10 +81,6 @@ class _serverPage extends State<OnboardingServerSelection> {
       shouldShowPreviousServerWarning = true;
     }
 
-    if (previousServer != getTestServerURL() && SBProject.BRANCH == "develop") {
-      shouldShowPreviousServerWarning = true;
-    }
-
     if (previousServer == getMainServerURL()) {
       isUsingMainServer = true;
     }

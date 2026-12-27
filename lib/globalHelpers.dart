@@ -686,11 +686,22 @@ void popUntil(String name, BuildContext context) {
 /// Saves the settings whenever a page opens or closes.
 void pageChanged() => setAppSettings();
 
+/// The server to use, given what somebody chose before. That is the production
+/// server on every branch, unless they chose another themselves.
+///
+/// [live] is a build from master. It can't use the testing server, so whoever
+/// chose that in a test version is back on production.
+String serverToUse(String? chosen, {required bool live}) =>
+    chosen == null || live && chosen == getTestServerURL()
+    ? getMainServerURL()
+    : chosen;
+
 Future<String> getChosenServerURL() async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
-  String url =
-      prefs.getString("apiserver") ??
-      (SBProject.isProduction ? getMainServerURL() : getTestServerURL());
+  String url = serverToUse(
+    prefs.getString("apiserver"),
+    live: SBProject.BRANCH == "master",
+  );
 
   NetworkInterface.apiServerURL = url;
   return url;

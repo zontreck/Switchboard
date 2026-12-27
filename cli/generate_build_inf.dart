@@ -2,10 +2,70 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+/// What the build number is counted from. Google Play only takes numbers above
+/// all that it ever got, and those before 0.4.1 were dates, up to 1231262359.
+/// It takes none above 2100000000. Don't lower this. The bot has a copy of it, in
+/// bot/LibSB/LibSwitchboard.csproj.
+const int buildNumberBase = 2000000000;
+
+final RegExp _versionLine = RegExp(r'^version:[ \t]*([0-9.]+)[^\r\n]*', multiLine: true);
+
+/// Each commit has a higher number than those that it is based on, and the same
+/// one on every computer.
+Future<int> _buildNumber() async {
+  if (await _runGit(["rev-parse", "--is-shallow-repository"]) == "true") {
+    throw Exception(
+      "Not all commits are here, so the build number would be too low. Run git fetch --unshallow first.",
+    );
+  }
+  return buildNumberBase +
+      int.parse(await _runGit(["rev-list", "--count", "HEAD"]));
+}
+
+/// The branch that this is built from. Only builds from develop let people choose
+/// the testing server, and see SBProject.isProduction.
+///
+/// Jenkins checks out a commit and no branch, and git then only says "HEAD".
+Future<String> _branch() async {
+  final branch = await _runGit(["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (branch != "HEAD") return branch;
+  final env = Platform.environment;
+  for (final named in [env["BRANCH_NAME"], env["GIT_BRANCH"]]) {
+    if (named != null && named.isNotEmpty && named != "HEAD") {
+      return named.replaceFirst(RegExp(r'^(refs/heads/|origin/)'), "");
+    }
+  }
+  if (env.containsKey("JENKINS_URL")) {
+    throw Exception(
+      "Neither git nor Jenkins says what branch this is, so the app could not tell whether it is a test version.",
+    );
+  }
+  return branch;
+}
+
+/// Whether anything was changed since the commit. The build number in
+/// pubspec.yaml doesn't count, as this program writes that.
+Future<bool> _isDirty(String pubspec) async {
+  final changes = (await _runGit(["status", "--porcelain"]))
+      .split("\n")
+      .where((line) => line.trim().isNotEmpty);
+  final others = changes.where((line) => !line.endsWith(" pubspec.yaml"));
+  if (others.isNotEmpty) {
+    print("Changed since the commit:\n${others.join("\n")}");
+    return true;
+  }
+  if (changes.isEmpty) return false;
+  String plain(String yaml) => yaml
+      .replaceAll("\r\n", "\n")
+      .replaceFirstMapped(_versionLine, (m) => "version: ${m[1]}")
+      .trim();
+  return plain(pubspec) != plain(await _runGit(["show", "HEAD:pubspec.yaml"]));
+}
+
 void main() async {
   print("Build information generator - Switchboard Edition");
 
-  String gitBranch = await _runGit(["rev-parse", "--abbrev-ref", "HEAD"]);
+  String gitBranch = await _branch();
   String gitCommitHash = await _runGit(["rev-parse", "HEAD"]);
   String commitShort = gitCommitHash.substring(0, 7);
 
@@ -16,6 +76,16 @@ void main() async {
     );
   }
   String yamlStr = await pubspec.readAsString();
+  if (!_versionLine.hasMatch(yamlStr)) {
+    throw Exception("There is no version in pubspec.yaml.");
+  }
+  final buildNumber = await _buildNumber();
+  final numbered = yamlStr.replaceFirstMapped(
+    _versionLine,
+    (m) => "version: ${m[1]}+$buildNumber",
+  );
+  if (numbered != yamlStr) await pubspec.writeAsString(numbered);
+  yamlStr = numbered;
   dynamic yamlDoc = loadYaml(yamlStr);
   String pubspecVersion = yamlDoc["version"]?.toString() ?? "0.0.0";
 
@@ -30,8 +100,7 @@ void main() async {
   String pubspecVersionBackend =
       yamlDocBackend["version"]?.toString() ?? "0.0.0";
 
-  String gitStatus = await _runGit(["status", "--porcelain"]);
-  bool dirty = gitStatus.trim().isNotEmpty;
+  bool dirty = await _isDirty(yamlStr);
 
   String buildTimestamp = DateTime.now().toIso8601String();
 
@@ -123,6 +192,7 @@ Production: \$isProduction
 
   await File("lib/dart/sbproj.dart").writeAsString(template);
   await File("switchboardd/lib/dart/sbproj.dart").writeAsString(template);
+  print("Version $pubspecVersion, branch $gitBranch${dirty ? ", modified" : ""}");
   print(
     ">> /!\\ Saved SBProject to lib/dart/sbproj.dart & switchboardd/lib/dart/sbproj.dart /!\\",
   );

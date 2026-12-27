@@ -1,20 +1,12 @@
-# 0.4.0
+# 0.4.1
 
 ## ADD:
 
-- [x] NetCord is now a dependency of the ProxyBot
 - [x] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
   - [x] Bot Link Code
   - [x] App Confirmation Code
   - [x] Ability to unlink if desired.
   - [x] Ability to store discord user preferences to the SB Account. For instance, proxy mode, etc.
-- [x] A way for the code to detect origin source code branch
-  - The repository now contains a code generator, which will fill out the template file seen in `lib/dart/sbproj.dart`. That file will be regenerated every build. The app will check against `SBProject.BRANCH` to know your current branch. This will inform it what URL to use! Additionally, the `SBProject.isProduction` flag will inform the app's Onboarding process whether your current and past environments have changed. If they have, it will ask you if you would like to switch to a different database.
-- [x] A developer settings menu
-- [x] A way to change the active server URL
-  - This now enables self-hosting.
-- [x] Add to `.gitignore`: `lib/sbproj.dart`
-- [x] Depend on the Switchboardd project for the server APIs
 - [x] Sign in and register with an Atlantis account, with two-factor codes, and links to its account pages
 - [x] Access tokens from Atlantis can be made and deleted in the account settings
 - [x] An image browser. Images can go into descriptions, avatars and banners, which alters now have
@@ -30,15 +22,6 @@
 
 ## CHANGE:
 
-- [x] Changed Discord Bot Library from DSharpPlus to NetCord
-- [x] Prior to build 0810262004, the bot used `Microsoft.Extensions.Hosting`, and the `Hosting` packages of NetCord. These have been removed due to a lack of documentation clearly describing details like, how to set the bot token, or how to set the Bot's Activity Presence, which we use to display the version.
-- [x] API Server now uses Composer to make things a lot simpler, but also far more professional.
-- [x] Fix macos file selector
-- [x] Fixes some list tile shapes to be rounded.
-- [x] Add commit short code to the developer settings screen.
-- [x] Update `glow_containers` package back to the live version after our pull request was merged.
-- [x] Fix the scroll view on the Onboarding Server select screen.
-- [x] Begin server overhaul to clean up the API, and split the functions out so they can be invoked easier. For instance, the `/user/` endpoint is designed to return the User folders and fields, and the user creation method is designed to do this as well. It would be easiest to move this to a function instead of having duplicated code.
 - [x] Network based code moved to `switchboardd` library & daemon project.
 - [x] Images are stored on the Atlantis sub-CDN. `switchboardd --migrate-images` moves the old ones, and turns WebP into PNG
 - [x] The app no longer stores passwords
@@ -51,10 +34,41 @@
 - [x] Windows has an installer
 - [x] Jenkins uploads the Linux app and the installers to Atlantis: `master` as a release, `develop` for staff
 - [x] Updated all packages. Android builds with API 37, and with the Kotlin support built into its Gradle plugin
+- [x] Build numbers are 2000000000 and the number of commits, and `cli/generate_build_inf.dart` writes them. They used to be dates, which would have gone down in January
+- [x] Jenkins builds know their branch even when git only calls it `HEAD`. Without that, test versions couldn't use the testing server
+- [x] Every version uses the production server, unless somebody chooses another. Test versions used the testing server before
 
 ## REMOVE:
 
 - [x] All ads, their settings, and the first page that asked about them
+
+# 0.4.0
+
+## ADD:
+
+- [x] NetCord is now a dependency of the ProxyBot
+- [x] A way for the code to detect origin source code branch
+  - The repository now contains a code generator, which will fill out the template file seen in `lib/dart/sbproj.dart`. That file will be regenerated every build. The app will check against `SBProject.BRANCH` to know your current branch. This will inform it what URL to use! Additionally, the `SBProject.isProduction` flag will inform the app's Onboarding process whether your current and past environments have changed. If they have, it will ask you if you would like to switch to a different database.
+- [x] A developer settings menu
+- [x] A way to change the active server URL
+  - This now enables self-hosting.
+- [x] Add to `.gitignore`: `lib/sbproj.dart`
+- [x] Depend on the Switchboardd project for the server APIs
+
+## CHANGE:
+
+- [x] Changed Discord Bot Library from DSharpPlus to NetCord
+- [x] Prior to build 0810262004, the bot used `Microsoft.Extensions.Hosting`, and the `Hosting` packages of NetCord. These have been removed due to a lack of documentation clearly describing details like, how to set the bot token, or how to set the Bot's Activity Presence, which we use to display the version.
+- [x] API Server now uses Composer to make things a lot simpler, but also far more professional.
+- [x] Fix macos file selector
+- [x] Fixes some list tile shapes to be rounded.
+- [x] Add commit short code to the developer settings screen.
+- [x] Update `glow_containers` package back to the live version after our pull request was merged.
+- [x] Fix the scroll view on the Onboarding Server select screen.
+- [x] Begin server overhaul to clean up the API, and split the functions out so they can be invoked easier. For instance, the `/user/` endpoint is designed to return the User folders and fields, and the user creation method is designed to do this as well. It would be easiest to move this to a function instead of having duplicated code.
+
+## REMOVE:
+
 - [x] DSharpPlus is no longer a dependency of the ProxyBot
 - [x] Bot and backend no longer use a PreSharedKey, this is a move that aligns best with accepting custom server urls. Instead, the server's administrator (Level 99 or 100) will need to generate an Access Token that is explicitly set to never expire, and has a scope of 'Administrator'. The access token must be set when you enable the custom server.
 - [x] Template file `lib/sbproj.dart` is no longer included. It needs to be generated at build time using `cli/generate_build_inf.dart`

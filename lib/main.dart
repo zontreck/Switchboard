@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/MemoryState.dart';
+import 'package:switchboard/dart/sbproj.dart';
 import 'package:switchboard/sb.dart';
 import 'package:switchboard/support.dart';
 
@@ -12,7 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LiquidGlassWidgets.initialize();
 
-  ms.applicationVersion = "0.4.0+1122261211";
+  ms.applicationVersion = SBProject.PUBSPEC_VERSION;
 
   unawaited(Support.A?.start());
 

@@ -4,7 +4,20 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+
+  <!-- The same version as the app: that in pubspec.yaml, and the build number as cli/generate_build_inf.dart counts it. Without git there is no build number. -->
+  <Target Name="ReadVersion" BeforeTargets="GetAssemblyVersion;GetAssemblyAttributes">
+    <Exec Command="git rev-list --count HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="Commits" />
+      <Output TaskParameter="ExitCode" PropertyName="CommitsFailed" />
+    </Exec>
+    <PropertyGroup>
+      <InformationalVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../pubspec.yaml')), `(?&lt;=\nversion: *)[0-9.]+`))</InformationalVersion>
+      <InformationalVersion Condition="'$(CommitsFailed)' == '0'">$(InformationalVersion)+$([MSBuild]::Add(2000000000, $(Commits)))</InformationalVersion>
+    </PropertyGroup>
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
