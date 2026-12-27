@@ -112,7 +112,7 @@ pipeline {
                     cd ..
 
                     chmod +x localbuild.sh
-                    RELEASE=1 ./localbuild.sh || true
+                    RELEASE=1 ./localbuild.sh
                     '''
                 }
             }

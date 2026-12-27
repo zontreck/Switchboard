@@ -70,3 +70,10 @@ cd installers/macos
 appdmg config.json "Switchboard.dmg" || true # Expected fail on anywhere but mac
 mv Switchboard.dmg ../../outputs/ || true
 cd ../../
+
+# Only now, so that everything else is still built and archived
+if [ -n "$failed" ]
+then
+	echo "Android build failed:$failed" >&2
+	exit 1
+fi
