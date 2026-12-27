@@ -208,8 +208,26 @@ Future<void> wipeAccount(MySQLConnectionPool pool, UUID userID) async {
       user,
     );
     await conn.execute("DELETE FROM `DiscordLinks` WHERE `User`=:user;", user);
-    await conn.execute("DELETE FROM `DiscordPending` WHERE `User`=:user;", user);
+    await conn.execute(
+      "DELETE FROM `DiscordPending` WHERE `User`=:user;",
+      user,
+    );
   });
+}
+
+/// Erases everything about an account that was deleted in Atlantis, and the
+/// account itself. Answers whether it was here.
+Future<bool> eraseAccount(MySQLConnectionPool pool, UUID userID) async {
+  final id = {"id": userID.toString()};
+  final known = await pool.execute(
+    "SELECT 1 FROM `users` WHERE `ID` = :id LIMIT 1;",
+    id,
+  );
+  if (known.rows.isEmpty) return false;
+  await wipeAccount(pool, userID);
+  // Whatever else there is goes along with it.
+  await pool.execute("DELETE FROM `users` WHERE `ID` = :id;", id);
+  return true;
 }
 
 List<String> _decodeProxies(dynamic raw) {

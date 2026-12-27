@@ -244,8 +244,8 @@ class _AccountState extends State<AccountSettings> {
               leading: Icon(Icons.person_remove, color: red),
               title: Text("Delete account", style: TextStyle(color: red)),
               subtitle: const Text(
-                "On Atlantis, for all apps. Erase your system here first: "
-                "deleting the account doesn't do that.",
+                "On Atlantis, for all apps. Your system here is erased too, "
+                "usually within an hour.",
               ),
               trailing: out,
               onTap: () => openAtlantis(context, AtlantisPages.delete),

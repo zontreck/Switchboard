@@ -300,6 +300,8 @@ class FrontTimer extends StatelessWidget {
     builder: (_, _) => Text(
       "Fronting for ${formatSpan(TimeUtils.getUnixTimestamp() - since)}",
       style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     ),
   );
 }

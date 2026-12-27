@@ -120,17 +120,23 @@ class ServerPolicyResponse extends BasicResponse {
       super(ID: UUID.ZERO, Success: false, Path: "", Method: "", Reason: "") {
     super.decode(js);
 
-    policiesEnabled = js['enabled'];
+    final data = js['data'];
+    // Servers before 0.1.0 only said so if there were none.
+    policiesEnabled = data is Map && data['enabled'] != false;
     if (!policiesEnabled) return;
-    termsOfService = js['tos'];
-    privacyPolicy = js['privacy'];
+    termsOfService = data['tos'];
+    privacyPolicy = data['privacy'];
   }
 
   @override
   Map<String, dynamic> encode() {
     var js = super.encode();
     if (policiesEnabled) {
-      js['data'] = {"tos": termsOfService, "privacy": privacyPolicy};
+      js['data'] = {
+        "enabled": true,
+        "tos": termsOfService,
+        "privacy": privacyPolicy,
+      };
     } else {
       js['data'] = {"enabled": false};
     }

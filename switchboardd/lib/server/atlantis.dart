@@ -80,6 +80,9 @@ bool looksLikeToken(String token) =>
 
 typedef Introspect = Future<Map<String, dynamic>> Function(String token);
 
+/// The accounts that were deleted, after what an earlier answer had as `next`.
+typedef Deleted = Future<Map<String, dynamic>> Function(int after);
+
 /// Asks Atlantis whose token a request came with, and remembers the answer for
 /// a minute.
 class Atlantis {
@@ -89,6 +92,7 @@ class Atlantis {
   static const _mostRemembered = 10000;
 
   final Introspect _introspect;
+  final Deleted? _deleted;
   final DateTime Function() _now;
 
   /// Runs once for each fresh answer, before it is used.
@@ -97,8 +101,13 @@ class Atlantis {
   final _answers = <String, ({DateTime until, Identity? who})>{};
   final _asking = <String, Future<Identity?>>{};
 
-  Atlantis(this._introspect, {required this.onSeen, DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  Atlantis(
+    this._introspect, {
+    required this.onSeen,
+    Deleted? deleted,
+    DateTime Function()? now,
+  }) : _deleted = deleted,
+       _now = now ?? DateTime.now;
 
   factory Atlantis.http({
     required Uri url,
@@ -109,24 +118,53 @@ class Atlantis {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5)
       ..idleTimeout = const Duration(seconds: 30);
-    return Atlantis((token) async {
-      final request = await client.postUrl(url.resolve('/auth/introspect'));
+    Future<Map<String, dynamic>> post(
+      String path,
+      Map<String, Object> body,
+    ) async {
+      final request = await client.postUrl(url.resolve(path));
       request.followRedirects = false;
       request.headers
         ..contentType = ContentType.json
         ..set(HttpHeaders.authorizationHeader, "Bearer $serverToken");
-      request.add(
-        utf8.encode(
-          json.encode({"token": token, "product": product, "personal": true}),
-        ),
-      );
+      request.add(utf8.encode(json.encode({...body, "product": product})));
       final response = await request.close();
       final text = await utf8.decoder.bind(response).join();
       if (response.statusCode != 200) {
-        throw HttpException("introspection answered ${response.statusCode}");
+        throw HttpException("$path answered ${response.statusCode}");
       }
       return json.decode(text) as Map<String, dynamic>;
-    }, onSeen: onSeen);
+    }
+
+    return Atlantis(
+      (token) => post('/auth/introspect', {"token": token, "personal": true}),
+      deleted: (after) => post('/auth/deleted', {"after": after}),
+      onSeen: onSeen,
+    );
+  }
+
+  int _deletedUntil = 0;
+
+  /// Hands [erase] everyone who deleted their account since the last time, and
+  /// the first time all of them, in case a backup brought somebody back. Those
+  /// of the last minutes come twice, as a remembered token may still have let
+  /// them write something. If anything fails, the same ones come again.
+  Future<void> forEachDeleted(Future<void> Function(UUID account) erase) async {
+    final deleted = _deleted;
+    if (deleted == null) return;
+    while (true) {
+      final js = await deleted(_deletedUntil)
+          .timeout(const Duration(seconds: 30));
+      for (final id in js['deleted'] as List) {
+        if (id is! String || !UUID.validate(id)) continue;
+        _answers.removeWhere(
+          (_, a) => a.who?.id.toString() == id.toLowerCase(),
+        );
+        await erase(UUID.parse(id));
+      }
+      _deletedUntil = js['next'] as int;
+      if (js['more'] != true) return;
+    }
   }
 
   Future<Identity?> identify(String token) {

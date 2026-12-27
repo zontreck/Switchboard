@@ -2,67 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:switchboard/globalHelpers.dart';
 
+/// The text of a policy.
+class PolicyText extends StatefulWidget {
+  final Future<String> Function() text;
+  const PolicyText(this.text, {super.key});
+
+  @override
+  State<PolicyText> createState() => _PolicyTextState();
+}
+
+class _PolicyTextState extends State<PolicyText> {
+  late final _text = widget.text();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _text,
+    builder: (_, snap) => snap.hasData
+        ? MarkdownWidget(data: snap.data!)
+        : const Center(child: CircularProgressIndicator()),
+  );
+}
+
+class _PolicyPage extends StatelessWidget {
+  final String title;
+  final Future<String> Function() text;
+  const _PolicyPage(this.title, this.text);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: PolicyText(text),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class PrivacyPolicyPage extends StatelessWidget {
   const PrivacyPolicyPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Privacy policy")),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            SizedBox(height: 25),
-            FutureBuilder(
-              future: Policies.privacyPolicy(),
-              builder: (BCTX, AsyncSnapshot<String> snapshot) {
-                if (!snapshot.hasData) {
-                  return Center(child: CircularProgressIndicator());
-                } else {
-                  return Expanded(child: MarkdownWidget(data: snapshot.data!));
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const _PolicyPage("Privacy policy", Policies.privacyPolicy);
 }
 
-class TermsOfServicePage extends StatefulWidget {
+class TermsOfServicePage extends StatelessWidget {
   const TermsOfServicePage({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _tosPage();
-  }
-}
-
-class _tosPage extends State<TermsOfServicePage> {
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Terms of service")),
-      body: Padding(
-        padding: const EdgeInsets.all(8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            FutureBuilder(
-              future: Policies.tos(),
-              builder: (bldr, snap) {
-                if (!snap.hasData) {
-                  return CircularProgressIndicator();
-                } else {
-                  return Expanded(child: MarkdownWidget(data: snap.data!));
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const _PolicyPage("Terms of service", Policies.tos);
 }

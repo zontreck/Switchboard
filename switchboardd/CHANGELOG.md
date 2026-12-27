@@ -5,6 +5,7 @@
 - Alters have a banner and an order: `PUT /alters/order`
 - Folders are a real tree, an alter can be in several, and there are tags: `/organize`, `/folder`, `/tag`. Replaces `/folders`
 - `/discord` for the proxy bot
+- Whoever deletes their Atlantis account is erased here too, within about ten minutes. `--list-deleted` shows who that would be
 - `/wipe` only takes `DELETE`
 - Added tests
 

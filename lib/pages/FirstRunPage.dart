@@ -5,6 +5,7 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/api.dart';
 import 'package:switchboard/dart/sbproj.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/pages/policyPages.dart';
 import 'package:switchboard/theme.dart';
 
 class FirstRunPage extends StatefulWidget {
@@ -291,8 +292,6 @@ class _Agreement extends StatefulWidget {
 }
 
 class _AgreementState extends State<_Agreement> {
-  late final _text = widget.text();
-
   Future<void> _decline() async {
     await updateOnboardingPhase(0);
     // A web page can't close itself, and iPhone apps must not.
@@ -314,14 +313,7 @@ class _AgreementState extends State<_Agreement> {
             child: Column(
               spacing: 12,
               children: [
-                Expanded(
-                  child: FutureBuilder(
-                    future: _text,
-                    builder: (_, snap) => snap.hasData
-                        ? MarkdownWidget(data: snap.data!)
-                        : const Center(child: CircularProgressIndicator()),
-                  ),
-                ),
+                Expanded(child: PolicyText(widget.text)),
                 const Text(
                   "To use this server, you must accept the terms of service and the privacy policy.",
                   textAlign: TextAlign.center,

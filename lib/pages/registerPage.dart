@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/pages/settings_categories/account.dart';
 import 'package:switchboard/theme.dart';
 
 class SBRegisterPage extends StatefulWidget {
@@ -150,7 +151,7 @@ class _RegisterState extends State<SBRegisterPage> {
           onChanged: _busy ? null : (v) => setState(() => _agreed = v!),
           controlAffinity: ListTileControlAffinity.leading,
           title: const Text(
-            "I accept the Terms of Service and the Privacy Policy",
+            "I accept the terms and the privacy policies of Switchboard and of Atlantis",
           ),
         ),
         Wrap(
@@ -158,11 +159,19 @@ class _RegisterState extends State<SBRegisterPage> {
           children: [
             TextButton(
               onPressed: () => Navigator.pushNamed(context, "/tos"),
-              child: const Text("Read the terms"),
+              child: const Text("Switchboard terms"),
             ),
             TextButton(
               onPressed: () => Navigator.pushNamed(context, "/privacy"),
-              child: const Text("Read the privacy policy"),
+              child: const Text("Switchboard privacy"),
+            ),
+            TextButton(
+              onPressed: () => openAtlantis(context, "$ATLANTIS_URL/terms"),
+              child: const Text("Atlantis terms"),
+            ),
+            TextButton(
+              onPressed: () => openAtlantis(context, "$ATLANTIS_URL/privacy"),
+              child: const Text("Atlantis privacy"),
             ),
           ],
         ),

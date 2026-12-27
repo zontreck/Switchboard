@@ -25,7 +25,8 @@ String uuid(int n) => "00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}";
 final ann = uuid(1), bob = uuid(2), bot = uuid(3), eve = uuid(4);
 final a1 = uuid(11), a2 = uuid(12), b1 = uuid(21);
 final root = uuid(31), work = uuid(32), sub = uuid(33), listed = uuid(34);
-String fieldOf(String user, int type) => "${user.substring(0, 33)}f${-type}${user[35]}";
+String fieldOf(String user, int type) =>
+    "${user.substring(0, 33)}f${-type}${user[35]}";
 const cdn = "https://cdn.example.com";
 
 class FakeStore implements ImageStore {
@@ -38,7 +39,12 @@ class FakeStore implements ImageStore {
         e.key.split("/")[1]: sha256.convert(e.value).toString(),
   };
   @override
-  Future<String> put(String owner, String name, String type, Uint8List b) async {
+  Future<String> put(
+    String owner,
+    String name,
+    String type,
+    Uint8List b,
+  ) async {
     if (away) throw StateError("away");
     files["$owner/$name"] = b;
     return sha256.convert(b).toString();
@@ -158,7 +164,8 @@ void main() {
             "id": fieldOf(ann, -1),
             "value": {
               "type": 0,
-              "data": "![](https://api.systemswitchboard.com/images/${uuid(41)}) é",
+              "data":
+                  "![](https://api.systemswitchboard.com/images/${uuid(41)}) é",
             },
           },
         ],
@@ -218,7 +225,9 @@ void main() {
         return {
           "active": true,
           "account_id": w.$1,
-          "username": token.split(".").first == "reader" ? "ann" : token.split(".").first,
+          "username": token.split(".").first == "reader"
+              ? "ann"
+              : token.split(".").first,
           "role": w.$2,
           "access": ?w.$3,
         };
@@ -320,7 +329,13 @@ void main() {
     expect((await ok("bot", "GET", "/alters/$ann"))['total'], 2);
     expect((await ok("bot", "GET", "/alter/$a1"))['name'], "Zed");
     expect((await ok("reader", "GET", "/auth/check"))['access'], "read");
-    for (final gone in ["/auth/login", "/auth/tokens", "/sync/key", "/images/x", "/folders"]) {
+    for (final gone in [
+      "/auth/login",
+      "/auth/tokens",
+      "/sync/key",
+      "/images/x",
+      "/folders",
+    ]) {
       expect((await call("ann", "GET", gone))['status'], 400, reason: gone);
     }
     atlantisAway = true;
@@ -339,17 +354,25 @@ void main() {
 
   test("a name that somebody else still has is left to them", () async {
     who["amy"] = (uuid(5), "user", null);
-    await sql("INSERT INTO users (ID, UserName) VALUES (:id, 'amy');", {"id": uuid(6)});
+    await sql("INSERT INTO users (ID, UserName) VALUES (:id, 'amy');", {
+      "id": uuid(6),
+    });
     expect((await ok("amy", "GET", "/user"))['id'], uuid(5));
   });
 
   test("order of alters", () async {
     List<dynamic> ids(dynamic d) => [for (final a in d['alters']) a['id']];
     expect(ids(await ok("ann", "GET", "/alters")), [a2, a1]);
-    await ok("ann", "PUT", "/alters/order", {"ids": [a1]});
+    await ok("ann", "PUT", "/alters/order", {
+      "ids": [a1],
+    });
     expect(ids(await ok("ann", "GET", "/alters")), [a1, a2]);
-    await refused("E3A01", "ann", "PUT", "/alters/order", {"ids": [b1]});
-    await refused("E0B00", "ann", "PUT", "/alters/order", {"ids": [a1, a1]});
+    await refused("E3A01", "ann", "PUT", "/alters/order", {
+      "ids": [b1],
+    });
+    await refused("E0B00", "ann", "PUT", "/alters/order", {
+      "ids": [a1, a1],
+    });
     final made = await ok("ann", "PUT", "/alter/new", {
       "alter": {"name": "New", "banner": "sky"},
     });
@@ -362,16 +385,32 @@ void main() {
 
   test("folders and tags", () async {
     final top = (await ok("ann", "POST", "/folder/new", {"name": "Top"}))['id'];
-    final low = (await ok("ann", "POST", "/folder/new", {"name": "Low", "parent": top}))['id'];
+    final low = (await ok("ann", "POST", "/folder/new", {
+      "name": "Low",
+      "parent": top,
+    }))['id'];
     await refused("E3A04", "ann", "PATCH", "/folder/$top", {"parent": low});
     await refused("E3A04", "ann", "PATCH", "/folder/$top", {"parent": top});
     await refused("E3A00", "bob", "PATCH", "/folder/$top", {"name": "x"});
-    await refused("E3A00", "bob", "POST", "/folder/new", {"name": "x", "parent": top});
-    await ok("ann", "PATCH", "/folder/$top", {"name": "T", "color": "ff112233", "desc": "d"});
-    await ok("ann", "PUT", "/folder/$low", {"alters": [a2, a1]});
-    await refused("E3A01", "ann", "PUT", "/folder/$low", {"alters": [b1]});
+    await refused("E3A00", "bob", "POST", "/folder/new", {
+      "name": "x",
+      "parent": top,
+    });
+    await ok("ann", "PATCH", "/folder/$top", {
+      "name": "T",
+      "color": "ff112233",
+      "desc": "d",
+    });
+    await ok("ann", "PUT", "/folder/$low", {
+      "alters": [a2, a1],
+    });
+    await refused("E3A01", "ann", "PUT", "/folder/$low", {
+      "alters": [b1],
+    });
     final tag = (await ok("ann", "POST", "/tag/new", {"name": "Tag"}))['id'];
-    await ok("ann", "PUT", "/tag/$tag", {"alters": [a1]});
+    await ok("ann", "PUT", "/tag/$tag", {
+      "alters": [a1],
+    });
     await refused("E0B00", "ann", "PATCH", "/tag/$tag", {"color": "red"});
 
     var data = await ok("ann", "GET", "/organize");
@@ -396,19 +435,28 @@ void main() {
     }))['code'];
 
     final code = await start();
-    await refused("E4A00", "ann", "POST", "/discord/confirm", {"code": "WRONG"});
-    final c = await ok("ann", "POST", "/discord/confirm", {"code": code.toLowerCase()});
+    await refused("E4A00", "ann", "POST", "/discord/confirm", {
+      "code": "WRONG",
+    });
+    final c = await ok("ann", "POST", "/discord/confirm", {
+      "code": code.toLowerCase(),
+    });
     expect(c['discord_name'], "ann#1");
     await refused("E4A00", "bob", "POST", "/discord/confirm", {"code": code});
     for (var i = 0; i < 5; i++) {
-      await refused("E4A00", "bot", "PUT", "/discord/link", {"discord_id": discord, "confirmation": "NO"});
+      await refused("E4A00", "bot", "PUT", "/discord/link", {
+        "discord_id": discord,
+        "confirmation": "NO",
+      });
     }
     await refused("E4A00", "bot", "PUT", "/discord/link", {
       "discord_id": discord,
       "confirmation": c['confirmation'],
     });
 
-    final c2 = await ok("ann", "POST", "/discord/confirm", {"code": await start()});
+    final c2 = await ok("ann", "POST", "/discord/confirm", {
+      "code": await start(),
+    });
     final link = await ok("bot", "PUT", "/discord/link", {
       "discord_id": discord,
       "confirmation": c2['confirmation'],
@@ -416,7 +464,10 @@ void main() {
     expect(link, {"user": ann, "username": "ann"});
 
     await ok("ann", "PATCH", "/alter/$a1", {
-      "alter": {"banner": "sky", "proxies": ["Z:text"]},
+      "alter": {
+        "banner": "sky",
+        "proxies": ["Z:text"],
+      },
     });
     await ok("ann", "POST", "/fronting", {"alter": a1});
     final user = await ok("bot", "GET", "/discord/users/$discord");
@@ -427,16 +478,37 @@ void main() {
     expect(card['avatar'], "$cdn/files/images/$ann/$a1");
     expect(card['banner'], "$cdn/files/images/$ann/sky");
     expect(card['bio'], contains("é"));
-    expect((await ok("bot", "GET", "/discord/alters/$discord")) as List, hasLength(2));
-    expect((await ok("bot", "GET", "/discord/fronting?since=0"))['changed'], [discord]);
+    expect(
+      (await ok("bot", "GET", "/discord/alters/$discord")) as List,
+      hasLength(2),
+    );
+    expect((await ok("bot", "GET", "/discord/fronting?since=0"))['changed'], [
+      discord,
+    ]);
 
-    await refused("E3A00", "bob", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "off"});
-    await refused("E0B00", "ann", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "x"});
-    await ok("ann", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "front"});
+    await refused("E3A00", "bob", "PATCH", "/discord", {
+      "discord_id": discord,
+      "proxy_mode": "off",
+    });
+    await refused("E0B00", "ann", "PATCH", "/discord", {
+      "discord_id": discord,
+      "proxy_mode": "x",
+    });
+    await ok("ann", "PATCH", "/discord", {
+      "discord_id": discord,
+      "proxy_mode": "front",
+    });
     expect((await ok("ann", "GET", "/discord")).single['proxy_mode'], "front");
 
-    final message = {"message_id": "99", "channel_id": "5", "discord_id": discord};
-    await refused("E3A00", "bot", "POST", "/discord/messages", {...message, "alter": b1});
+    final message = {
+      "message_id": "99",
+      "channel_id": "5",
+      "discord_id": discord,
+    };
+    await refused("E3A00", "bot", "POST", "/discord/messages", {
+      ...message,
+      "alter": b1,
+    });
     await ok("bot", "POST", "/discord/messages", {...message, "alter": a1});
     final m = await ok("bot", "GET", "/discord/messages/99");
     expect((m['discord_id'], m['alter']['name']), (discord, "Zed"));
@@ -453,4 +525,73 @@ void main() {
     expect(await ok("ann", "GET", "/fields") as List, hasLength(3));
     expect((await ok("bob", "GET", "/alters"))['total'], 1);
   });
+
+  test(
+    "who deletes their account in Atlantis is erased, and nobody else",
+    () async {
+      Future<int> count(String table, String column, String user) async {
+        final res = await pool.execute(
+          "SELECT COUNT(*) AS `n` FROM `$table` WHERE `$column` = :u;",
+          {"u": user},
+        );
+        return int.parse("${res.rows.first.colByName('n')}");
+      }
+
+      await sql(
+        "INSERT INTO DiscordLinks (DiscordID, User, DiscordName, LinkedAt) VALUES ('77', :u, 'bob', 1);",
+        {"u": bob},
+      );
+      final asked = <int>[];
+      bool away = true;
+      final atlantis = Atlantis(
+        (_) async => {
+          "active": true,
+          "account_id": bob,
+          "username": "bob",
+          "role": "user",
+        },
+        onSeen: (_) async {},
+        deleted: (after) async {
+          asked.add(after);
+          // The second page doesn't arrive the first time.
+          if (after == 5 && away) throw const HttpException("away");
+          return after == 0
+              ? {
+                  "deleted": [uuid(99), "nonsense"],
+                  "next": 5,
+                  "more": true,
+                }
+              : {
+                  "deleted": [bob],
+                  "next": 7,
+                  "more": false,
+                };
+        },
+      );
+      const token = "bob.x.y";
+      await atlantis.identify(token);
+
+      await expectLater(eraseDeletedAccounts(pool, atlantis), throwsException);
+      expect(await count("users", "ID", bob), 1);
+      away = false;
+      expect(await eraseDeletedAccounts(pool, atlantis), 1);
+      expect(asked, [0, 5, 5]);
+      for (final (table, column) in [
+        ("users", "ID"),
+        ("Alters", "User"),
+        ("Fields", "User"),
+        ("Fronting", "User"),
+        ("Folders", "UserID"),
+        ("Tags", "UserID"),
+        ("DiscordLinks", "User"),
+      ]) {
+        expect(await count(table, column, bob), 0, reason: table);
+      }
+      expect(await count("users", "ID", ann), 1);
+      expect(await count("Fields", "User", ann), greaterThan(0));
+
+      // The same one again does no harm.
+      expect(await eraseDeletedAccounts(pool, atlantis), 0);
+    },
+  );
 }

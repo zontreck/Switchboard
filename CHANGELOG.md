@@ -39,6 +39,9 @@
 - [x] Network based code moved to `switchboardd` library & daemon project.
 - [x] Images are stored on the Atlantis sub-CDN. `switchboardd --migrate-images` moves the old ones, and turns WebP into PNG
 - [x] The app no longer stores passwords
+- [x] Switchboard has new terms and a new privacy policy, which say what it really keeps. Those of Atlantis cover the account
+- [x] Deleting the Atlantis account erases everything in Switchboard too
+- [x] Google's ad code only starts when ads are turned on
 - [x] Feedback opens BugVault in the app store on phones and Macs, and Atlantis elsewhere. Apple devices need its App Store number in `lib/feedback.dart` for that, and open Atlantis until then
 - [x] No more gap between a fronting alter and their glow
 - [x] The Octocon export names the start of a front as the import does

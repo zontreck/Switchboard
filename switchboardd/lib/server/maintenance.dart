@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:mysql_dart/mysql_dart.dart';
+import 'package:switchboardd/network.dart';
+import 'package:switchboardd/server/atlantis.dart';
 
 /// How long audit entries are retained, in seconds.
 const int AUDIT_RETENTION_SECONDS = 60 * 60 * 24;
@@ -28,6 +30,43 @@ Future<int> pruneDiscord(MySQLConnectionPool pool) async {
     {"cutoff": now - MESSAGE_RETENTION_SECONDS},
   );
   return res.affectedRows.toInt();
+}
+
+/// Erases what is here about accounts that were deleted in Atlantis. Answers how
+/// many that were.
+Future<int> eraseDeletedAccounts(
+  MySQLConnectionPool pool,
+  Atlantis atlantis,
+) async {
+  int erased = 0;
+  await atlantis.forEachDeleted((id) async {
+    if (await eraseAccount(pool, id)) erased++;
+  });
+  return erased;
+}
+
+/// Runs [eraseDeletedAccounts] now and then every [interval].
+Timer scheduleErasing(
+  MySQLConnectionPool pool,
+  Atlantis atlantis, {
+  Duration interval = const Duration(minutes: 10),
+}) {
+  bool busy = false;
+  Future<void> run() async {
+    if (busy) return;
+    busy = true;
+    try {
+      final erased = await eraseDeletedAccounts(pool, atlantis);
+      if (erased > 0) print("[CRON] Erased $erased deleted accounts");
+    } catch (e) {
+      print("[CRON] Couldn't erase deleted accounts, trying again later: $e");
+    } finally {
+      busy = false;
+    }
+  }
+
+  run();
+  return Timer.periodic(interval, (_) => run());
 }
 
 /// Runs all periodic jobs once (port of the legacy `executeCronJobs`).

@@ -13,7 +13,7 @@ A `read` token may only make `GET` requests (`E1A04` otherwise). **Admin** below
 
 | | |
 |---|---|
-| `GET /version`, `/sync/policy` | No token needed |
+| `GET /version`, `/sync/policy` | No token needed. The policies are Markdown: `{enabled, tos, privacy}` |
 | `GET /auth/check` | `data`: `{user, username, access, admin}` |
 | `GET /user`, `/user/{name}` | Own profile, or a public one |
 | `DELETE /wipe` | Deletes everything of the account except the account |

@@ -45,6 +45,14 @@ It asks for the Atlantis sign-in of somebody who is staff, and only says what it
 
 Once all is well, `--delete-old-images` empties the old tables. It refuses if anything isn't on the CDN.
 
+# When somebody deletes their Atlantis account
+
+The server asks Atlantis every ten minutes who did, and erases everything that it has about them, and the account itself. This needs Atlantis 0.28.0 or later; with an older one it says that it couldn't, and goes on trying.
+
+**The first time, that also goes for everyone who deleted their account before, and it can't be undone.** To see who that would be, stop the server first and run this version once with `--list-deleted`, which erases nothing.
+
+Images are on the sub-CDN, which has to be told to do the same: update it to 0.28.0, and start it with `DELETE_FILES_WITH_ACCOUNT=true`. See `docs/SUB-CDN.md` in Atlantis.
+
 # After moving to Atlantis
 
 - `PasswordHash` and `PasswordSalt` in `users` aren't used any more. When every account is in Atlantis, drop them: `ALTER TABLE users DROP COLUMN PasswordHash, DROP COLUMN PasswordSalt;`

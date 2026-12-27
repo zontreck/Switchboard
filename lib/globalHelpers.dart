@@ -29,14 +29,11 @@ Future<String> loadAsset(String asset) async {
   return await rootBundle.loadString(asset);
 }
 
+/// Switchboard's own. Those of Atlantis cover the account.
 class Policies {
-  static Future<String> privacyPolicy() async {
-    return await loadAsset("assets/privacypolicy.md");
-  }
+  static Future<String> privacyPolicy() => loadAsset("assets/privacypolicy.md");
 
-  static Future<String> tos() async {
-    return await loadAsset("assets/tos.md");
-  }
+  static Future<String> tos() => loadAsset("assets/tos.md");
 }
 
 Future<String> getPackageVersion() async {
@@ -709,8 +706,12 @@ Future<void> requestAd(
   Function(InterstitialAd) callback,
   Function() errorCallback,
 ) async {
+  if (!Capabilities.isMobile) return; // Google's code only exists there.
   bool optIn = await getAdsOptIn() ?? false;
   if (!optIn) return; // block ads entirely if not enabled globally.
+
+  // Only now, so that Google hears nothing from people who have ads off.
+  await MobileAds.instance.initialize();
 
   await InterstitialAd.load(
     adUnitId: "ca-app-pub-3401801111605896/5698618617",

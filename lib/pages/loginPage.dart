@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
@@ -53,9 +52,6 @@ class _LoginState extends State<SBLoginPage> {
     await getApplicationFont();
     await getAppSettings();
     Switchboard.rebuild();
-    if (Capabilities.isMobile) {
-      MobileAds.instance.initialize().ignore();
-    }
     await _resume();
   }
 

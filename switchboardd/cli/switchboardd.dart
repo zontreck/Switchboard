@@ -26,6 +26,7 @@ Future<void> main(List<String> arguments) async {
       .withArgument(BoolArgument(name: "migrate-images", rawValue: "false"))
       .withArgument(BoolArgument(name: "apply", rawValue: "false"))
       .withArgument(BoolArgument(name: "delete-old-images", rawValue: "false"))
+      .withArgument(BoolArgument(name: "list-deleted", rawValue: "false"))
       .withArgument(BoolArgument(name: "help", rawValue: "false"))
       .build();
 
@@ -138,10 +139,17 @@ Future<void> main(List<String> arguments) async {
     ),
     cdnUrl: cdnUrl,
   );
+  if (args.hasArg("list-deleted")) {
+    await _listDeleted(conn, state.atlantis);
+    await conn.close();
+    exit(0);
+  }
+
   print("[OK]  Accounts are at $atlantisUrl, images at $cdnUrl");
 
   print("> Scheduling maintenance jobs...");
   scheduleCronJobs(conn);
+  scheduleErasing(conn, state.atlantis);
   print("[OK]  Maintenance jobs scheduled");
 
   print("> This server will run indefinitely until terminated manually <");
@@ -174,6 +182,23 @@ String _ask(String question, {bool secret = false}) {
       print("");
     }
   }
+}
+
+/// Shows who would be erased, because they deleted their account in Atlantis.
+Future<void> _listDeleted(MySQLConnectionPool pool, Atlantis atlantis) async {
+  int found = 0;
+  await atlantis.forEachDeleted((id) async {
+    final res = await pool.execute(
+      "SELECT `UserName`, (SELECT COUNT(*) FROM `Alters` WHERE `User` = :id) AS `n` "
+      "FROM `users` WHERE `ID` = :id;",
+      {"id": id.toString()},
+    );
+    for (final row in res.rows) {
+      found++;
+      print("$id  ${row.colByName('UserName')}  ${row.colByName('n')} alters");
+    }
+  });
+  print("$found accounts here were deleted in Atlantis. Nothing was erased.");
 }
 
 /// Moves images from the database to the CDN, or afterwards deletes them here.
