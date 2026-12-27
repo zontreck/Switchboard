@@ -1,178 +1,89 @@
 import 'package:flutter/material.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/theme.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _settings();
-  }
+  State<StatefulWidget> createState() => _SettingsPageState();
 }
 
-class _settings extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> {
+  late Future<bool?> _ads = getAdsOptIn();
+
+  Widget _link(IconData icon, String title, String text, String route) =>
+      ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(text),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          pageChanged();
+          await Navigator.pushNamed(context, route);
+          pageChanged();
+          if (mounted) setState(() {});
+        },
+      );
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("SETTINGS", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
+  Widget build(BuildContext context) => SimplePage(
+    title: "Settings",
+    children: [
+      Section(
+        title: "You",
+        children: [
+          _link(
+            Icons.person,
+            "Account",
+            "Sign-in, access tokens, fields, Discord and your data",
+            "/settings/account",
           ),
-        ),
+        ],
       ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              Center(
-                child: Column(
-                  children: [
-                    Text("Ads", style: TextStyle(fontSize: 20)),
-                    Divider(),
-                  ],
-                ),
-              ),
-              Card(
-                elevation: 16,
-                child: Column(
-                  children: [
-                    FutureBuilder(
-                      future: getAdsOptIn(),
-                      builder: (bldr, snap) {
-                        if (!snap.hasData) {
-                          return CircularProgressIndicator();
-                        } else {
-                          return CheckboxListTile(
-                            value: snap.data ?? false,
-                            onChanged: (B) {
-                              setAdsSupport(B ?? false);
-                              setState(() {});
-                            },
-                            title: Text("Enable Ads"),
-                            subtitle: Text(
-                              "Any ads are still controlled by the Ad settings menu below. You have full control.",
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    Divider(),
-                    ListTile(
-                      title: Text("Ad Settings"),
-                      leading: Icon(Icons.ad_units),
-                      trailing: Icon(Icons.forward),
-                      subtitle: Text("Configure settings related to ads"),
-                      onTap: () async {
-                        pageChanged();
-                        await Navigator.pushNamed(context, "/settings/ads");
-                        pageChanged();
-                        setState(() {});
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: 50),
-              Center(child: Text("Account", style: TextStyle(fontSize: 20))),
-              Divider(),
-              Card(
-                elevation: 8,
-                child: Padding(
-                  padding: EdgeInsetsGeometry.all(8),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: Text("Account Settings"),
-                        subtitle: Text(
-                          "View and manage all account related settings",
-                        ),
-                        trailing: Icon(Icons.forward),
-                        leading: Icon(Icons.settings),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadiusGeometry.circular(8),
-                        ),
-                        onTap: () async {
-                          pageChanged();
-                          await Navigator.pushNamed(
-                            context,
-                            "/settings/account",
-                          );
-                          pageChanged();
-
-                          setState(() {});
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(height: 50),
-              Center(child: Text("App", style: TextStyle(fontSize: 20))),
-              Divider(),
-              Card(
-                elevation: 8,
-                child: Padding(
-                  padding: EdgeInsetsGeometry.all(8),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: Text("Appearance Settings"),
-                        subtitle: Text("Configure the app appearance settings"),
-                        leading: Icon(Icons.settings),
-                        trailing: Icon(Icons.forward),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadiusGeometry.circular(8),
-                        ),
-                        onTap: () async {
-                          pageChanged();
-                          await Navigator.pushNamed(
-                            context,
-                            "/settings/appearance",
-                          );
-                          pageChanged();
-
-                          setState(() {});
-                        },
-                      ),
-                      Divider(),
-                      ListTile(
-                        title: Text("Developer Settings"),
-                        subtitle: Text(
-                          "View and manage advanced settings that are mostly only useful to developers.",
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadiusGeometry.circular(8),
-                        ),
-                        leading: Icon(Icons.developer_board),
-                        trailing: Icon(Icons.forward),
-                        onTap: () async {
-                          pageChanged();
-                          await Navigator.pushNamed(
-                            context,
-                            "/settings/developer",
-                          );
-                          pageChanged();
-
-                          setState(() {});
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+      Section(
+        title: "App",
+        children: [
+          _link(
+            Icons.palette,
+            "Appearance",
+            "Liquid Glass, glow, fonts and long names",
+            "/settings/appearance",
           ),
-        ),
+          _link(
+            Icons.developer_board,
+            "Developer",
+            "Advanced settings, mostly only useful to developers",
+            "/settings/developer",
+          ),
+        ],
       ),
-    );
-  }
+      Section(
+        title: "Ads",
+        children: [
+          FutureBuilder(
+            future: _ads,
+            builder: (_, snap) => SwitchListTile(
+              secondary: const Icon(Icons.volunteer_activism),
+              title: const Text("Enable ads"),
+              subtitle: const Text("When they show is up to you, below"),
+              value: snap.data ?? false,
+              onChanged: snap.connectionState == ConnectionState.done
+                  ? (on) async {
+                      await setAdsSupport(on);
+                      if (mounted) setState(() => _ads = getAdsOptIn());
+                    }
+                  : null,
+            ),
+          ),
+          _link(
+            Icons.ad_units,
+            "Ad settings",
+            "How often ads show, and playing one yourself",
+            "/settings/ads",
+          ),
+        ],
+      ),
+    ],
+  );
 }

@@ -376,6 +376,227 @@ class MIGAccessTokenRevocation implements Migration {
   String get migrationID => "0007_AccessTokenRevocation";
 }
 
+/// Accounts and tokens moved to Atlantis.
+///
+/// The password columns of `users` stay for now: importing accounts into
+/// Atlantis needs them. See README.md for when to drop them.
+class MIGAtlantis implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute("DROP TABLE IF EXISTS `AccessTokens`;");
+    await connection.execute(
+      "ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `FrontChanged` BIGINT NOT NULL DEFAULT 0;",
+    );
+    await connection.execute('''
+      ALTER TABLE `Alters`
+        MODIFY COLUMN `Avatar` VARCHAR(1024) DEFAULT NULL,
+        ADD COLUMN IF NOT EXISTS `Banner` VARCHAR(1024) NOT NULL DEFAULT '' AFTER `Avatar`,
+        ADD COLUMN IF NOT EXISTS `SortOrder` INT NOT NULL DEFAULT 0;
+    ''');
+    // Everybody keeps the order they had.
+    await connection.execute('''
+      UPDATE `Alters` a JOIN (
+        SELECT `ID`, ROW_NUMBER() OVER (PARTITION BY `User` ORDER BY `SubID`, `Name`, `ID`) - 1 AS n
+        FROM `Alters`
+      ) o ON o.`ID` = a.`ID` SET a.`SortOrder` = o.n;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0008_Atlantis";
+}
+
+/// Reads the two ways folder colors were stored, `[A,R,G,B]` and `AARRGGBB`.
+/// The invisible default becomes no color.
+String folderColor(String stored) {
+  var color = stored.trim();
+  final list = RegExp(
+    r'^\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]$',
+  ).firstMatch(color);
+  if (list != null) {
+    color = list
+        .groups([1, 2, 3, 4])
+        .map((v) => int.parse(v!).clamp(0, 255).toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+  if (!RegExp(r'^[0-9A-Fa-f]{8}$').hasMatch(color)) return "";
+  if (color.startsWith("00")) return "";
+  return color.toUpperCase();
+}
+
+/// Folders become a plain tree with alters in it, in an order, and there are
+/// tags.
+///
+/// Before, everybody had a folder called "root" with everything below it, and
+/// what was in folders was a list of names, with untyped references. Foreign
+/// keys now see to it that nothing is left behind. What was there before is
+/// kept in `FoldersBefore0009` and `FolderEntriesBefore0009`.
+class MIGOrganize implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    const table =
+        "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `Tags` (
+        `ID` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `UserID` VARCHAR(64) NOT NULL,
+        `Name` VARCHAR(255) NOT NULL,
+        `Color` VARCHAR(24) NOT NULL DEFAULT '',
+        `SortOrder` INT NOT NULL DEFAULT 0,
+        CONSTRAINT `FK_Tags_User` FOREIGN KEY (`UserID`) REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) $table;
+    ''');
+    for (final (name, key, owner) in const [
+      ("AlterFolders", "FolderID", "Folders"),
+      ("AlterTags", "TagID", "Tags"),
+    ]) {
+      await connection.execute('''
+        CREATE TABLE IF NOT EXISTS `$name` (
+          `$key` VARCHAR(64) NOT NULL,
+          `AlterID` VARCHAR(64) NOT NULL,
+          `SortOrder` INT NOT NULL DEFAULT 0,
+          PRIMARY KEY (`$key`, `AlterID`),
+          CONSTRAINT `FK_${name}_Owner` FOREIGN KEY (`$key`) REFERENCES `$owner` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT `FK_${name}_Alter` FOREIGN KEY (`AlterID`) REFERENCES `Alters` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE
+        ) $table;
+      ''');
+    }
+    for (final (name, columns) in const [
+      (
+        "Folders",
+        "`ID`, `ParentFolder`, `Name`, `UserID`, `Created`, `Modified`, `Color`, `Description`",
+      ),
+      (
+        "FolderEntries",
+        "`ID`, `FolderID`, `Name`, `EntryType`, `TargetID`, `Created`, `UserID`",
+      ),
+    ]) {
+      await connection.execute(
+        "CREATE TABLE IF NOT EXISTS `${name}Before0009` LIKE `$name`;",
+      );
+      await connection.execute(
+        "INSERT IGNORE INTO `${name}Before0009` ($columns) SELECT $columns FROM `$name`;",
+      );
+    }
+
+    // From here on, only the copies are read, so that this can be repeated.
+    await connection.execute("DROP INDEX IF EXISTS `UK_Folder_Name` ON `Folders`;");
+    await connection.execute(
+      "ALTER TABLE `Folders` ADD COLUMN IF NOT EXISTS `SortOrder` INT NOT NULL DEFAULT 0;",
+    );
+
+    // Whoever's folder was only listed in another, but doesn't say so itself.
+    await connection.execute('''
+      UPDATE `Folders` f
+      JOIN `FolderEntriesBefore0009` e ON (e.`ID` = f.`ID` OR e.`TargetID` = f.`ID`)
+        AND e.`UserID` = f.`UserID` AND e.`FolderID` <> f.`ID` AND e.`EntryType` <> 'sb/alter'
+      JOIN `Folders` p ON p.`ID` = e.`FolderID`
+      SET f.`ParentFolder` = e.`FolderID`
+      WHERE f.`ParentFolder` IS NULL OR f.`ParentFolder` NOT IN (SELECT `ID` FROM `FoldersBefore0009`);
+    ''');
+
+    await connection.execute('''
+      INSERT IGNORE INTO `AlterFolders` (`FolderID`, `AlterID`, `SortOrder`)
+      SELECT f.`ID`, a.`ID`, ROW_NUMBER() OVER (PARTITION BY f.`ID` ORDER BY a.`SortOrder`) - 1
+      FROM `FolderEntriesBefore0009` e
+      JOIN `Folders` f ON f.`ID` = e.`FolderID`
+      JOIN `Alters` a ON a.`ID` = COALESCE(e.`TargetID`, e.`ID`) AND a.`User` = f.`UserID`;
+    ''');
+
+    // Each account's first "root" at the top goes, and what was in it moves up.
+    await connection.execute('''
+      DELETE f FROM `Folders` f JOIN (
+        SELECT b.`ID`, ROW_NUMBER() OVER (PARTITION BY b.`UserID` ORDER BY b.`Created`, b.`ID`) AS n
+        FROM `FoldersBefore0009` b
+        WHERE b.`Name` = 'root' AND (
+          b.`ParentFolder` IS NULL OR b.`ParentFolder` NOT IN (SELECT `ID` FROM `FoldersBefore0009`)
+        )
+      ) r ON r.`ID` = f.`ID` AND r.n = 1;
+    ''');
+    await connection.execute('''
+      UPDATE `Folders` f LEFT JOIN `Folders` p ON p.`ID` = f.`ParentFolder` AND p.`UserID` = f.`UserID`
+      SET f.`ParentFolder` = NULL WHERE p.`ID` IS NULL OR p.`ID` = f.`ID`;
+    ''');
+    await connection.execute('''
+      UPDATE `Folders` f JOIN (
+        SELECT `ID`, ROW_NUMBER() OVER (PARTITION BY `UserID` ORDER BY `Name`, `ID`) - 1 AS n FROM `Folders`
+      ) o ON o.`ID` = f.`ID` SET f.`SortOrder` = o.n;
+    ''');
+
+    final colors = await connection.execute(
+      "SELECT DISTINCT `Color` FROM `Folders`;",
+    );
+    for (final row in colors.rows) {
+      final stored = "${row.colByName('Color')}";
+      await connection.execute(
+        "UPDATE `Folders` SET `Color` = :color WHERE `Color` = :stored;",
+        {"color": folderColor(stored), "stored": stored},
+      );
+    }
+    await connection.execute('''
+      ALTER TABLE `Folders`
+        ALTER COLUMN `Color` SET DEFAULT '',
+        ADD CONSTRAINT `FK_Folders_Parent` FOREIGN KEY IF NOT EXISTS (`ParentFolder`)
+          REFERENCES `Folders` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE;
+    ''');
+    // Emptied rather than dropped, so that repeating this never fails.
+    await connection.execute("DELETE FROM `FolderEntries`;");
+  }
+
+  @override
+  String get migrationID => "0009_Organize";
+}
+
+/// What the Discord bot needs: whose Discord account is whose, and which alter
+/// a proxied message is from. Never what a message says.
+class MIGDiscord implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    const table =
+        "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
+    const user =
+        "FOREIGN KEY (`User`) REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE";
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `DiscordPending` (
+        `DiscordID` VARCHAR(20) NOT NULL PRIMARY KEY,
+        `DiscordName` VARCHAR(64) NOT NULL,
+        `CodeHash` VARCHAR(64) NOT NULL UNIQUE,
+        `Expires` BIGINT NOT NULL,
+        `User` VARCHAR(64) DEFAULT NULL,
+        `ConfirmHash` VARCHAR(64) DEFAULT NULL,
+        `Attempts` INT NOT NULL DEFAULT 0,
+        CONSTRAINT `FK_DiscordPending_User` $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `DiscordLinks` (
+        `DiscordID` VARCHAR(20) NOT NULL PRIMARY KEY,
+        `User` VARCHAR(64) NOT NULL,
+        `DiscordName` VARCHAR(64) NOT NULL,
+        `LinkedAt` BIGINT NOT NULL,
+        `ProxyMode` VARCHAR(16) NOT NULL DEFAULT 'tags',
+        CONSTRAINT `FK_DiscordLinks_User` $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `DiscordMessages` (
+        `MessageID` VARCHAR(20) NOT NULL PRIMARY KEY,
+        `ChannelID` VARCHAR(20) NOT NULL,
+        `GuildID` VARCHAR(20) DEFAULT NULL,
+        `DiscordID` VARCHAR(20) NOT NULL,
+        `AlterID` VARCHAR(64) NOT NULL,
+        `SentAt` BIGINT NOT NULL,
+        KEY `IDX_DiscordMessages_Sent` (`SentAt`),
+        KEY `IDX_DiscordMessages_Discord` (`DiscordID`),
+        CONSTRAINT `FK_DiscordMessages_Alter` FOREIGN KEY (`AlterID`) REFERENCES `Alters` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) $table;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0010_Discord";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -388,13 +609,21 @@ class Migrator {
     MIGAccessTokens2(),
     MIGAuthTokens(),
     MIGAccessTokenRevocation(),
+    MIGAtlantis(),
+    MIGOrganize(),
+    MIGDiscord(),
   ];
 
   /// Executes all pending migrations.
   ///
   /// Checks which migrations have already been executed and runs any
   /// migrations that are missing from the database.
-  static Future<void> performMigrations(MySQLConnectionPool connection) async {
+  ///
+  /// [until] stops before the migration of that ID, for tests.
+  static Future<void> performMigrations(
+    MySQLConnectionPool connection, {
+    String? until,
+  }) async {
     // Ensure the migration tracking table exists before checking migrations.
     await connection.withConnection((conn) async {
       try {
@@ -411,6 +640,7 @@ class Migrator {
       }
 
       for (final migration in _migrations.skip(1)) {
+        if (migration.migrationID == until) return;
         final alreadyRun = await _migrationAlreadyRun(
           conn,
           migration.migrationID,

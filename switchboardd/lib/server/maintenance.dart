@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:mysql_dart/mysql_dart.dart';
-import 'package:switchboardd/access_tokens.dart';
 
 /// How long audit entries are retained, in seconds.
 const int AUDIT_RETENTION_SECONDS = 60 * 60 * 24;
@@ -16,11 +15,26 @@ Future<int> pruneAudit(MySQLConnectionPool pool) async {
   return res.affectedRows.toInt();
 }
 
+/// How long the bot can say who sent a proxied message, in seconds.
+const int MESSAGE_RETENTION_SECONDS = 60 * 60 * 24 * 90;
+
+Future<int> pruneDiscord(MySQLConnectionPool pool) async {
+  final now = TimeUtils.getUnixTimestamp();
+  await pool.execute("DELETE FROM `DiscordPending` WHERE `Expires` < :now;", {
+    "now": now,
+  });
+  final res = await pool.execute(
+    "DELETE FROM `DiscordMessages` WHERE `SentAt` < :cutoff;",
+    {"cutoff": now - MESSAGE_RETENTION_SECONDS},
+  );
+  return res.affectedRows.toInt();
+}
+
 /// Runs all periodic jobs once (port of the legacy `executeCronJobs`).
 Future<Map<String, int>> executeCronJobs(MySQLConnectionPool pool) async {
   return {
     "audit": await pruneAudit(pool),
-    "access": await pruneExpiredAccessTokens(pool),
+    "messages": await pruneDiscord(pool),
   };
 }
 
@@ -33,7 +47,7 @@ Timer scheduleCronJobs(
     try {
       final result = await executeCronJobs(pool);
       print(
-        "[CRON] Pruned ${result['audit']} audit entries, ${result['access']} expired access tokens",
+        "[CRON] Pruned ${result['audit']} audit entries, ${result['messages']} proxied messages",
       );
     } catch (e) {
       print("[CRON] Maintenance failed: $e");

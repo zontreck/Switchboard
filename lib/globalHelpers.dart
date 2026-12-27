@@ -1,8 +1,8 @@
 import 'dart:async' show Future;
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
@@ -43,16 +43,6 @@ Future<String> getPackageVersion() async {
   PackageInfo inf = await PackageInfo.fromPlatform();
 
   return "${inf.version}+${inf.buildNumber}";
-}
-
-Future<void> setAuthToken(String authToken) async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  await prefs.setString("token", authToken);
-
-  MemoryState ms = MemoryState();
-  ms.authenticationToken = authToken;
-
-  await setAppSettings();
 }
 
 Future<void> setApplicationFont(Uint8List binary) async {
@@ -124,17 +114,19 @@ class Capabilities {
   /// This controls whether we use a separate media picker. In combination with the iOS platform flag.
   static bool get isApple => iOS || macOS;
 
-  /// Wrapper for Platform.isIOS
-  static bool get iOS => Platform.isIOS;
+  /// The app itself on iOS, not a browser there.
+  static bool get iOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
-  /// Wrapper for Platform.isMacOS
-  static bool get macOS => Platform.isMacOS;
+  /// The app itself on macOS, not a browser there.
+  static bool get macOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
   /// Controls whether the file selector in the picture browser will use the full access browser, or the media only browser.
   static bool get requiresMedia => iOS;
 
-  /// Wrapper for Platform.isAndroid
-  static bool get android => Platform.isAndroid;
+  /// The app itself on Android, not a browser there.
+  static bool get android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Checks if the platform is mobile. If it is, then permissions must be used for actions.
   ///
@@ -250,46 +242,6 @@ Widget confirmDeleteAlter(BuildContext context) {
   );
 }
 
-ThemeData getApplicationTheme() {
-  MemoryState ms = MemoryState();
-
-  return ThemeData(
-    brightness: Brightness.dark,
-    useMaterial3: true,
-    textTheme: ms.useCustomFont
-        ? TextTheme(
-            displayLarge: TextStyle(fontFamily: ms.customFontFamily),
-            displayMedium: TextStyle(fontFamily: ms.customFontFamily),
-            displaySmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            headlineLarge: TextStyle(fontFamily: ms.customFontFamily),
-            headlineMedium: TextStyle(fontFamily: ms.customFontFamily),
-            headlineSmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            titleLarge: TextStyle(fontFamily: ms.customFontFamily),
-            titleMedium: TextStyle(fontFamily: ms.customFontFamily),
-            titleSmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            bodyLarge: TextStyle(fontFamily: ms.customFontFamily),
-            bodyMedium: TextStyle(fontFamily: ms.customFontFamily),
-            bodySmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            labelLarge: TextStyle(fontFamily: ms.customFontFamily),
-            labelMedium: TextStyle(fontFamily: ms.customFontFamily),
-            labelSmall: TextStyle(fontFamily: ms.customFontFamily),
-          )
-        : null,
-  );
-}
-
-Future<String> getAuthToken() async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  MemoryState ms = MemoryState();
-  ms.authenticationToken = prefs.getString("token") ?? "";
-
-  return prefs.getString("token") ?? "";
-}
-
 Future<void> setAppSettings() async {
   MemoryState ms = MemoryState();
   SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -314,6 +266,10 @@ Future<void> getAppSettings() async {
   } else {
     ms.fromJson({}); // Throw away existing settings.
   }
+
+  // Older versions kept the password here, and a token next to it.
+  if (settings.contains('"password"')) await setAppSettings();
+  await prefs.remove("token");
 }
 
 Future<void> saveFont(String font, Uint8List bytes) async {

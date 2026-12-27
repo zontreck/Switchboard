@@ -3,27 +3,25 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
-import 'package:switchboardd/access_tokens.dart';
 import 'package:switchboardd/audit.dart';
 import 'package:switchboardd/dart/sbproj.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/payloads.dart';
+import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/routes/alter.dart';
 import 'package:switchboardd/server/routes/auth.dart';
+import 'package:switchboardd/server/routes/discord.dart';
 import 'package:switchboardd/server/routes/field.dart';
-import 'package:switchboardd/server/routes/folders.dart';
+import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/server/routes/fronting.dart';
-import 'package:switchboardd/server/routes/images.dart';
 import 'package:switchboardd/server/routes/user.dart';
-import 'package:switchboardd/tokens.dart';
 
-/// Largest request body accepted. Images are sent base64 encoded, so this
-/// leaves room for a [MAX_IMAGE_BYTES] upload plus encoding overhead.
-const int MAX_BODY_BYTES = 16 * 1024 * 1024;
+/// Largest request body accepted. Leaves room for the fields of an alter, which
+/// are sent base64 encoded. Images go to the CDN instead.
+const int MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 /// Largest request body stored verbatim in the audit log.
 const int MAX_AUDITED_BODY = 4096;
@@ -59,18 +57,6 @@ RouteHandler? resolveRoute(String path) {
       );
     case "sync":
       if (segments.length != 2) return null;
-      if (segments[1] == "key") {
-        return (ctx) async => ctx.sendJson(
-          ServerPublicKeyResponse(
-            Success: true,
-            Path: ctx.path,
-            Method: ctx.method,
-            ID: ctx.rayID,
-            Reason: "",
-            pemData: ctx.state.publicKey,
-          ),
-        );
-      }
       if (segments[1] == "policy") {
         return (ctx) async => ctx.sendJson(
           ServerPolicyResponse(
@@ -87,22 +73,11 @@ RouteHandler? resolveRoute(String path) {
       }
       return null;
     case "auth":
-      if (segments.length < 2) return null;
-      switch (segments[1]) {
-        case "login":
-          return segments.length == 2 ? handleLogin : null;
-        case "check":
-          return segments.length == 2 ? handleAuthCheck : null;
-        case "password":
-          return segments.length == 2 ? handlePassword : null;
-        case "refresh":
-          return segments.length == 2 ? handleRefresh : null;
-        case "logout":
-          return segments.length == 2 ? handleLogout : null;
-        case "tokens":
-          return segments.length <= 3 ? handleTokens : null;
-      }
-      return null;
+      return segments.length == 2 && segments[1] == "check"
+          ? handleAuthCheck
+          : null;
+    case "discord":
+      return segments.length <= 3 ? handleDiscord : null;
   }
 
   // Routes taking at most one argument: /name or /name/{arg}
@@ -116,12 +91,12 @@ RouteHandler? resolveRoute(String path) {
       return handleAlters;
     case "field":
       return handleField;
-    case "images":
-      return handleImages;
-    case "avatar":
-      return handleAvatar;
-    case "folders":
-      return segments.length == 1 ? handleFolders : null;
+    case "folder":
+      return handleFolder;
+    case "tag":
+      return handleTag;
+    case "organize":
+      return segments.length == 1 ? handleOrganize : null;
     case "fields":
       return segments.length == 1 ? handleFields : null;
     case "fronting":
@@ -171,7 +146,7 @@ String _auditHeaders(HttpRequest request) {
 String _auditBody(Uint8List bytes, Map<String, dynamic> body) {
   if (body.isNotEmpty) {
     final redacted = Map<String, dynamic>.from(body);
-    for (final key in const ["auth", "password", "token", "image"]) {
+    for (final key in const ["auth", "password", "token", "code", "confirmation"]) {
       if (redacted.containsKey(key)) redacted[key] = "[REDACTED]";
     }
     final text = json.encode(redacted);
@@ -246,28 +221,26 @@ Future<void> handleRequest(
       print("[WARN] Audit logging failed for $rayID: $e");
     }
 
-    // Authenticate: valid signature AND a registered, unrevoked, unexpired row.
-    final rawToken = extractToken(request);
-    ServerAuthToken? auth;
-    if (rawToken != null) {
-      final verified = ServerAuthToken.performVerification(
-        rawToken,
-        RSAPublicKey(state.publicKey),
-        () => response.headers.set("X-Authorization-Expired", "true"),
-      );
-      if (verified != null) {
-        final record = await validateAccessToken(
-          state.pool,
-          tokenID: verified.tokenID,
-          user: verified.id,
-          rawToken: rawToken,
+    // A token that can't be checked is not the same as a bad one: say so, or the
+    // app would sign people out whenever Atlantis is away.
+    final token = extractToken(request);
+    Identity? auth;
+    RequestError? refused;
+    if (token != null) {
+      try {
+        auth = await state.atlantis.identify(token);
+      } on BannedException {
+        refused = RequestError(ServerErrorCodes.error_account_banned);
+      } on AtlantisUnavailable catch (e) {
+        print("[WARN] $rayID $e");
+        refused = RequestError(
+          ServerErrorCodes.error_auth_unavailable,
+          status: HttpStatus.serviceUnavailable,
         );
-        if (record != null) {
-          auth = verified;
-        } else {
-          response.headers.set("X-Authorization-Revoked", "true");
-        }
       }
+    }
+    if (auth != null && !auth.canWrite && request.method != "GET") {
+      refused = RequestError(ServerErrorCodes.error_insufficient_privileges);
     }
 
     final ctx = RequestContext(
@@ -277,7 +250,6 @@ Future<void> handleRequest(
       bodyBytes: bodyBytes,
       body: body,
       auth: auth,
-      rawToken: auth == null ? null : rawToken,
     );
 
     final handler = resolveRoute(ctx.path);
@@ -290,6 +262,7 @@ Future<void> handleRequest(
     }
 
     try {
+      if (refused != null) throw refused;
       await handler(ctx);
     } on RequestError catch (e) {
       if (!ctx.replied) ctx.sendError(e.reason, status: e.status);

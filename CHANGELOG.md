@@ -3,11 +3,11 @@
 ## ADD:
 
 - [x] NetCord is now a dependency of the ProxyBot
-- [ ] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
-  - [ ] Bot Link Code
-  - [ ] App Confirmation Code
-  - [ ] Ability to unlink if desired.
-  - [ ] Ability to store discord user preferences to the SB Account. For instance, proxy mode, etc.
+- [x] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
+  - [x] Bot Link Code
+  - [x] App Confirmation Code
+  - [x] Ability to unlink if desired.
+  - [x] Ability to store discord user preferences to the SB Account. For instance, proxy mode, etc.
 - [x] A way for the code to detect origin source code branch
   - The repository now contains a code generator, which will fill out the template file seen in `lib/dart/sbproj.dart`. That file will be regenerated every build. The app will check against `SBProject.BRANCH` to know your current branch. This will inform it what URL to use! Additionally, the `SBProject.isProduction` flag will inform the app's Onboarding process whether your current and past environments have changed. If they have, it will ask you if you would like to switch to a different database.
 - [x] A developer settings menu
@@ -15,6 +15,15 @@
   - This now enables self-hosting.
 - [x] Add to `.gitignore`: `lib/sbproj.dart`
 - [x] Depend on the Switchboardd project for the server APIs
+- [x] Sign in and register with an Atlantis account, with two-factor codes, and links to its account pages
+- [x] Access tokens from Atlantis can be made and deleted in the account settings
+- [x] An image browser. Images can go into descriptions, avatars and banners, which alters now have
+- [x] Folders in folders, and tags. An alter can be in several
+- [x] Search by name, text, folder or `#tag`
+- [x] Sort alters by name or by fronting, or arrange them by hand
+- [x] Liquid Glass theme, in the appearance settings
+- [x] Computers have a layout of their own: a sidebar, a grid, a profile next to it, dragging, and keyboard shortcuts
+- [x] ProxyBot: proxying in servers and DMs, profile cards, and who is fronting as a linked connection. See `bot/README.md`
 
 ## CHANGE:
 
@@ -28,6 +37,11 @@
 - [x] Fix the scroll view on the Onboarding Server select screen.
 - [x] Begin server overhaul to clean up the API, and split the functions out so they can be invoked easier. For instance, the `/user/` endpoint is designed to return the User folders and fields, and the user creation method is designed to do this as well. It would be easiest to move this to a function instead of having duplicated code.
 - [x] Network based code moved to `switchboardd` library & daemon project.
+- [x] Images are stored on the Atlantis sub-CDN. `switchboardd --migrate-images` moves the old ones, and turns WebP into PNG
+- [x] The app no longer stores passwords
+- [x] Feedback opens BugVault in the app store on phones and Macs, and Atlantis elsewhere. Apple devices need its App Store number in `lib/feedback.dart` for that, and open Atlantis until then
+- [x] No more gap between a fronting alter and their glow
+- [x] The Octocon export names the start of a front as the import does
 
 ## REMOVE:
 

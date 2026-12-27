@@ -33,17 +33,15 @@ class Program
 
     print("\n\n");
 
-    var response = await NetworkInterface.GetServerVersion(GlobalConsts.OfficialServer);
-    print($"Server version: {response.data.product}/{response.data.version}");
-    var testResponse = await NetworkInterface.GetServerVersion(GlobalConsts.OfficialTestServer);
-    print($"Test server version: {response.data.product}/{response.data.version}");
+    await PrintServerVersion("Server version", GlobalConsts.OfficialServer);
+    await PrintServerVersion("Test server version", GlobalConsts.OfficialTestServer);
 
     print($"Switchboard Discord Bot Version: {GlobalConsts.Version}");
 
-    // Two args need parsing: token, botpsk
-    // Token is the Discord bot token.
+    // Everything can be set with environment variables, see README.md.
+    // Token is the Discord bot token. It wins over BOT_TOKEN.
     ArgumentBuilder bldr = new ArgumentBuilder();
-    bldr.withStringArgument("token", required: true, value: "Discord Token");
+    bldr.withStringArgument("token", required: false, value: "Discord Token, instead of the environment variable BOT_TOKEN");
     bldr.withBooleanArgument("docker", required: false, value: false);
     bldr.withBooleanArgument("help", required: false, value: false);
 
@@ -51,71 +49,69 @@ class Program
 
 
     Arguments user = ArgumentParser.Parse(args);
-    if (user.HasArg("help") || !user.HasArg("token"))
+    MemoryState ms = MemoryState.Instance;
+    ms.LoadFromEnvironment(Environment.GetEnvironmentVariable);
+    if (user.HasArg("token") && user.GetArgument("token")?.GetValue() is string { Length: > 0 } token) ms.DiscordToken = token;
+    if (user.HasArg("help") || ms.DiscordToken == null)
     {
-      print(ArgumentHelpers.GenerateHelpMessage(new List<IArgument>(defaults.GetAllArguments()), "switchboard --token []  (OPTIONAL PARAMETERS)"));
+      print(ArgumentHelpers.GenerateHelpMessage(new List<IArgument>(defaults.GetAllArguments()), "switchboard  (OPTIONAL PARAMETERS)"));
+      if (ms.DiscordToken == null) print("Set BOT_TOKEN to the token of the Discord bot. README.md lists the other settings.");
       return 1;
     }
-    MemoryState ms = MemoryState.Instance;
-    ms.DiscordToken = user.GetArgument("token").GetValue() as string;
     if (user.HasArg("docker")) ms.DockerEnv = true;
 
     print("Loaded provided values...");
     print($"Data Directory: {DataStore.GetDataPath()}");
+    DataStore.EnsureDataExists();
+    if (ms.AccessToken == null) print("SWITCHBOARD_TOKEN isn't set, so linking and proxying won't work.");
     if (ms.DockerEnv)
     {
       print(">> Running under docker");
     }
 
-    GatewayClient client = new(new BotToken(ms.DiscordToken), new GatewayClientConfiguration()
+    BotToken botToken;
+    try
+    {
+      botToken = new(ms.DiscordToken);
+    }
+    catch (Exception)
+    {
+      print("The token of the Discord bot isn't valid.");
+      return 1;
+    }
+
+    GatewayClient client = new(botToken, new GatewayClientConfiguration()
     {
       Logger = new ConsoleLogger(),
       Intents = GatewayIntents.AllNonPrivileged | GatewayIntents.GuildUsers | GatewayIntents.MessageContent
     });
 
-    var asm = typeof(Program).Assembly;
+    // Files can be large, so this waits longer than the client for the API.
+    var discordHttp = new HttpClient(new SocketsHttpHandler() { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    var services = new BotServices(ms, client, NetworkInterface.Client, discordHttp);
 
-    ApplicationCommandService<ApplicationCommandContext> appCommands = new();
-    ApplicationCommandService<UserCommandContext> userCommands = new();
-    ComponentInteractionService<ModalInteractionContext> modalInteractions = new();
-    ComponentInteractionService<ButtonInteractionContext> buttonInts = new();
-
-    ApplicationCommandServiceManager manager = new();
-    manager.AddService(appCommands);
-    manager.AddService(userCommands);
-
-    appCommands.AddModules(asm);
-    userCommands.AddModules(asm);
-    modalInteractions.AddModules(asm);
-    buttonInts.AddModules(asm);
-
-
-    client.InteractionCreate += async interaction =>
-    {
-      var result = await (interaction switch
-      {
-        SlashCommandInteraction sci => appCommands.ExecuteAsync(new ApplicationCommandContext(sci, client)),
-        UserCommandInteraction uci => userCommands.ExecuteAsync(new UserCommandContext(uci, client)),
-        ModalInteraction mi => modalInteractions.ExecuteAsync(new ModalInteractionContext(mi, client)),
-        ButtonInteraction bi => buttonInts.ExecuteAsync(new ButtonInteractionContext(bi, client)),
-        _ => throw new Exception("Invalid interaction")
-      });
-
-
-      if (result is not IFailResult res) return;
-
-      try
-      {
-        await interaction.SendResponseAsync(InteractionCallback.Message(res.Message));
-      }
-      catch
-      {
-
-      }
-    };
-
+    var manager = SetUp(client);
     await manager.RegisterCommandsAsync(client.Rest, client.Id);
 
+    if (services is { Web: { } web, Connections: { } connections })
+    {
+      try
+      {
+        // Discord only offers the connection for roles once this is set. There is nothing to compare, so it is empty.
+        await client.Rest.UpdateApplicationRoleConnectionMetadataRecordsAsync(client.Id, []);
+      }
+      catch (Exception e)
+      {
+        Log.Problem("Could not register the linked connection", e);
+      }
+      _ = KeepRunning("The web server", () => web.Run(default));
+      _ = KeepRunning("Updating linked connections", () => connections.Run(default));
+      print($"Linked connections: {web.ConnectUrl}, listening on port {ms.HttpPort}");
+    }
+    else
+    {
+      print("Linked connections are off. They need DISCORD_CLIENT_SECRET and PUBLIC_URL.");
+    }
 
     await client.StartAsync(new PresenceProperties(UserStatusType.Online)
     {
@@ -124,5 +120,94 @@ class Program
 
     await Task.Delay(-1);
     return 0;
+  }
+
+  static async Task PrintServerVersion(string label, string server)
+  {
+    try
+    {
+      var response = await NetworkInterface.GetServerVersion(server);
+      print($"{label}: {response.data.product}/{response.data.version}");
+    }
+    catch (Exception)
+    {
+      print($"{label}: {server} can't be reached");
+    }
+  }
+
+  static async Task KeepRunning(string what, Func<Task> work)
+  {
+    try
+    {
+      await work();
+    }
+    catch (Exception e)
+    {
+      Log.Problem($"{what} stopped", e);
+    }
+  }
+
+  /// <summary>
+  /// Connects the commands and the proxying to Discord's events.
+  /// </summary>
+  internal static ApplicationCommandServiceManager SetUp(GatewayClient client)
+  {
+    var asm = typeof(Program).Assembly;
+
+    ApplicationCommandService<ApplicationCommandContext, AutocompleteInteractionContext> appCommands = new();
+    ApplicationCommandService<UserCommandContext> userCommands = new();
+    ApplicationCommandService<MessageCommandContext> messageCommands = new();
+    ComponentInteractionService<ModalInteractionContext> modalInteractions = new();
+    ComponentInteractionService<ButtonInteractionContext> buttonInts = new();
+
+    ApplicationCommandServiceManager manager = new();
+    manager.AddService(appCommands);
+    manager.AddService(userCommands);
+    manager.AddService(messageCommands);
+
+    appCommands.AddModules(asm);
+    userCommands.AddModules(asm);
+    messageCommands.AddModules(asm);
+    modalInteractions.AddModules(asm);
+    buttonInts.AddModules(asm);
+
+    client.MessageCreate += message =>
+    {
+      // Not awaited, so that a slow API doesn't hold up other events.
+      _ = BotServices.Current.Proxy.HandleMessage(message);
+      return ValueTask.CompletedTask;
+    };
+
+    client.InteractionCreate += async interaction =>
+    {
+      IExecutionResult result;
+      switch (interaction)
+      {
+        case SlashCommandInteraction sci: result = await appCommands.ExecuteAsync(new ApplicationCommandContext(sci, client)); break;
+        case UserCommandInteraction uci: result = await userCommands.ExecuteAsync(new UserCommandContext(uci, client)); break;
+        case MessageCommandInteraction mci: result = await messageCommands.ExecuteAsync(new MessageCommandContext(mci, client)); break;
+        case ModalInteraction mi: result = await modalInteractions.ExecuteAsync(new ModalInteractionContext(mi, client)); break;
+        case ButtonInteraction bi: result = await buttonInts.ExecuteAsync(new ButtonInteractionContext(bi, client)); break;
+        case AutocompleteInteraction ai:
+          if (await appCommands.ExecuteAutocompleteAsync(new AutocompleteInteractionContext(ai, client)) is IFailResult fail) print($"Could not suggest alters: {fail.Message}");
+          return;
+        default: return;
+      }
+
+      if (result is not IFailResult res) return;
+
+      // The message of an exception is for the log, not for the person.
+      var text = res is IExceptionResult failure ? Commands.Replies.Explain(failure.Exception) : res.Message;
+      try
+      {
+        await interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties() { Content = text, Flags = MessageFlags.Ephemeral }));
+      }
+      catch
+      {
+
+      }
+    };
+
+    return manager;
   }
 }

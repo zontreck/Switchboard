@@ -23,18 +23,7 @@ class _devSettings extends State<DevelopmentSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text("Developer Settings", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Developer Settings")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: SingleChildScrollView(

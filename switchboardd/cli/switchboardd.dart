@@ -1,17 +1,17 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:libac_dart/argparse/Builder.dart';
 import 'package:libac_dart/argparse/CLIHelper.dart';
 import 'package:libac_dart/argparse/Parser.dart';
 import 'package:libac_dart/argparse/types/Bool.dart';
 import 'package:libac_dart/argparse/types/String.dart';
-import 'package:libac_dart/encryption/jwt.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/audit.dart';
 import 'package:switchboardd/dart/sbproj.dart';
 import 'package:switchboardd/migrations.dart';
+import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
 import 'package:switchboardd/server/router.dart';
 
@@ -23,6 +23,9 @@ Future<void> main(List<String> arguments) async {
       .withArgument(StringArgument(name: "dbuser", rawValue: "user"))
       .withArgument(StringArgument(name: "dbpass", rawValue: "password"))
       .withArgument(StringArgument(name: "dbname", rawValue: "switchboard"))
+      .withArgument(BoolArgument(name: "migrate-images", rawValue: "false"))
+      .withArgument(BoolArgument(name: "apply", rawValue: "false"))
+      .withArgument(BoolArgument(name: "delete-old-images", rawValue: "false"))
       .withArgument(BoolArgument(name: "help", rawValue: "false"))
       .build();
 
@@ -74,34 +77,24 @@ Future<void> main(List<String> arguments) async {
   print("\n\n");
 
   print("Switchboard Backend Server vAPI::${SBProject.BACKEND_VERSION}");
-  print("> Processing safety checks...");
-  Directory keyDir = Directory("keys");
-  if (await keyDir.exists()) {
-    print("[OK]  Keys Directory Exists");
-  } else {
-    print("[OK]  Creating Keys Directory...");
-    await keyDir.create();
-  }
+  final env = Platform.environment;
+  final atlantisUrl = _address(
+    env['ATLANTIS_URL'],
+    "https://atlantis.zontreck.com",
+  );
+  final cdnUrl = _address(env['CDN_URL'], "https://cdn.systemswitchboard.com");
+  final migrateImages = args.hasArg("migrate-images");
+  final deleteOldImages = args.hasArg("delete-old-images");
 
-  File privKey = File("keys/private.pem");
-  String publicKey = "";
-  String privateKey = "";
-  if (await privKey.exists()) {
-    print("[OK]  Located keypair");
-  } else {
-    print("[OK]  Keypair not found, generating new pair");
-    final keys = EncryptionKeys.NewRSAKeys();
-    print("[OK]  Keys Generated... Saving...");
-    await EncryptionKeys.saveKeyPair(
-      keys,
-      "keys/public.pem",
-      "keys/private.pem",
+  // Not an argument, as everybody on the machine can see those.
+  final atlantisToken = env['ATLANTIS_TOKEN'] ?? "";
+  if (atlantisToken.isEmpty && !migrateImages && !deleteOldImages) {
+    print(
+      "[ERR] ATLANTIS_TOKEN is not set. Make an access token in Atlantis with "
+      "\"Check who is signed in\", for the product switchboard. See README.md.",
     );
-    print("[OK]  Keys Saved");
+    exit(1);
   }
-  publicKey = await File("keys/public.pem").readAsString();
-  privateKey = await File("keys/private.pem").readAsString();
-  print("[OK]  Loaded Key Pair from Disk");
 
   print("> Attempting to establish connection to database...");
   final conn = MySQLConnectionPool(
@@ -123,21 +116,29 @@ Future<void> main(List<String> arguments) async {
   Auditor auditLogger = Auditor(pool: conn);
   print("[OK]  Auditor has been initialized");
 
-  Uint8List? placeholderAvatar;
-  final placeholderFile = File("placeholder_avatar.png");
-  if (await placeholderFile.exists()) {
-    placeholderAvatar = await placeholderFile.readAsBytes();
-    print("[OK]  Loaded placeholder avatar");
-  } else {
-    print("[WARN] placeholder_avatar.png not found; missing avatars will 404");
+  if (migrateImages || deleteOldImages) {
+    final ok = await _images(
+      conn,
+      atlantisUrl,
+      cdnUrl,
+      apply: args.hasArg("apply"),
+      delete: deleteOldImages,
+    );
+    await conn.close();
+    exit(ok ? 0 : 1);
   }
 
   final state = ServerState(
     pool: conn,
-    publicKey: publicKey,
-    privateKey: privateKey,
-    placeholderAvatar: placeholderAvatar,
+    atlantis: Atlantis.http(
+      url: Uri.parse(atlantisUrl),
+      serverToken: atlantisToken,
+      product: env['ATLANTIS_PRODUCT'] ?? "switchboard",
+      onSeen: (who) => syncAccount(conn, who),
+    ),
+    cdnUrl: cdnUrl,
   );
+  print("[OK]  Accounts are at $atlantisUrl, images at $cdnUrl");
 
   print("> Scheduling maintenance jobs...");
   scheduleCronJobs(conn);
@@ -154,4 +155,78 @@ Future<void> main(List<String> arguments) async {
 
   // Requests are handled concurrently; handleRequest never throws.
   server.listen((request) => handleRequest(request, state, auditLogger));
+}
+
+String _address(String? given, String usual) =>
+    (given == null || given.isEmpty ? usual : given).replaceFirst(
+      RegExp(r'/+$'),
+      "",
+    );
+
+String _ask(String question, {bool secret = false}) {
+  stdout.write(question);
+  if (secret && stdin.hasTerminal) stdin.echoMode = false;
+  try {
+    return stdin.readLineSync() ?? "";
+  } finally {
+    if (secret && stdin.hasTerminal) {
+      stdin.echoMode = true;
+      print("");
+    }
+  }
+}
+
+/// Moves images from the database to the CDN, or afterwards deletes them here.
+Future<bool> _images(
+  MySQLConnectionPool pool,
+  String atlantisUrl,
+  String cdnUrl, {
+  required bool apply,
+  required bool delete,
+}) async {
+  print("\nSign in to Atlantis as somebody who is staff.");
+  final store = CdnImageStore(atlantis: Uri.parse(atlantisUrl), cdnUrl: cdnUrl);
+  final username = _ask("Username: ");
+  final password = _ask("Password: ", secret: true);
+  try {
+    try {
+      await store.signIn(username, password);
+    } on SecondFactorRequired {
+      await store.signIn(username, password, code: _ask("Code: "));
+    }
+  } catch (e) {
+    print("[ERR] $e");
+    return false;
+  }
+  try {
+    if (delete) {
+      print("Checking that every image is on $cdnUrl...");
+      print("This can't be undone. Have a backup of the database.");
+      if (_ask('Type "delete" to go on: ') != "delete") return false;
+      final missing = await deleteOldImages(pool, store, cdnUrl);
+      missing.forEach(print);
+      print(missing.isEmpty ? "[OK]  Deleted" : "[ERR] Nothing was deleted");
+      return missing.isEmpty;
+    }
+    final r = await ImageMigration(
+      pool: pool,
+      store: store,
+      cdnUrl: cdnUrl,
+      apply: apply,
+    ).run();
+    print("""
+
+Images found:          ${r.found}
+${apply ? "Copied:               " : "To copy:              "} ${r.copied}
+On the CDN already:    ${r.alreadyThere}
+Converted to PNG:      ${r.converted}
+Alters updated:        ${r.altersChanged}
+Folders updated:       ${r.foldersChanged}
+Problems:              ${r.problems.length}""");
+    r.problems.forEach(print);
+    if (!apply) print("\nNothing was changed. Add --apply to do it.");
+    return r.complete;
+  } finally {
+    await store.signOut();
+  }
 }

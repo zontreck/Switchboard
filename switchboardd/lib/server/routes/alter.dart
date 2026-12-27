@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
+import 'package:switchboardd/network.dart';
 import 'package:switchboardd/server/context.dart';
 
 /// Upper bound for the encoded per-alter field blob.
@@ -12,6 +13,9 @@ const int MAX_ALTER_FIELDS_BYTES = 1024 * 1024;
 const int _maxName = 255;
 const int _maxProxyName = 64;
 const int _maxRef = 64;
+
+/// An image: the name of one on the CDN, or an https address.
+const int _maxImage = 1024;
 
 Map<String, dynamic> _alterRowToJson(Map<String, dynamic> row) {
   List<dynamic> proxies = [];
@@ -27,6 +31,8 @@ Map<String, dynamic> _alterRowToJson(Map<String, dynamic> row) {
     "id": dbString(row['ID']),
     "name": dbString(row['Name']),
     "avatar_url": dbStringOrNull(row['Avatar']),
+    "banner_url": dbString(row['Banner']),
+    "order": dbInt(row['SortOrder']),
     "fields": base64Encode(dbBytes(row['Fields'])),
     "subid": dbInt(row['SubID']),
     "parent": dbStringOrNull(row['ParentID']),
@@ -68,6 +74,20 @@ String? _limited(dynamic value, int max, {bool nullable = true}) {
   return value;
 }
 
+/// Nothing, the name of an image on the CDN, or an https address. Anything else
+/// is refused, as other people's apps and the Discord bot will load it.
+String _image(dynamic value) {
+  final image = _limited(value, _maxImage) ?? "";
+  if (image.isEmpty || RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(image)) {
+    return image;
+  }
+  final uri = Uri.tryParse(image);
+  if (uri == null || uri.scheme != "https" || uri.host.isEmpty) {
+    throw RequestError(ServerErrorCodes.error_bad_request);
+  }
+  return image;
+}
+
 /// A parent alter must be absent, the zero UUID, or one of the user's own alters.
 Future<void> _checkParent(RequestContext ctx, UUID user, String? parent) async {
   if (parent == null || parent.isEmpty || parent == UUID.ZERO.toString()) {
@@ -101,7 +121,8 @@ Future<void> handleAlter(RequestContext ctx) async {
 
     final alterID = UUID.v4();
     final name = _limited(alter['name'], _maxName, nullable: false)!;
-    final avatar = _limited(alter['avatar'], _maxRef);
+    final avatar = _image(alter['avatar']);
+    final banner = _image(alter['banner']);
     final parent = _limited(alter['parent'], _maxRef);
     final subid = jsInt(alter['subid']) ?? 0;
     final fields = _decodeFields(alter['fields']);
@@ -110,13 +131,15 @@ Future<void> handleAlter(RequestContext ctx) async {
     await _checkParent(ctx, auth.id, parent);
 
     await ctx.pool.execute(
-      "INSERT INTO `Alters` (`User`, `ID`, `Name`, `Avatar`, `Fields`, `SubID`, `ParentID`, `Flags`, `ProxyName`, `Proxies`) "
-      "VALUES (:user, :id, :name, :avatar, :fields, :subid, :parent, 0, :pname, :proxies);",
+      "INSERT INTO `Alters` (`User`, `ID`, `Name`, `Avatar`, `Banner`, `Fields`, `SubID`, `ParentID`, `Flags`, `ProxyName`, `Proxies`, `SortOrder`) "
+      "SELECT :user, :id, :name, :avatar, :banner, :fields, :subid, :parent, 0, :pname, :proxies, COALESCE(MAX(`SortOrder`) + 1, 0) "
+      "FROM `Alters` WHERE `User` = :user;",
       {
         "user": auth.id.toString(),
         "id": alterID.toString(),
         "name": name,
         "avatar": avatar,
+        "banner": banner,
         "fields": fields,
         "subid": subid,
         "parent": parent,
@@ -130,6 +153,7 @@ Future<void> handleAlter(RequestContext ctx) async {
       "user": auth.id.toString(),
       "name": name,
       "avatar_url": avatar,
+      "banner_url": banner,
       "fields": base64Encode(fields),
       "subid": subid,
       "parent": parent,
@@ -149,7 +173,10 @@ Future<void> handleAlter(RequestContext ctx) async {
   );
   if (res.rows.isEmpty) throw RequestError("No such alter");
   final row = res.rows.first.assoc();
-  if (dbUUID(row['User']) != auth.id) throw RequestError("Access Denied");
+  if (dbUUID(row['User']) != auth.id &&
+      !(auth.isAdmin && ctx.method == "GET")) {
+    throw RequestError(ServerErrorCodes.error_access_denied);
+  }
 
   final ids = {"id": alterID.toString(), "user": auth.id.toString()};
 
@@ -163,6 +190,7 @@ Future<void> handleAlter(RequestContext ctx) async {
         "DELETE FROM `Alters` WHERE `User` = :user AND `ID` = :id;",
         ids,
       );
+      await touchFront(ctx.pool, auth.id);
       ctx.sendData(null, reason: "Alter deleted");
       return;
 
@@ -180,8 +208,11 @@ Future<void> handleAlter(RequestContext ctx) async {
             ? _limited(alter['name'], _maxName, nullable: false)
             : dbString(row['Name']);
         final avatar = alter.containsKey('avatar')
-            ? _limited(alter['avatar'], _maxRef)
+            ? _image(alter['avatar'])
             : dbStringOrNull(row['Avatar']);
+        final banner = alter.containsKey('banner')
+            ? _image(alter['banner'])
+            : dbString(row['Banner']);
         final parent = alter.containsKey('parent')
             ? _limited(alter['parent'], _maxRef)
             : dbStringOrNull(row['ParentID']);
@@ -202,13 +233,14 @@ Future<void> handleAlter(RequestContext ctx) async {
         }
 
         await ctx.pool.execute(
-          "UPDATE `Alters` SET `Name` = :name, `Avatar` = :avatar, `Fields` = :fields, `SubID` = :subid, "
+          "UPDATE `Alters` SET `Name` = :name, `Avatar` = :avatar, `Banner` = :banner, `Fields` = :fields, `SubID` = :subid, "
           "`ParentID` = :parent, `Flags` = :flags, `ProxyName` = :pname, `Proxies` = :proxies "
           "WHERE `User` = :user AND `ID` = :id;",
           {
             ...ids,
             "name": name,
             "avatar": avatar,
+            "banner": banner,
             "fields": fields,
             "subid": subid,
             "parent": parent,
@@ -217,6 +249,7 @@ Future<void> handleAlter(RequestContext ctx) async {
             "proxies": proxies,
           },
         );
+        await touchFront(ctx.pool, auth.id);
         ctx.sendData(null, reason: "Alter updated");
         return;
       }

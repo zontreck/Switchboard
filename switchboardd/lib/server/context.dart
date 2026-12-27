@@ -6,21 +6,20 @@ import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/payloads.dart';
-import 'package:switchboardd/tokens.dart';
-import 'package:switchboardd/users.dart';
+import 'package:switchboardd/server/atlantis.dart';
 
 /// Shared, long-lived server state handed to every route.
 class ServerState {
   final MySQLConnectionPool pool;
-  final String publicKey;
-  final String privateKey;
-  final Uint8List? placeholderAvatar;
+  final Atlantis atlantis;
+
+  /// Where images are, without a slash at the end.
+  final String cdnUrl;
 
   ServerState({
     required this.pool,
-    required this.publicKey,
-    required this.privateKey,
-    this.placeholderAvatar,
+    required this.atlantis,
+    required this.cdnUrl,
   });
 }
 
@@ -45,11 +44,8 @@ class RequestContext {
   /// JSON body, or an empty map when the body is absent or not a JSON object.
   final Map<String, dynamic> body;
 
-  /// The verified, non-revoked token presented with this request, if any.
-  final ServerAuthToken? auth;
-
-  /// The raw bearer token string presented with this request, if any.
-  final String? rawToken;
+  /// Who makes this request, if they sent a valid token.
+  final Identity? auth;
 
   bool _replied = false;
 
@@ -60,7 +56,6 @@ class RequestContext {
     required this.bodyBytes,
     required this.body,
     required this.auth,
-    required this.rawToken,
   }) : path = request.uri.path,
        method = request.method;
 
@@ -76,8 +71,8 @@ class RequestContext {
   /// The path segment after the route name, e.g. the `abc` in `/alter/abc`.
   String? get pathArg => segments.length > 1 ? segments[1] : null;
 
-  /// Returns the logged in token, or throws a not-logged-in error.
-  ServerAuthToken requireLogin() {
+  /// Returns who is signed in, or throws a not-logged-in error.
+  Identity requireLogin() {
     final a = auth;
     if (a == null) {
       throw RequestError(ServerErrorCodes.error_authentication_failed);
@@ -85,19 +80,20 @@ class RequestContext {
     return a;
   }
 
-  /// Requires the token not be restricted (App Store / Tester accounts).
-  ServerAuthToken requireUnrestricted() {
+  /// Requires administrative access, such as the Discord bot has.
+  Identity requireAdmin() {
     final a = requireLogin();
-    if (a.flags & TOKEN_FLAGS_RESTRICTED == TOKEN_FLAGS_RESTRICTED) {
-      throw RequestError(ServerErrorCodes.error_account_restricted);
+    if (!a.isAdmin) {
+      throw RequestError(ServerErrorCodes.error_insufficient_privileges);
     }
     return a;
   }
 
-  /// Returns true if [level] grants administrative access.
-  static bool isAdminLevel(int level) =>
-      level & USER_LEVEL_ADMIN == USER_LEVEL_ADMIN ||
-      level & USER_LEVEL_DEVELOPER == USER_LEVEL_DEVELOPER;
+  void requireMethod(String wanted) {
+    if (method != wanted) {
+      throw RequestError(ServerErrorCodes.error_method_not_allowed);
+    }
+  }
 
   void _markReplied() {
     if (_replied) {
@@ -164,14 +160,6 @@ class RequestContext {
       ..headers.contentType = type;
     headers.forEach((k, v) => request.response.headers.set(k, v));
     request.response.add(bytes);
-  }
-
-  void sendNotFound() {
-    _markReplied();
-    request.response
-      ..statusCode = HttpStatus.notFound
-      ..headers.contentType = ContentType.text
-      ..write("Content not found");
   }
 }
 

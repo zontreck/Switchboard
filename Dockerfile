@@ -22,7 +22,17 @@ WORKDIR /app/data
 
 VOLUME ["/app/data"]
 
-ENV BOT_TOKEN NotSet
+# The port of the bot's web server, which linked connections need. Put a reverse proxy with https in front of it.
+ENV HTTP_PORT=8080
+EXPOSE 8080
+
+# Set these when starting the container (docker run --env-file, or a secret store). They are not declared here, so that they never end up in an image.
+#   BOT_TOKEN              Required. The token of the Discord bot.
+#   SWITCHBOARD_TOKEN      Required for linking and proxying. A personal access token with admin access.
+#   SWITCHBOARD_TOKENS     Optional. Tokens for other servers: {"https://api.example.com": "atp_..."}
+#   DISCORD_CLIENT_SECRET  Optional, for linked connections. The OAuth2 client secret of the Discord application.
+#   PUBLIC_URL             Optional, for linked connections. Not a secret: where browsers reach the web server, such as https://bot.example.com
+# See bot/README.md.
 
 ADD ./entrypoint.sh /bin/entrypoint
 RUN chmod +x /bin/entrypoint

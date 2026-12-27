@@ -37,18 +37,7 @@ class _adsetting extends State<AdSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("ADS", style: TextStyle(fontSize: 20)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Ad settings")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: SingleChildScrollView(

@@ -1,6 +1,6 @@
 #!/bin/bash
 # 
-# This is the entrypoint for the Switchboard Server docker image.
-# The purpose of this script is to aid in passing command line arguments, based on the environment variables.
+# This is the entrypoint for the Switchboard Discord bot docker image.
+# The bot reads its settings from the environment by itself. Secrets are not passed as arguments, because every process can see those.
 
-/app/bin/switchboard --token "$BOT_TOKEN" --docker
+exec /app/bin/switchboard --docker "$@"

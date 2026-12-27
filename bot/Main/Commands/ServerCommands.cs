@@ -1,4 +1,5 @@
 
+using LibSwitchboard.Security;
 using NetCord.Rest;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
@@ -83,9 +84,8 @@ public class ServerCommandModule : ApplicationCommandModule<ApplicationCommandCo
         public async Task clear()
         {
             // Reset the server url for the command sender to defaults
-            if (DataStore.Memory.UserServerPreference.ContainsKey(Context.User.Id))
+            if (DataStore.Memory.UserServerPreference.TryRemove(Context.User.Id, out _))
             {
-                DataStore.Memory.UserServerPreference.Remove(Context.User.Id);
                 DataStore.Memory.saveToFile();
                 await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()
                 {
@@ -130,11 +130,16 @@ public class ServerCommandModule : ApplicationCommandModule<ApplicationCommandCo
         [SubSlashCommand("custom", "Set your preferred server to a custom server.")]
         public async Task custom(string url)
         {
+            if (!ServerUrls.TryNormalize(url, out url))
+            {
+                await Context.Interaction.SendResponseAsync(CustomServer.Invalid());
+                return;
+            }
             DataStore.Memory.UserServerPreference[Context.User.Id] = url;
             DataStore.Memory.saveToFile();
             await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()
             {
-                Content = "Your server preference has been updated to a custom server.\n# Disclaimer\n\nWe **cannot** support custom features on a custom server without those features having been sent to us for implementation. If you are the owner of this custom server, please send us your changes for integration.",
+                Content = "Your server preference has been updated to a custom server.\n# Disclaimer\n\nWe **cannot** support custom features on a custom server without those features having been sent to us for implementation. If you are the owner of this custom server, please send us your changes for integration." + CustomServer.Note(url),
                 Flags = NetCord.MessageFlags.Ephemeral
             }));
         }
@@ -151,9 +156,8 @@ public class ServerCommandModule : ApplicationCommandModule<ApplicationCommandCo
         [SubSlashCommand("clear", "Remove the guild API server preference")]
         public async Task clear()
         {
-            if (DataStore.Memory.GuildServerPreference.ContainsKey(Context.Guild?.Id ?? 0))
+            if (DataStore.Memory.GuildServerPreference.TryRemove(Context.Guild?.Id ?? 0, out _))
             {
-                DataStore.Memory.GuildServerPreference.Remove(Context.Guild.Id);
                 DataStore.Memory.saveToFile();
                 await Context.Interaction.SendResponseAsync(InteractionCallback.Message("Your discord server's preferred Switchboard API Server has been cleared. You are now back on the official defaults."));
             }
@@ -200,9 +204,30 @@ public class ServerCommandModule : ApplicationCommandModule<ApplicationCommandCo
                 await Context.Interaction.SendResponseAsync(InteractionCallback.Message("This command must be invoked from within a discord server that you have the Manage Server permission in."));
                 return;
             }
+            if (!ServerUrls.TryNormalize(url, out url))
+            {
+                await Context.Interaction.SendResponseAsync(CustomServer.Invalid());
+                return;
+            }
             DataStore.Memory.GuildServerPreference[Context.Guild.Id] = url;
             DataStore.Memory.saveToFile();
-            await Context.Interaction.SendResponseAsync(InteractionCallback.Message("Your discord server's preferred Switchboard API Server has been set to the official test server."));
+            await Context.Interaction.SendResponseAsync(InteractionCallback.Message("Your discord server's preferred Switchboard API Server has been set to a custom server." + CustomServer.Note(url)));
         }
     }
+}
+
+static class CustomServer
+{
+    public static InteractionCallbackProperties Invalid() => InteractionCallback.Message(new InteractionMessageProperties()
+    {
+        Content = "That isn't a usable server address. It has to start with `https://`, without a user name, password, or anything after a `?` or `#`.",
+        Flags = NetCord.MessageFlags.Ephemeral
+    });
+
+    /// <summary>
+    /// The bot only talks to servers that whoever runs it has given a token for.
+    /// </summary>
+    public static string Note(string url) => BotServices.Current.Api.Tokens.TokenFor(url) != null
+        ? ""
+        : "\n\nThis bot isn't set up for that server yet, so linking and proxying won't work there until whoever runs the bot adds a token for it.";
 }

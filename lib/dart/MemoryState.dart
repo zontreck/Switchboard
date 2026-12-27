@@ -16,9 +16,6 @@ class MemoryState {
 
   MemoryState._init();
 
-  String serverBotPSK = "";
-  String botToken = "";
-  String authenticationToken = "";
   String lastErrorRay = "";
 
   Timer? flushTimer;
@@ -30,11 +27,15 @@ class MemoryState {
   bool flushPictures = false;
   bool roundedBorder = true;
   bool squarePicture = false;
-  bool rememberMe = false;
   bool disableGlowAnimations = false;
-  String username = "";
-  String password = "";
   String applicationVersion = "";
+
+  /// Liquid glass, instead of plain cards.
+  bool glassTheme = false;
+
+  /// How the alters are sorted: a name of [AlterSort].
+  String alterSort = "custom";
+
   bool useCustomFont = false;
   String customFontFamily = "";
   AdSettings adSettings = AdSettings(onNavigate: false);
@@ -155,18 +156,10 @@ class MemoryState {
       NavUnSelColor = _defaults.NavUnSelColor;
     }
 
-    if (!theme && js.containsKey("rememberMe")) {
-      rememberMe = js['rememberMe'];
-      if (rememberMe) {
-        username = js['username'];
-        password = js['password'];
-      }
-    } else {
-      if (!js.containsKey("rememberMe")) {
-        username = "";
-        password = "";
-        rememberMe = false;
-      }
+    glassTheme = js['glass'] == true;
+
+    if (!theme) {
+      alterSort = "${js['sort'] ?? _defaults.alterSort}";
     }
 
     if (js.containsKey("prideGlow")) {
@@ -373,10 +366,12 @@ class MemoryState {
       js['navUnSelColor'] = NavUnSelColor;
     }
 
-    if (rememberMe && !theme) {
-      js['rememberMe'] = true;
-      js['username'] = username;
-      js['password'] = password;
+    if (glassTheme) {
+      js['glass'] = true;
+    }
+
+    if (!theme) {
+      js['sort'] = alterSort;
     }
 
     js['ads'] = adSettings.toJson();

@@ -1,6 +1,6 @@
 name: switchboardd
 description: A backend server for switchboard
-version: 0.0.23
+version: 0.1.0
 publish_to: https://git.zontreck.com/api/packages/Packages/pub
 repository: https://git.zontreck.com/Astara/Switchboard
 
@@ -9,7 +9,7 @@ environment:
 
 # Add regular dependencies here.
 dependencies:
-  dart_jsonwebtoken:
+  crypto: ^3.0.6
   dio: ^5.11.1
   mysql_dart: ^4.0.1
   path: ^1.9.0

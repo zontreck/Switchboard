@@ -1,0 +1,296 @@
+{
+ "/user": {
+  "success": true,
+  "path": "/user",
+  "type": "GET",
+  "id": "d1e1e772-3189-44ca-9134-52df3614fb18",
+  "reason": "",
+  "data": {
+   "user": "river",
+   "displayName": "river",
+   "alter_count": 0,
+   "level": 1,
+   "id": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+   "fields": [
+    {
+     "id": "cd69f655-9877-44ce-82fe-ebefa458bdbf",
+     "name": "Description",
+     "type": -1,
+     "order": 0
+    },
+    {
+     "id": "2a44bab2-0cff-4ab5-ab67-22dbab36a7b6",
+     "name": "Color",
+     "type": -2,
+     "order": 1
+    },
+    {
+     "id": "cef94ae6-782e-4c5a-a044-5e8d3e5a83a0",
+     "name": "Pronouns",
+     "type": -3,
+     "order": 2
+    }
+   ]
+  }
+ },
+ "/alters": {
+  "success": true,
+  "path": "/alters",
+  "type": "GET",
+  "id": "f339f3e3-86b2-4ac6-a463-b62e5939a792",
+  "reason": "",
+  "data": {
+   "count": 8,
+   "total": 8,
+   "alters": [
+    {
+     "id": "5a2fc171-f16f-4d64-94f6-9ff79b074cda",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Juniper",
+     "avatar_url": "seed-av-0",
+     "banner_url": "seed-banner",
+     "order": 0,
+     "subid": 0,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKkp1bmlwZXIqKiBsaWtlcyB0ZWEgYW5kIGxvbmcgd2Fsa3MuXG5cbi0gZ2FyZGVuaW5nXG4tIG1hcHMifX0seyJpZCI6ImNlZjk0YWU2LTc4MmUtNGM1YS1hMDQ0LTVlOGQzZTVhODNhMCIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiJzaGUvaGVyIn19LHsiaWQiOiIyYTQ0YmFiMi0wY2ZmLTRhYjUtYWI2Ny0yMmRiYWIzNmE3YjYiLCJ2YWx1ZSI6eyJ0eXBlIjoxLCJkYXRhIjpbMjU1LDQ2LDEyNSw5MF19fV19",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "7789c9dd-d9b5-457f-bb67-7d636c14ae9c",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Wren",
+     "avatar_url": "seed-av-1",
+     "banner_url": "",
+     "order": 1,
+     "subid": 1,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKldyZW4qKiBsaWtlcyB0ZWEgYW5kIGxvbmcgd2Fsa3MuXG5cbi0gZ2FyZGVuaW5nXG4tIG1hcHMifX0seyJpZCI6ImNlZjk0YWU2LTc4MmUtNGM1YS1hMDQ0LTVlOGQzZTVhODNhMCIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiJ0aGV5L3RoZW0ifX0seyJpZCI6IjJhNDRiYWIyLTBjZmYtNGFiNS1hYjY3LTIyZGJhYjM2YTdiNiIsInZhbHVlIjp7InR5cGUiOjEsImRhdGEiOlsyNTUsMTIwLDcwLDE2MF19fV19",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "54c84bae-afbd-4a4c-b3c0-28ef419d9d8b",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Atlas",
+     "avatar_url": "seed-av-2",
+     "banner_url": "",
+     "order": 2,
+     "subid": 2,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKkF0bGFzKiogbGlrZXMgdGVhIGFuZCBsb25nIHdhbGtzLlxuXG4tIGdhcmRlbmluZ1xuLSBtYXBzIn19LHsiaWQiOiJjZWY5NGFlNi03ODJlLTRjNWEtYTA0NC01ZThkM2U1YTgzYTAiLCJ2YWx1ZSI6eyJ0eXBlIjowLCJkYXRhIjoiaGUvaGltIn19LHsiaWQiOiIyYTQ0YmFiMi0wY2ZmLTRhYjUtYWI2Ny0yMmRiYWIzNmE3YjYiLCJ2YWx1ZSI6eyJ0eXBlIjoxLCJkYXRhIjpbMjU1LDMwLDkwLDE2MF19fV19",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "cd86e23b-5193-4714-bd0d-aa0a0ee79790",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Pip",
+     "avatar_url": "",
+     "banner_url": "",
+     "order": 3,
+     "subid": 3,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKlBpcCoqIGxpa2VzIHRlYSBhbmQgbG9uZyB3YWxrcy5cblxuLSBnYXJkZW5pbmdcbi0gbWFwcyJ9fSx7ImlkIjoiY2VmOTRhZTYtNzgyZS00YzVhLWEwNDQtNWU4ZDNlNWE4M2EwIiwidmFsdWUiOnsidHlwZSI6MCwiZGF0YSI6Iml0L2l0cyJ9fSx7ImlkIjoiMmE0NGJhYjItMGNmZi00YWI1LWFiNjctMjJkYmFiMzZhN2I2IiwidmFsdWUiOnsidHlwZSI6MSwiZGF0YSI6WzI1NSwyMDAsMTIwLDQwXX19XX0=",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "56031702-19c2-4e22-ab4f-d78ef8a6628c",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Marigold",
+     "avatar_url": "seed-av-4",
+     "banner_url": "",
+     "order": 4,
+     "subid": 4,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKk1hcmlnb2xkKiogbGlrZXMgdGVhIGFuZCBsb25nIHdhbGtzLlxuXG4tIGdhcmRlbmluZ1xuLSBtYXBzIn19LHsiaWQiOiJjZWY5NGFlNi03ODJlLTRjNWEtYTA0NC01ZThkM2U1YTgzYTAiLCJ2YWx1ZSI6eyJ0eXBlIjowLCJkYXRhIjoic2hlL3RoZXkifX0seyJpZCI6IjJhNDRiYWIyLTBjZmYtNGFiNS1hYjY3LTIyZGJhYjM2YTdiNiIsInZhbHVlIjp7InR5cGUiOjEsImRhdGEiOlsyNTUsMTcwLDYwLDYwXX19XX0=",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "64800d4b-4cd9-4575-986e-ee51473b8831",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Echo",
+     "avatar_url": "seed-av-5",
+     "banner_url": "",
+     "order": 5,
+     "subid": 5,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKkVjaG8qKiBsaWtlcyB0ZWEgYW5kIGxvbmcgd2Fsa3MuXG5cbi0gZ2FyZGVuaW5nXG4tIG1hcHMifX1dfQ==",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "9f929ad5-f95c-468d-834c-50f1cbcdef67",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Sable",
+     "avatar_url": "seed-av-6",
+     "banner_url": "",
+     "order": 6,
+     "subid": 6,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKlNhYmxlKiogbGlrZXMgdGVhIGFuZCBsb25nIHdhbGtzLlxuXG4tIGdhcmRlbmluZ1xuLSBtYXBzIn19LHsiaWQiOiJjZWY5NGFlNi03ODJlLTRjNWEtYTA0NC01ZThkM2U1YTgzYTAiLCJ2YWx1ZSI6eyJ0eXBlIjowLCJkYXRhIjoiaGUvdGhleSJ9fSx7ImlkIjoiMmE0NGJhYjItMGNmZi00YWI1LWFiNjctMjJkYmFiMzZhN2I2IiwidmFsdWUiOnsidHlwZSI6MSwiZGF0YSI6WzI1NSw0MCw0MCw1MF19fV19",
+     "proxy_name": "",
+     "proxies": []
+    },
+    {
+     "id": "390fd727-e0f7-4bf6-a2cb-8737f9a699ae",
+     "user": "d2162cd8-d5c0-47e2-acc6-e87be6781e91",
+     "name": "Lark with a remarkably long name indeed",
+     "avatar_url": "",
+     "banner_url": "",
+     "order": 7,
+     "subid": 7,
+     "parent": "00000000-0000-0000-0000-000000000000",
+     "flags": 0,
+     "fields": "eyJBIjpbeyJpZCI6ImNkNjlmNjU1LTk4NzctNDRjZS04MmZlLWViZWZhNDU4YmRiZiIsInZhbHVlIjp7InR5cGUiOjAsImRhdGEiOiIqKkxhcmsgd2l0aCBhIHJlbWFya2FibHkgbG9uZyBuYW1lIGluZGVlZCoqIGxpa2VzIHRlYSBhbmQgbG9uZyB3YWxrcy5cblxuLSBnYXJkZW5pbmdcbi0gbWFwcyJ9fSx7ImlkIjoiY2VmOTRhZTYtNzgyZS00YzVhLWEwNDQtNWU4ZDNlNWE4M2EwIiwidmFsdWUiOnsidHlwZSI6MCwiZGF0YSI6InhlL3hlbSJ9fSx7ImlkIjoiMmE0NGJhYjItMGNmZi00YWI1LWFiNjctMjJkYmFiMzZhN2I2IiwidmFsdWUiOnsidHlwZSI6MSwiZGF0YSI6WzI1NSwyMzAsMjIwLDE0MF19fV19",
+     "proxy_name": "",
+     "proxies": []
+    }
+   ],
+   "done": true
+  }
+ },
+ "/fields": {
+  "success": true,
+  "path": "/fields",
+  "type": "GET",
+  "id": "2d4817b2-3e38-498d-9dd9-ddc2141fc0dc",
+  "reason": "",
+  "data": [
+   {
+    "id": "cd69f655-9877-44ce-82fe-ebefa458bdbf",
+    "name": "Description",
+    "type": -1,
+    "order": 0
+   },
+   {
+    "id": "2a44bab2-0cff-4ab5-ab67-22dbab36a7b6",
+    "name": "Color",
+    "type": -2,
+    "order": 1
+   },
+   {
+    "id": "cef94ae6-782e-4c5a-a044-5e8d3e5a83a0",
+    "name": "Pronouns",
+    "type": -3,
+    "order": 2
+   }
+  ]
+ },
+ "/fronting?history=false": {
+  "success": true,
+  "path": "/fronting",
+  "type": "GET",
+  "id": "bfa8b2ce-0420-4d0d-aab4-627a5285e3bd",
+  "reason": "fronters",
+  "data": [
+   {
+    "id": "1f73081a-3a2c-4dc5-9d34-1ac9c681f8fd",
+    "alter": "5a2fc171-f16f-4d64-94f6-9ff79b074cda",
+    "start": 1798365772,
+    "end": 0
+   },
+   {
+    "id": "2460764b-8c88-4548-a921-5498b677cac8",
+    "alter": "56031702-19c2-4e22-ab4f-d78ef8a6628c",
+    "start": 1798365772,
+    "end": 0
+   }
+  ]
+ },
+ "/fronting?history=true": {
+  "success": true,
+  "path": "/fronting",
+  "type": "GET",
+  "id": "c5d71ec7-aac6-45f8-80b2-f7a003747c49",
+  "reason": "history",
+  "data": [
+   {
+    "id": "1f73081a-3a2c-4dc5-9d34-1ac9c681f8fd",
+    "alter": "5a2fc171-f16f-4d64-94f6-9ff79b074cda",
+    "start": 1798365772,
+    "end": 0
+   },
+   {
+    "id": "2460764b-8c88-4548-a921-5498b677cac8",
+    "alter": "56031702-19c2-4e22-ab4f-d78ef8a6628c",
+    "start": 1798365772,
+    "end": 0
+   }
+  ]
+ },
+ "/organize": {
+  "success": true,
+  "path": "/organize",
+  "type": "GET",
+  "id": "a2567868-3ddc-492e-9e6c-3f977cf602ba",
+  "reason": "",
+  "data": {
+   "folders": [
+    {
+     "id": "aef53756-efdb-42c9-903f-c864f864bf92",
+     "name": "Garden house",
+     "color": "FF4CAF50",
+     "order": 0,
+     "parent": null,
+     "desc": "Everyday folks",
+     "alters": [
+      "5a2fc171-f16f-4d64-94f6-9ff79b074cda",
+      "7789c9dd-d9b5-457f-bb67-7d636c14ae9c",
+      "54c84bae-afbd-4a4c-b3c0-28ef419d9d8b"
+     ]
+    },
+    {
+     "id": "eb3763d4-1370-4b27-a14d-e9b03d708a08",
+     "name": "Greenhouse",
+     "color": "FF8BC34A",
+     "order": 1,
+     "parent": "aef53756-efdb-42c9-903f-c864f864bf92",
+     "desc": "",
+     "alters": [
+      "cd86e23b-5193-4714-bd0d-aa0a0ee79790"
+     ]
+    },
+    {
+     "id": "4d938da6-5fc0-4cf8-b859-c892400003fa",
+     "name": "Night shift",
+     "color": "FF3F51B5",
+     "order": 2,
+     "parent": null,
+     "desc": "",
+     "alters": [
+      "9f929ad5-f95c-468d-834c-50f1cbcdef67"
+     ]
+    }
+   ],
+   "tags": [
+    {
+     "id": "12a70bde-2aab-4756-8ce0-6c4b556f735d",
+     "name": "protector",
+     "color": "FFE91E63",
+     "order": 0,
+     "alters": [
+      "54c84bae-afbd-4a4c-b3c0-28ef419d9d8b",
+      "9f929ad5-f95c-468d-834c-50f1cbcdef67"
+     ]
+    },
+    {
+     "id": "0d991444-2aea-45b7-bfdc-774f443a1add",
+     "name": "little",
+     "color": "FFFFC107",
+     "order": 1,
+     "alters": []
+    }
+   ]
+  }
+ }
+}

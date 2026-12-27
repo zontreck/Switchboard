@@ -2,6 +2,7 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
+import 'package:switchboardd/network.dart';
 import 'package:switchboardd/server/context.dart';
 
 Map<String, dynamic> _frontRow(Map<String, dynamic> row) => {
@@ -25,6 +26,7 @@ Future<UUID> _ownedAlter(RequestContext ctx, UUID user, dynamic value) async {
 /// /fronting
 ///
 /// - GET    /fronting?history=true|false   front history, or current fronters
+///          &user={id}                    somebody else's, for administrators
 /// - POST   /fronting {alter}              put an alter in front
 /// - PUT    /fronting {alter, start, end}  insert a history entry
 /// - DELETE /fronting {id}                 delete a history entry
@@ -39,11 +41,13 @@ Future<void> handleFronting(RequestContext ctx) async {
     case "GET":
       {
         final history = ctx.query['history'] == "true";
+        final whose = ctx.query['user'];
+        if (whose != null && whose != user) ctx.requireAdmin();
         final res = await ctx.pool.execute(
           history
               ? "SELECT * FROM `Fronting` WHERE `User` = :user ORDER BY `StartTime` DESC;"
               : "SELECT * FROM `Fronting` WHERE `User` = :user AND `EndTime` = 0 ORDER BY `StartTime` DESC;",
-          {"user": user},
+          {"user": whose ?? user},
         );
         final data = res.rows.map((r) => _frontRow(r.assoc())).toList();
         ctx.sendData(orNull(data), reason: history ? "history" : "fronters");
@@ -65,6 +69,7 @@ Future<void> handleFronting(RequestContext ctx) async {
           "INSERT INTO `Fronting` (`ID`, `User`, `AlterID`, `StartTime`, `EndTime`) VALUES (:id, :user, :alter, :start, 0);",
           {"id": id.toString(), "user": user, "alter": alter.toString(), "start": start},
         );
+        await touchFront(ctx.pool, auth.id);
         ctx.sendData({
           "id": id.toString(),
           "alter": alter.toString(),
@@ -92,6 +97,7 @@ Future<void> handleFronting(RequestContext ctx) async {
             "end": end,
           },
         );
+        await touchFront(ctx.pool, auth.id);
         ctx.sendData({
           "id": id.toString(),
           "alter": alter.toString(),
@@ -112,6 +118,7 @@ Future<void> handleFronting(RequestContext ctx) async {
         if (res.affectedRows == BigInt.zero) {
           throw RequestError("0x01650-No Front Object");
         }
+        await touchFront(ctx.pool, auth.id);
         ctx.sendData(null, reason: "deleted");
         return;
       }
@@ -131,6 +138,7 @@ Future<void> handleFronting(RequestContext ctx) async {
           "UPDATE `Fronting` SET `EndTime` = :end WHERE `ID` = :id AND `User` = :user;",
           {"end": end, "id": dbString(row['ID']), "user": user},
         );
+        await touchFront(ctx.pool, auth.id);
         ctx.sendData({
           "id": dbString(row['ID']),
           "end": end,

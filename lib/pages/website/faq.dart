@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/pages/website/home.dart';
 import 'package:switchboard/pages/website/sbsidebar.dart';
@@ -98,16 +97,7 @@ class _sbfaq extends State<SBWebFAQ> {
               ),
             ),
             SizedBox(height: 20),
-            AlterWidget(
-              alterID: UUID_ZERO,
-              alterName: "Sample Alter",
-              url: "https://api.systemswitchboard.com/avatar/nul",
-              withFronterElement: false,
-              frontID: UUID_ZERO,
-              onTap: () {},
-              frontEndTime: 0,
-              frontStartTime: 1,
-            ),
+            AlterWidget(name: "Sample Alter", frontStart: 1, note: ""),
           ],
         ),
       ),
@@ -278,7 +268,7 @@ class _sbfaq extends State<SBWebFAQ> {
       SBWebFeatPromo(
         title: "How Can I Provide Feedback / Bug Reports?",
         body:
-            "You can do so via the feedback section in the app (from the left sidebar), or by suggesting on Patreon/Ko-Fi if you support us there (as those suggestions will be prioritized).\n\n\n(zontreck here) Hi! You can easily submit bug reports in multiple ways. \n\n1. As my partner said, the Feedback HUB in the app is the best place.\n\n2. Patreon and Ko-Fi\n\n3. Our git server! The source code repository has a issue tracker. The ticket visibility is nowhere near as nice as Feedback HUB though.\n\n4. Discord. I would prefer the discord server not get turned into a bug reporting location, but it is an option if nothing else works.",
+            "You can do so via the feedback section in the app (from the left sidebar), or by suggesting on Patreon/Ko-Fi if you support us there (as those suggestions will be prioritized).\n\n\n(zontreck here) Hi! You can easily submit bug reports in multiple ways. \n\n1. As my partner said, the feedback section in the app is the best place. It takes you to BugVault, our issue tracker.\n\n2. Patreon and Ko-Fi\n\n3. Our git server! The source code repository has a issue tracker. The ticket visibility is nowhere near as nice as in BugVault though.\n\n4. Discord. I would prefer the discord server not get turned into a bug reporting location, but it is an option if nothing else works.",
       ),
     ];
 

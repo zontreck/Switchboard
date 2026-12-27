@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:libac_dart/utils/Converter.dart';
-import 'package:libac_dart/utils/Hashing.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboardd/funcs.dart';
@@ -55,44 +54,6 @@ class LazyResponse extends BasicResponse {
   LazyResponse.fromJson(Map<String, dynamic> js)
     : super(ID: UUID.ZERO, Success: false, Path: "", Method: "", Reason: "") {
     decode(js);
-  }
-}
-
-class ServerPublicKeyResponse extends BasicResponse {
-  String pemData = "";
-
-  ServerPublicKeyResponse({
-    required super.Success,
-    required super.Path,
-    required super.Method,
-    required super.ID,
-    required super.Reason,
-    required this.pemData,
-  });
-
-  /// Decode the response.
-  ServerPublicKeyResponse.fromJson(Map<String, dynamic> js)
-    : pemData = "",
-      super(
-        Success: false,
-        Path: "/",
-        Method: "GET",
-        ID: UUID.ZERO,
-        Reason: "",
-      ) {
-    super.decode(js);
-
-    final data = js['data'] as Map<String, dynamic>;
-    pemData = data['pubKey'] ?? "";
-  }
-
-  @override
-  Map<String, dynamic> encode() {
-    final result = super.encode();
-
-    result['data'] = {"pubKey": pemData};
-
-    return result;
   }
 }
 
@@ -184,7 +145,6 @@ class ServerUserResponse extends BasicResponse {
   int alterCount;
   int accountLevel;
   UUID id;
-  UUID rootFolder;
   List<ServerField> fields;
 
   ServerUserResponse({
@@ -193,7 +153,6 @@ class ServerUserResponse extends BasicResponse {
     required this.alterCount,
     required this.accountLevel,
     required this.id,
-    required this.rootFolder,
     required this.fields,
     required super.Success,
     required super.Path,
@@ -208,7 +167,6 @@ class ServerUserResponse extends BasicResponse {
       alterCount = 0,
       accountLevel = 0,
       id = UUID.ZERO,
-      rootFolder = UUID.ZERO,
       fields = [],
       super(ID: UUID.ZERO, Path: "", Success: false, Method: "", Reason: "") {
     decode(js);
@@ -222,9 +180,6 @@ class ServerUserResponse extends BasicResponse {
     alterCount = d['alter_count'] ?? 0;
     accountLevel = d['level'] ?? 0;
     id = d['id'] == null ? UUID.ZERO : UUID.parse(d['id']);
-    rootFolder = d['root_folder'] == null
-        ? UUID.ZERO
-        : UUID.parse(d['root_folder']);
     fields = [];
     for (var field in (d['fields'] as List? ?? const [])) {
       fields.add(ServerField.decode(field as Map<String, dynamic>));
@@ -245,7 +200,6 @@ class ServerUserResponse extends BasicResponse {
       "alter_count": alterCount,
       "level": accountLevel,
       "id": id.toString(),
-      "root_folder": rootFolder == UUID.ZERO ? null : rootFolder.toString(),
       "fields": lst,
     };
 
@@ -342,11 +296,6 @@ class ServerUser {
   int accountLevel;
   int alterCount;
 
-  // Unavailable on the client
-  String passwordHash;
-
-  // Unavailable on the client
-  String passwordSalt;
   String displayName;
 
   String getAccountLevelStr() {
@@ -358,53 +307,8 @@ class ServerUser {
     required this.userID,
     required this.accountLevel,
     required this.alterCount,
-    required this.passwordHash,
-    required this.passwordSalt,
     required this.displayName,
   });
-
-  bool authenticate(String hashedPassword) {
-    bool res = Hashing.md5Hash("$hashedPassword:$passwordSalt") == passwordHash;
-
-    if (res) {
-      passwordHash = "";
-      passwordSalt = "";
-    }
-
-    return res;
-  }
-}
-
-class ServerAuthenticationResponse extends BasicResponse {
-  String username;
-  String token;
-
-  ServerAuthenticationResponse({
-    required this.username,
-    required this.token,
-    required super.Success,
-    required super.Path,
-    required super.Method,
-    required super.ID,
-    required super.Reason,
-  });
-
-  ServerAuthenticationResponse.fromJson(Map<String, dynamic> js)
-    : username = "",
-      token = "",
-      super(Success: false, Path: "", Method: "", ID: UUID.ZERO, Reason: "") {
-    decode(js);
-    username = js['username'];
-    token = js['token'];
-  }
-
-  @override
-  Map<String, dynamic> encode() {
-    var payload = super.encode();
-    payload['data'] = {"username": username, "token": token};
-
-    return payload;
-  }
 }
 
 enum ServerFieldType {
@@ -557,6 +461,10 @@ class ServerAlter {
   UUID user;
   String name;
   String avatarUrl;
+
+  /// Like [avatarUrl]: empty, an https address, or the name of an image.
+  String bannerUrl;
+  int sortOrder;
   int subid;
   UUID parent;
   int flags;
@@ -569,6 +477,8 @@ class ServerAlter {
     required this.user,
     required this.name,
     required this.avatarUrl,
+    this.bannerUrl = "",
+    this.sortOrder = 0,
     required this.subid,
     required this.parent,
     required this.flags,
@@ -583,6 +493,8 @@ class ServerAlter {
       "user": user.toString(),
       "name": name,
       "avatar_url": avatarUrl,
+      "banner_url": bannerUrl,
+      "order": sortOrder,
       "subid": subid,
       "parent": parent.toString(),
       "flags": flags,
@@ -614,13 +526,17 @@ class ServerAlter {
       id: UUID.parse(js['id']),
       user: UUID.parse(js['user']),
       name: js['name'],
-      avatarUrl: js['avatar_url'],
+      avatarUrl: js['avatar_url'] ?? "",
+      bannerUrl: js['banner_url'] ?? "",
+      sortOrder: js['order'] ?? 0,
       subid: js['subid'],
-      parent: UUID.parse(js['parent']),
+      parent: UUID.validate(js['parent'] ?? "")
+          ? UUID.parse(js['parent'])
+          : UUID.ZERO,
       flags: js['flags'],
       fields: decodeFields(fieldsJs),
       proxyName: js['proxy_name'] ?? "",
-      proxies: proxies.isEmpty ? [] : proxies as List<String>,
+      proxies: [for (final p in proxies) p.toString()],
     );
 
     return alter;
@@ -726,117 +642,6 @@ class DataResponse extends BasicResponse {
   Map<String, dynamic> encode() {
     var base = super.encode();
     base['data'] = data;
-    return base;
-  }
-}
-
-/// Public information about an issued access token.
-///
-/// The token itself (and its hash) is never sent; only metadata needed to
-/// display and revoke sessions.
-class ServerAccessToken {
-  UUID id;
-  UUID user;
-  String username;
-  int scope;
-  int flags;
-  int issuedAt;
-  int expires;
-  int lastUsed;
-  String label;
-  bool revoked;
-  int revokedAt;
-
-  /// True when this is the token that made the request. Set by the server per response.
-  bool current;
-
-  ServerAccessToken({
-    required this.id,
-    required this.user,
-    required this.username,
-    required this.scope,
-    required this.flags,
-    required this.issuedAt,
-    required this.expires,
-    required this.lastUsed,
-    required this.label,
-    required this.revoked,
-    required this.revokedAt,
-    this.current = false,
-  });
-
-  bool get isExpired => expires <= TimeUtils.getUnixTimestamp();
-
-  /// A token is usable only when it is neither revoked nor expired.
-  bool get isActive => !revoked && !isExpired;
-
-  Map<String, dynamic> encode() {
-    return {
-      "id": id.toString(),
-      "user": user.toString(),
-      "username": username,
-      "scope": scope,
-      "flags": flags,
-      "issued": issuedAt,
-      "expires": expires,
-      "last_used": lastUsed,
-      "label": label,
-      "revoked": revoked,
-      "revoked_at": revokedAt,
-      "current": current,
-    };
-  }
-
-  static ServerAccessToken decode(Map<String, dynamic> js) {
-    return ServerAccessToken(
-      id: UUID.parse(js['id']),
-      user: UUID.parse(js['user']),
-      username: js['username'] ?? "",
-      scope: js['scope'] ?? 0,
-      flags: js['flags'] ?? 0,
-      issuedAt: js['issued'] ?? 0,
-      expires: js['expires'] ?? 0,
-      lastUsed: js['last_used'] ?? 0,
-      label: js['label'] ?? "",
-      revoked: js['revoked'] ?? false,
-      revokedAt: js['revoked_at'] ?? 0,
-      current: js['current'] ?? false,
-    );
-  }
-}
-
-/// Response for `/auth/tokens`: a list of access tokens.
-class ServerAccessTokensResponse extends BasicResponse {
-  List<ServerAccessToken> tokens;
-
-  ServerAccessTokensResponse({
-    required this.tokens,
-    required super.Success,
-    required super.Path,
-    required super.Method,
-    required super.ID,
-    required super.Reason,
-  });
-
-  ServerAccessTokensResponse.fromJson(Map<String, dynamic> js)
-    : tokens = [],
-      super(ID: UUID.ZERO, Success: false, Path: "", Method: "", Reason: "") {
-    decode(js);
-    final data = js['data'];
-    if (data is Map && data['tokens'] is List) {
-      for (var entry in data['tokens']) {
-        tokens.add(ServerAccessToken.decode(entry as Map<String, dynamic>));
-      }
-    }
-  }
-
-  @override
-  Map<String, dynamic> encode() {
-    var base = super.encode();
-    base['data'] = {
-      "count": tokens.length,
-      "tokens": tokens.map((t) => t.encode()).toList(),
-    };
     return base;
   }
 }

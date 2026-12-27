@@ -1,54 +1,31 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:libac_dart/utils/Converter.dart';
-import 'package:libac_dart/utils/Hashing.dart';
-import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/api.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/exceptions.dart';
 import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboard/dart/images.dart';
+import 'package:switchboard/dart/organize.dart';
+import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:synchronized/synchronized.dart';
 
-/// Here, we will have a packet system to send and receive data.
-/// If a packet has been tested using a testsuite, and it worked, it will have been turned into a Packet here.
+/// Talks to the Switchboard server. Accounts are with [Atlantis], and images
+/// with [Images].
 class NetworkInterface {
-  static final _lGetServerVersion = Lock();
-  static final _lPutNewUser = Lock();
-  static final _lGetUser = Lock();
-  static final _lAuthenticate = Lock();
-  static final _lCheckAuth = Lock();
-  static final _lRefreshAuth = Lock();
-  static final _lRequestAltersList = Lock();
-  static final _lMakeNewAlter = Lock();
-  static final _lGetAlterByID = Lock();
-  static final _lGetDataFields = Lock();
-  static final _lUpdateField = Lock();
-  static final _lGetField = Lock();
-  static final _lNewField = Lock();
-  static final _lDeleteField = Lock();
-  static final _lUpdateAlter = Lock();
-  static final _lDeleteAvatar = Lock();
-  static final _lUpdateAvatar = Lock();
-  static final _lMigrateAvatar = Lock();
-  static final _lWipeAccount = Lock();
-  static final _lGetFronters = Lock();
-  static final _lSetFronting = Lock();
-  static final _lInsertFronter = Lock();
-  static final _lDeleteFronter = Lock();
-  static final _lUnfrontFronter = Lock();
-  static final _lDeleteAlter = Lock();
-  static final _lDeleteFolder = Lock();
-  static final _lMakeFolder = Lock();
-  static final _lChangePassword = Lock();
-  static final _lUpdateFolder = Lock();
-  static final _lAddFolderItem = Lock();
-  static final _lGetFolderItem = Lock();
+  /// Tests put their own here.
+  static Dio dio = Dio();
+
+  /// One lock for each path, so that many widgets asking for the same thing at
+  /// once ask the server once.
+  static final Map<String, Lock> _locks = {};
+
   static String _apiUrl = getMainServerURL();
   static String get apiServerURL => _apiUrl;
   static set apiServerURL(String value) {
@@ -56,916 +33,327 @@ class NetworkInterface {
     NetworkCaches.invalidate();
   }
 
-  /// Retrieval of a cache object, if present.
-  ///
-  /// [fn] The function's name by which the object would be stored.
-  static NetworkCache? getCache(String fn) {
-    if (NetworkCaches.registry.containsKey(fn)) {
-      NetworkCache fnCache = NetworkCaches.registry[fn]!;
-      if (fnCache.isStale()) {
-        NetworkCaches.registry.remove(fn);
-      } else {
-        print("Cache hit for $fn");
-        return fnCache;
+  static Future<Map<String, dynamic>> _once(
+    String method,
+    String path,
+    Object? data,
+    String? token,
+  ) async {
+    final reply = await dio.request<dynamic>(
+      "$apiServerURL$path",
+      data: data,
+      options: Options(
+        method: method,
+        contentType: Headers.jsonContentType,
+        headers: {if (token != null) "Authorization": "Bearer $token"},
+        validateStatus: (_) => true,
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    final js = reply.data;
+    if (js is! Map) {
+      throw Exception(
+        "The Switchboard server answered with an error (${reply.statusCode}).",
+      );
+    }
+    return typeCorrectJson(js.cast<String, dynamic>());
+  }
+
+  static Future<Map<String, dynamic>> _call(
+    String method,
+    String path, {
+    Object? data,
+  }) async {
+    final token = await Atlantis.A.accessToken();
+    var js = await _once(method, path, data, token);
+    // Refused before its time, such as after the server's clock was set.
+    if (js['reason'] == ServerErrorCodes.error_authentication_failed &&
+        token != null) {
+      final other = await Atlantis.A.accessToken(not: token);
+      js = await _once(method, path, data, other);
+    }
+    if (js['success'] == true) {
+      MemoryState.A.lastErrorRay = "";
+    } else {
+      MemoryState.A.lastErrorRay = "${js['id']}";
+      if (js['reason'] == ServerErrorCodes.error_authentication_failed) {
+        throw NotLoggedInException();
       }
     }
-
-    return null;
+    return js;
   }
 
-  /// Insert a cache object, which caches a server's response.
-  static void setCache(String fn, dynamic response) {
-    NetworkCaches.registry[fn] = NetworkCache(
-      path: fn,
-      requestTime: DateTime.now(),
-      responseData: response,
-    );
-  }
-
-  static Future<ServerVersionResponse> getServerVersion() async {
-    return await _lGetServerVersion.synchronized(() async {
-      var cached = getCache("getServerVersion");
-      if (cached != null) {
-        return ServerVersionResponse.fromJson(
-          typeCorrectJson(cached.responseData),
+  /// Reads something, or answers with what it was if that isn't long ago.
+  static Future<Map<String, dynamic>> _get(String path) {
+    return _locks.putIfAbsent(path, Lock.new).synchronized(() async {
+      final cached = NetworkCaches.registry[path];
+      if (cached != null && !cached.isStale()) {
+        return cached.responseData as Map<String, dynamic>;
+      }
+      final js = await _call("GET", path);
+      if (js['success'] == true) {
+        NetworkCaches.registry[path] = NetworkCache(
+          path: path,
+          requestTime: DateTime.now(),
+          responseData: js,
         );
       }
-      Dio dio = Dio();
-      dio.options.contentType = "application/json";
-      var reply = await dio.get("$apiServerURL/version");
-
-      print(reply.data);
-      setCache("getServerVersion", reply.data);
-
-      return ServerVersionResponse.fromJson(typeCorrectJson(reply.data));
+      return js;
     });
   }
 
-  static Future<ServerUserResponse> putNewUser(
-    String username,
-    String password,
-  ) async {
-    return await _lPutNewUser.synchronized(() async {
-      Dio dio = Dio();
-      dio.options.contentType = "application/json";
-      var reply = await dio.put(
-        "$apiServerURL/user/$username",
-        data: {"auth": Hashing.md5Hash(password)},
+  /// Changes something, after which everything is read anew.
+  static Future<Map<String, dynamic>> _change(
+    String method,
+    String path, [
+    Object? data,
+  ]) async {
+    final js = await _call(method, path, data: data);
+    NetworkCaches.invalidate();
+    return js;
+  }
+
+  static Future<S2CLazyResponse> _changed(
+    String method,
+    String path, [
+    Object? data,
+  ]) async => S2CLazyResponse.decode(await _change(method, path, data));
+
+  // ---------------------------------------------------------------- account
+
+  static Future<ServerVersionResponse> getServerVersion() async =>
+      ServerVersionResponse.fromJson(
+        (await _once("GET", "/version", null, null))['data'],
       );
 
-      print(reply.data);
-
-      // Deserialize the make new user packet
-      var response = ServerUserResponse.fromJson(typeCorrectJson(reply.data));
-      NetworkCaches.invalidate();
-
-      return response;
-    });
-  }
-
-  static Future<S2CUserPacket> getUser(String username) async {
-    return await _lGetUser.synchronized(() async {
-      var cached = getCache("getUser$username");
-      if (cached != null) {
-        return S2CUserPacket.decode(cached.responseData);
-      }
-      Dio dio = Dio();
-      dio.options.contentType = "application/json";
-      dio.options.headers["Authorization"] = MemoryState.A.authenticationToken;
-
-      var reply = await dio.get(
-        "$apiServerURL/user${username.isNotEmpty ? "/$username" : ""}",
+  /// [username] can be empty for whoever is signed in.
+  static Future<S2CUserPacket> getUser(String username) async =>
+      S2CUserPacket.decode(
+        await _get(
+          username.isEmpty ? "/user" : "/user/${Uri.encodeComponent(username)}",
+        ),
       );
 
-      print(reply.data);
-      setCache("getUser$username", reply.data);
-
-      return S2CUserPacket.decode(typeCorrectJson(reply.data));
-    });
+  /// Erases everything but the account itself, images included.
+  static Future<S2CLazyResponse> wipeAccount() async {
+    await Images.deleteAll();
+    return _changed("DELETE", "/wipe");
   }
 
-  static Future<ServerAuthenticationResponse> authenticate(
-    String username,
-    String password,
-  ) async {
-    return await _lAuthenticate.synchronized(() async {
-      Dio dio = Dio();
-      dio.options.headers["Content-Type"] = "application/json";
+  // ----------------------------------------------------------------- alters
 
-      var reply = await dio.post(
-        "$apiServerURL/auth/login",
-        data: {"username": username, "auth": Hashing.md5Hash(password)},
-      );
-
-      print(reply.data);
-      MemoryState.A.username = username;
-
-      return ServerAuthenticationResponse.fromJson(typeCorrectJson(reply.data));
-    });
-  }
-
-  static Future<BasicResponse> checkAuth() async {
-    return await _lCheckAuth.synchronized(() async {
-      MemoryState ms = MemoryState();
-      Dio dio = Dio();
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["Authorization"] = ms.authenticationToken;
-
-      var reply = await dio.get("$apiServerURL/auth/check");
-
-      print(reply.data);
-
-      BasicResponse br = BasicResponse(
-        Success: false,
-        Path: "Path",
-        Method: "Method",
-        ID: UUID.ZERO,
-        Reason: "Reason",
-      );
-      br.decode(typeCorrectJson(reply.data));
-
-      return br;
-    });
-  }
-
-  static Future<S2CAuthenticationRefreshResponse> refreshAuth() async {
-    return await _lRefreshAuth.synchronized(() async {
-      MemoryState ms = MemoryState();
-      Dio dio = Dio();
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.get("$apiServerURL/auth/refresh");
-
-      print(reply.data);
-      return S2CAuthenticationRefreshResponse.decode(
-        typeCorrectJson(reply.data),
-      );
-    });
-  }
-
+  /// [user] is for administrators, to see somebody else's.
   static Future<S2CAltersResponse> requestAltersList(String? user) async {
-    return await _lRequestAltersList.synchronized(() async {
-      var cached = getCache("requestAltersList${user ?? ""}");
-      if (cached != null) {
-        return S2CAltersResponse(alters: cached.responseData);
+    const count = 200;
+    final path = "/alters${user == null ? "" : "/$user"}";
+    final alters = <Alter>[];
+    while (true) {
+      final js = await _get("$path?skip=${alters.length}&count=$count");
+      if (js['success'] != true) throw Exception("${js['reason']}");
+      final page = js['data']['alters'] as List;
+      for (final entry in page) {
+        alters.add(Alter.decode(entry));
       }
-      MemoryState ms = MemoryState();
-      Dio dio = Dio();
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      bool keepRequesting = true;
-
-      int skip = 0;
-      int request = 50;
-
-      List<Alter> allAlters = [];
-
-      while (keepRequesting) {
-        dio.options.headers["X-SB-Skip"] = "$skip";
-        dio.options.headers["X-SB-Count"] = "$request";
-
-        var reply = await dio.get(
-          "$apiServerURL/alters${user == null ? '?skip=$skip&count=$request' : "/${user.toString()}"}?skip=$skip&count=$request",
-        );
-
-        print(reply.data);
-        // Check for the X-SB-Done header.
-        print(reply.headers);
-        bool isDone = reply.data["data"]?["done"];
-        if (!isDone) {
-          // Increment by X-SB-Count
-          skip += int.parse(reply.headers.value("X-SB-Count") ?? "0");
-        } else {
-          // This is the final iteration
-          keepRequesting = false;
-        }
-
-        if (reply.data['success'] == false &&
-            reply.data['reason'] == "Not Logged In") {
-          // Login expired!
-          // This should not be possible..
-          // Throw a exception!
-          ms.lastErrorRay = reply.data['id'];
-          keepRequesting = false;
-          print("Raw response: ${reply.data}");
-          throw NotLoggedInException();
-        } else {
-          ms.lastErrorRay = "";
-        }
-
-        S2CAltersPartialResponse partialAlters =
-            S2CAltersPartialResponse.decode(typeCorrectJson(reply.data));
-        if (reply.headers.value("X-SB-Count") == null) {
-          skip += partialAlters.data.count;
-        }
-
-        allAlters.addAll(partialAlters.data.alters);
-      }
-
-      setCache("requestAltersList", allAlters);
-
-      return S2CAltersResponse(alters: allAlters);
-    });
+      if (js['data']['done'] == true || page.isEmpty) break;
+    }
+    return S2CAltersResponse(alters: alters);
   }
 
-  // TODO: Make it possible to set a parent folder once folders are implemented.
-  static Future<S2CAlterResponse> makeNewAlter(String name) async {
-    return await _lMakeNewAlter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      // Send the creation packet!
-      var reply = await dio.put(
-        "$apiServerURL/alter/new",
-        data: {
-          "alter": {
-            "name": name,
-            "parent": UUID_ZERO,
-            "subid": 0,
-            "avatar": UUID_ZERO,
-          },
-        },
+  static Future<S2CAlterResponse> makeNewAlter(String name) async =>
+      S2CAlterResponse.decode(
+        await _change("PUT", "/alter/new", {
+          "alter": {"name": name, "parent": UUID_ZERO, "subid": 0},
+        }),
       );
 
-      print(reply.data);
-      NetworkCaches.invalidate();
+  static Future<S2CAlterResponse> getAlterByID(String id) async =>
+      S2CAlterResponse.decode(await _get("/alter/$id"));
 
-      return S2CAlterResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
+  static Future<S2CLazyResponse> updateAlter(Alter alter) =>
+      _changed("PATCH", "/alter/${alter.id}", {"alter": alter.encode()});
 
-  static Future<S2CAlterResponse> getAlterByID(String id) async {
-    return await _lGetAlterByID.synchronized(() async {
-      var cached = getCache("getAlter${id.toString()}");
-      if (cached != null) {
-        return S2CAlterResponse.decode(typeCorrectJson(cached.responseData));
-      }
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  static Future<S2CLazyResponse> deleteAlter(String alter) =>
+      _changed("DELETE", "/alter/$alter");
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
+  /// Puts these alters first, in this order.
+  static Future<S2CLazyResponse> orderAlters(List<String> ids) =>
+      _changed("PUT", "/alters/order", {"ids": ids});
 
-      var reply = await dio.get("$apiServerURL/alter/${id.toString()}");
-
-      print(reply.data);
-      setCache("getAlter${id.toString()}", reply.data);
-
-      return S2CAlterResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  static Future<S2CFieldsResponse> getDataFields() async {
-    return await _lGetDataFields.synchronized(() async {
-      var cached = getCache("getDataFields");
-      if (cached != null) {
-        return S2CFieldsResponse.fromJson(typeCorrectJson(cached.responseData));
-      }
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.get("$apiServerURL/fields");
-      print(reply.data);
-      setCache("getDataFields", reply.data);
-
-      return S2CFieldsResponse.fromJson(typeCorrectJson(reply.data));
-    });
-  }
-
-  static Future<S2CFieldResponse> updateField(ServerField field) async {
-    return await _lUpdateField.synchronized(() async {
-      // Construct a packet to update the field!
-      Map<String, dynamic> payload = field.encode();
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.post(
-        "$apiServerURL/field/${field.fieldID.toString()}",
-        data: payload,
+  /// Copies an image from elsewhere to the CDN, and answers with its name
+  /// there, or null if that didn't work.
+  static Future<String?> migrateImage(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || !uri.isScheme("https") && !uri.isScheme("http")) {
+      return null;
+    }
+    try {
+      final reply = await dio.getUri<List<int>>(
+        uri,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 60),
+        ),
       );
-
-      print(reply.data);
-      S2CFieldResponse sfr = S2CFieldResponse.decode(
-        typeCorrectJson(reply.data),
-      );
-      NetworkCaches.invalidate();
-
-      return sfr;
-    });
+      final image = await Images.upload(Uint8List.fromList(reply.data!));
+      return image.name;
+    } on DioException {
+      return null;
+    } on AtlantisException {
+      return null;
+    }
   }
 
-  static Future<S2CFieldResponse> getField(String fieldID) async {
-    return await _lGetField.synchronized(() async {
-      var cached = getCache("getField${fieldID.toString()}");
-      if (cached != null) {
-        return S2CFieldResponse.decode(typeCorrectJson(cached.responseData));
-      }
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  // ----------------------------------------------------------------- fields
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
+  static Future<S2CFieldsResponse> getDataFields() async =>
+      S2CFieldsResponse.fromJson(await _get("/fields"));
 
-      var reply = await dio.get("$apiServerURL/field/${fieldID.toString()}");
+  static Future<S2CFieldResponse> getField(String fieldID) async =>
+      S2CFieldResponse.decode(await _get("/field/$fieldID"));
 
-      print(reply.data);
-      S2CFieldResponse sfr = S2CFieldResponse.decode(
-        typeCorrectJson(reply.data),
+  static Future<S2CFieldResponse> updateField(ServerField field) async =>
+      S2CFieldResponse.decode(
+        await _change("POST", "/field/${field.fieldID}", field.encode()),
       );
-      setCache("getField${fieldID.toString()}", reply.data);
-
-      return sfr;
-    });
-  }
 
   /// Create a new field
   ///
   /// [name] The name to give the new field.
   static Future<S2CFieldResponse> newField(String name) async {
-    return await _lNewField.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      ServerField newField = ServerField(
-        fieldID: UUID.ZERO,
-        fieldName: name,
-        fieldType: ServerFieldType.PlainText,
-        sortOrder: 999,
-      );
-      var reply = await dio.post(
-        "$apiServerURL/field/new",
-        data: newField.encode(),
-      );
-
-      print(reply.data);
-      NetworkCaches.invalidate();
-      S2CFieldResponse sfr = S2CFieldResponse.decode(
-        typeCorrectJson(reply.data),
-      );
-
-      return sfr;
-    });
+    final field = ServerField(
+      fieldID: UUID.ZERO,
+      fieldName: name,
+      fieldType: ServerFieldType.PlainText,
+      sortOrder: 999,
+    );
+    return S2CFieldResponse.decode(
+      await _change("POST", "/field/new", field.encode()),
+    );
   }
 
-  /// Delete a field by ID from the server
-  ///
-  /// [id] The field's ID to delete. Must be owned by the currently logged in user.
-  static Future<S2CLazyResponse> deleteField(String id) async {
-    return await _lDeleteField.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  static Future<S2CLazyResponse> deleteField(String id) =>
+      _changed("DELETE", "/field/$id");
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.delete("$apiServerURL/field/${id.toString()}");
-      NetworkCaches.invalidate();
-
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Update alter details on the server.
-  ///
-  /// [alter] The alter to update
-  static Future<S2CLazyResponse> updateAlter(Alter alter) async {
-    return await _lUpdateAlter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      if (alter.encode().isEmpty) {
-        alter.encode();
-        throw Exception(
-          "FATAL: Encoded alter is blank, something went horribly wrong",
-        );
-      }
-
-      var reqData = {"alter": alter.encode()};
-
-      if (reqData["alter"] == null) {
-        alter.encode();
-        throw Exception(
-          "FATAL: Alter is null in encoded stream, something went horribly wrong",
-        );
-      }
-
-      var reply = await dio.patch(
-        "$apiServerURL/alter/${alter.id.toString()}",
-        data: reqData,
-      );
-      NetworkCaches.invalidate();
-
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Request deletion of the avatar for an alter
-  ///
-  /// [alter] The alter to remove the profile picture for
-  static Future<S2CLazyResponse> deleteAvatar(Alter alter) async {
-    return await _lDeleteAvatar.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.delete(
-        "$apiServerURL/avatar/${alter.id.toString()}",
-      );
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Update the avatar image for the alter
-  ///
-  /// [alter] The alter to update
-  /// [base64EncodedImage] The raw image data encoded as base64
-  static Future<S2CLazyResponse> updateAvatar(
-    Alter alter,
-    String base64EncodedImage,
-  ) async {
-    return await _lUpdateAvatar.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.post(
-        "$apiServerURL/avatar/${alter.id.toString()}",
-        data: {"image": base64EncodedImage},
-      );
-
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Migrates an avatar image from one hosting service to our own.
-  ///
-  /// [url] The URL to migrate
-  /// [alterID] The alter ID to store the image for
-  static Future<bool> migrateAvatar(String url, String alterID) async {
-    return await _lMigrateAvatar.synchronized(() async {
-      Dio dio = Dio();
-      dio.options.responseType = ResponseType.bytes;
-
-      var reply = await dio.get(
-        url,
-        options: Options(
-          headers: {
-            "User-Agent":
-                "Switchboard/v${MemoryState.A.applicationVersion} client",
-          },
-          receiveDataWhenStatusError: true,
-        ),
-      );
-      if (reply.statusCode != 200) {
-        return false;
-      }
-
-      var alterReply = await NetworkInterface.getAlterByID(alterID);
-
-      var updateReply = await NetworkInterface.updateAvatar(
-        alterReply.data!,
-        base64Encoder.base64EncBytes(reply.data),
-      );
-      NetworkCaches.invalidate();
-
-      return updateReply.success;
-    });
-  }
-
-  /// Wipe the user account, erasing all data except the account itself.
-  static Future<S2CLazyResponse> wipeAccount() async {
-    return await _lWipeAccount.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.get("$apiServerURL/wipe");
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
+  // --------------------------------------------------------------- fronting
 
   /// Retrieve all fronters from the database.
   ///
   /// [history] Whether to obtain all history or only current fronters
-  static Future<S2CFrontHistoryResponse> getFronters(bool history) async {
-    return await _lGetFronters.synchronized(() async {
-      var cached = getCache("getFronters${history ? "history" : "active"}");
-      if (cached != null) {
-        return S2CFrontHistoryResponse.fromJson(
-          typeCorrectJson(cached.responseData),
-        );
-      }
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.get("$apiServerURL/fronting?history=$history");
-      setCache("getFronters${history ? "history" : "active"}", reply.data);
-      print(reply.data);
-
-      return S2CFrontHistoryResponse.fromJson(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Set an alter as currently fronting
-  ///
-  /// [alterID] The ID of the alter you wish to set as fronting
-  static Future<S2CFrontResponse> setFronting(String alterID) async {
-    return await _lSetFronting.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.post(
-        "$apiServerURL/fronting",
-        data: {"alter": alterID.toString()},
+  static Future<S2CFrontHistoryResponse> getFronters(bool history) async =>
+      S2CFrontHistoryResponse.fromJson(
+        await _get("/fronting?history=$history"),
       );
-      NetworkCaches.invalidate();
 
-      return S2CFrontResponse.fromJson(typeCorrectJson(reply.data));
-    });
-  }
+  static Future<S2CFrontResponse> setFronting(String alterID) async =>
+      S2CFrontResponse.fromJson(
+        await _change("POST", "/fronting", {"alter": alterID}),
+      );
 
   /// Inserts a fronter, usually from a data import
   ///
   /// [front] Contains the data to be inserted into the database.
-  static Future<S2CLazyResponse> insertFronter(Front front) async {
-    return await _lInsertFronter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  static Future<S2CLazyResponse> insertFronter(Front front) =>
+      _changed("PUT", "/fronting", front.toJson());
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.put("$apiServerURL/fronting", data: front.toJson());
-      NetworkCaches.invalidate();
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Deletes a fronter
-  ///
-  /// [front] Fronter ID to be deleted
-  static Future<S2CLazyResponse> deleteFronter(String front) async {
-    return await _lDeleteFronter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.delete(
-        "$apiServerURL/fronting",
-        data: {"id": front.toString()},
-      );
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
+  static Future<S2CLazyResponse> deleteFronter(String front) =>
+      _changed("DELETE", "/fronting", {"id": front});
 
   /// Remove a fronter from current front status
   ///
   /// [alter] Fronter ID to update the end time for.
-  static Future<S2CLazyResponse> unfrontFronter(String alter) async {
-    return await _lUnfrontFronter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  static Future<S2CLazyResponse> unfrontFronter(String alter) =>
+      _changed("PATCH", "/fronting", {"id": alter});
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
+  // ------------------------------------------------------- folders and tags
 
-      var reply = await dio.patch(
-        "$apiServerURL/fronting",
-        data: {"id": alter.toString()},
-      );
-      NetworkCaches.invalidate();
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
+  static Future<Organization> getOrganization() async {
+    final js = await _get("/organize");
+    if (js['success'] != true) throw Exception("${js['reason']}");
+    return Organization.fromJson(js['data']);
   }
 
-  /// Permanently delete a requested alter
-  ///
-  /// [alter] Alter ID to be permanently deleted. (Must be your own)
-  static Future<S2CLazyResponse> deleteAlter(String alter) async {
-    return await _lDeleteAlter.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.delete("$apiServerURL/alter/$alter");
-
-      NetworkCaches.invalidate();
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
+  /// Makes a folder or tag, and answers with its ID.
+  static Future<String> newGroup(
+    GroupKind kind,
+    String name, {
+    String? parent,
+    String color = "",
+    String desc = "",
+  }) async {
+    final js = await _change("POST", "/${kind.name}/new", {
+      "name": name,
+      "color": color,
+      if (kind == GroupKind.folder) ...{"parent": parent, "desc": desc},
     });
+    if (js['success'] != true) throw Exception("${js['reason']}");
+    return js['data']['id'] as String;
   }
 
-  /// Renames a folder/entry
-  ///
-  /// [id] The item to rename
-  /// [name] New name for the item
-  /// [isFolder] Whether the item is a folder, or a Item
-  static Future<S2CLazyResponse> updateFolderItem(
+  /// [changes] can have `name`, `color` and `order`, and for folders `desc`
+  /// and `parent`.
+  static Future<S2CLazyResponse> updateGroup(
+    GroupKind kind,
     String id,
-    String name,
-    bool isFolder,
-    String color,
-    String desc,
-  ) async {
-    return await _lUpdateFolder.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+    Map<String, dynamic> changes,
+  ) => _changed("PATCH", "/${kind.name}/$id", changes);
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
+  static Future<S2CLazyResponse> deleteGroup(GroupKind kind, String id) =>
+      _changed("DELETE", "/${kind.name}/$id");
 
-      var reply = await dio.patch(
-        "$apiServerURL/folders",
-        data: {
-          "id": id,
-          "name": name,
-          "folder": isFolder ? 1 : 0,
-          "color": color,
-          "desc": desc,
-        },
-      );
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Deletes a folder/entry
-  ///
-  /// [id] The item to delete
-  /// [isFolder] Whether the item is a folder, or a Item
-  static Future<S2CLazyResponse> deleteFolderItem(
+  /// Exactly these alters will be in it, in this order.
+  static Future<S2CLazyResponse> setGroupAlters(
+    GroupKind kind,
     String id,
-    bool isFolder,
+    List<String> alters,
+  ) => _changed("PUT", "/${kind.name}/$id", {"alters": alters});
+
+  // ---------------------------------------------------------------- Discord
+
+  static Future<List<DiscordLink>> getDiscordLinks() async {
+    final js = await _call("GET", "/discord");
+    if (js['success'] != true) throw Exception("${js['reason']}");
+    return [for (final l in js['data'] as List) DiscordLink.fromJson(l)];
+  }
+
+  /// Takes the code that the bot showed. The answer goes back to the bot.
+  static Future<({String confirmation, String discordName})> confirmDiscord(
+    String code,
   ) async {
-    return await _lDeleteFolder.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.delete(
-        "$apiServerURL/folders",
-        data: {"id": id, "folder": isFolder ? 1 : 0},
+    final js = await _call("POST", "/discord/confirm", data: {"code": code});
+    if (js['success'] != true) {
+      throw Exception(
+        js['reason'] == ServerErrorCodes.error_too_many
+            ? "Too many tries. Wait ten minutes and use a new code."
+            : "This code is wrong or has expired. Use /link again for a new one.",
       );
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
+    }
+    return (
+      confirmation: js['data']['confirmation'] as String,
+      discordName: js['data']['discord_name'] as String,
+    );
   }
 
-  /// Creates a folder.
-  /// NOTE: The folder will not have a parent by default. It will need to be moved to the root folder, or it's destination in a subsequent call after you have the new ID.
-  ///
-  /// [name] Folder name to generate
-  static Future<S2CFolderReply> createFolder(String name) async {
-    return await _lMakeFolder.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
+  static Future<S2CLazyResponse> setProxyMode(String discordID, String mode) =>
+      _changed("PATCH", "/discord", {
+        "discord_id": discordID,
+        "proxy_mode": mode,
+      });
 
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.post("$apiServerURL/folders", data: {"name": name});
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CFolderReply.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Add a folder or item to the contents of a folder
-  ///
-  /// [id] The ID to be added as an item
-  /// [parent] The containing folder
-  /// [name] Name of the item. (For folders, MUST match the folder name.)
-  /// [isFolder] Indicate whether the type of item is a Folder.
-  /// [isAlter] Indicate whether the type of item is an alter.
-  /// [isAvatar] Indicates whether the type of item is an avatar image.
-  /// [isImage] Indicates whether the type of item is an Image.
-  static Future<S2CLazyResponse> addToFolderContents(
-    String id,
-    String parent,
-    String name,
-    bool isFolder,
-    bool isAlter,
-    bool isAvatar,
-    bool isImage,
-  ) async {
-    return await _lAddFolderItem.synchronized(() async {
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      String type = "x-sb/unknown";
-
-      if (isFolder) {
-        type = "sb/folder";
-      } else if (isAlter) {
-        type = "sb/alter";
-      } else if (isAvatar) {
-        type = "sb/avatar";
-      } else if (isImage) {
-        type = "sb/img";
-      }
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var reply = await dio.put(
-        "$apiServerURL/folders",
-        data: {
-          "id": id,
-          "name": name,
-          "type": type,
-          "parent": parent,
-          "folder": isFolder ? 1 : 0,
-        },
-      );
-      print(reply.data);
-      NetworkCaches.invalidate();
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Add a folder or item to the contents of a folder
-  ///
-  /// [id] The ID to be added as an item
-  /// [rootOnly] Indicates to the server if we only want the root folder. Useful when you do not know the RootFolderID
-  static Future<S2CFolderReply> getFolderOrItem(
-    String id,
-    bool rootOnly,
-  ) async {
-    return await _lGetFolderItem.synchronized(() async {
-      var cached = getCache("getFolderOrItem${rootOnly ? "root" : id}");
-      if (cached != null) {
-        return S2CFolderReply.decode(typeCorrectJson(cached.responseData));
-      }
-      Dio dio = Dio();
-      MemoryState ms = MemoryState();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = ms.authenticationToken;
-
-      var q = {"id": id, "root": rootOnly ? 1 : 0};
-      var qStr = base64Encoder.base64Enc(json.encode(q));
-
-      var reply = await dio.get("$apiServerURL/folders?q=$qStr");
-      print(reply.data);
-
-      setCache("getFolderOrItem${rootOnly ? "root" : id}", reply.data);
-
-      return S2CFolderReply.decode(typeCorrectJson(reply.data));
-    });
-  }
-
-  /// Change the account password
-  static Future<S2CLazyResponse> updatePassword(String newPassword) async {
-    return await _lChangePassword.synchronized(() async {
-      String MD5Hash = Hashing.md5Hash(newPassword);
-      Dio dio = Dio();
-
-      dio.options.headers["Content-Type"] = "application/json";
-      dio.options.headers["X-SB-Auth"] = MemoryState.A.authenticationToken;
-
-      var reply = await dio.post(
-        "$apiServerURL/auth/password",
-        data: {"auth": MD5Hash},
-      );
-
-      print(reply.data);
-
-      return S2CLazyResponse.decode(typeCorrectJson(reply.data));
-    });
-  }
+  static Future<S2CLazyResponse> unlinkDiscord(String discordID) =>
+      _changed("DELETE", "/discord", {"discord_id": discordID});
 }
 
-class XSBType {
-  bool isFolder;
-  bool isAlter;
-  bool isAvatar;
-  bool isImage;
+/// A Discord account that proxies for this system.
+class DiscordLink {
+  final String id;
+  final String name;
+  final String proxyMode;
 
-  XSBType._({
-    required this.isAlter,
-    required this.isAvatar,
-    required this.isFolder,
-    required this.isImage,
-  });
-
-  String toJson() {
-    if (isFolder) return "sb/folder";
-    if (isAlter) return "sb/alter";
-    if (isAvatar) return "sb/avatar";
-    if (isImage) return "sb/img";
-
-    return "x-sb/unknown";
-  }
-
-  factory XSBType.fromTypeString(String type) {
-    switch (type) {
-      case "sb/folder":
-        {
-          return XSBType._(
-            isAlter: false,
-            isAvatar: false,
-            isFolder: true,
-            isImage: false,
-          );
-        }
-      case "sb/alter":
-        {
-          return XSBType._(
-            isAlter: true,
-            isAvatar: false,
-            isFolder: false,
-            isImage: false,
-          );
-        }
-      case "sb/avatar":
-        {
-          return XSBType._(
-            isAlter: false,
-            isAvatar: true,
-            isFolder: false,
-            isImage: false,
-          );
-        }
-      case "sb/img":
-        {
-          return XSBType._(
-            isAlter: false,
-            isAvatar: false,
-            isFolder: false,
-            isImage: true,
-          );
-        }
-      default:
-        {
-          return XSBType._(
-            isAlter: false,
-            isAvatar: false,
-            isFolder: false,
-            isImage: false,
-          );
-        }
-    }
-  }
+  DiscordLink.fromJson(Map<String, dynamic> js)
+    : id = js['discord_id'] as String,
+      name = js['discord_name'] as String,
+      proxyMode = js['proxy_mode'] as String;
 }
 
 abstract class ResponsePacket {
@@ -1078,148 +466,6 @@ class S2CUserPacket extends S2CLazyResponse {
   }
 }
 
-class AuthRefresh {
-  String? token;
-
-  Map<String, dynamic> encode() {
-    return {"token": token};
-  }
-
-  AuthRefresh({required this.token});
-
-  factory AuthRefresh.decode(Map<String, dynamic> js) {
-    return AuthRefresh(token: js['token']);
-  }
-}
-
-class S2CAuthenticationRefreshResponse implements ResponsePacket {
-  @override
-  String id;
-
-  @override
-  String path;
-
-  @override
-  String? reason;
-
-  @override
-  bool success;
-
-  @override
-  String type;
-
-  AuthRefresh data;
-
-  Map<String, dynamic> encode() {
-    return {
-      "id": id,
-      "path": path,
-      "reason": reason,
-      "success": success,
-      "type": type,
-      "data": data.encode(),
-    };
-  }
-
-  S2CAuthenticationRefreshResponse({
-    required this.id,
-    required this.path,
-    required this.reason,
-    required this.success,
-    required this.type,
-    required this.data,
-  });
-
-  factory S2CAuthenticationRefreshResponse.decode(Map<String, dynamic> js) {
-    return S2CAuthenticationRefreshResponse(
-      id: js['id'],
-      path: js['path'],
-      reason: js['reason'],
-      success: js['success'],
-      type: js['type'],
-      data: AuthRefresh.decode(js['data']),
-    );
-  }
-}
-
-class S2CAltersPartialResponse implements ResponsePacket {
-  @override
-  String id;
-
-  @override
-  String path;
-
-  @override
-  String? reason;
-
-  @override
-  bool success;
-
-  @override
-  String type;
-
-  PartialAlters data;
-
-  S2CAltersPartialResponse({
-    required this.id,
-    required this.path,
-    required this.reason,
-    required this.success,
-    required this.type,
-    required this.data,
-  });
-
-  Map<String, dynamic> encode() {
-    return {
-      "id": id.toString(),
-      "path": path,
-      "reason": reason,
-      "success": success,
-      "type": type,
-      "data": data.encode(),
-    };
-  }
-
-  factory S2CAltersPartialResponse.decode(Map<String, dynamic> js) {
-    return S2CAltersPartialResponse(
-      id: js['id'],
-      path: js['path'],
-      reason: js['reason'],
-      success: js['success'],
-      type: js['type'],
-      data: PartialAlters.decode(js['data']),
-    );
-  }
-}
-
-class PartialAlters {
-  int count;
-  List<Alter> alters;
-
-  PartialAlters({required this.count, required this.alters});
-
-  Map<String, dynamic> encode() {
-    List<Map<String, dynamic>> tg = [];
-    for (var alter in alters) {
-      tg.add(alter.encode());
-    }
-
-    return {"count": count, "alters": tg};
-  }
-
-  factory PartialAlters.decode(Map<String, dynamic> js) {
-    int count = js['count'];
-    List<Alter> alters = [];
-
-    List<dynamic> tmpalters = js['alters'];
-    for (var entry in tmpalters) {
-      alters.add(Alter.decode(entry));
-    }
-
-    return PartialAlters(count: count, alters: alters);
-  }
-}
-
 class S2CFieldsResponse implements ResponsePacket {
   @override
   String id;
@@ -1287,22 +533,6 @@ class S2CFieldsResponse implements ResponsePacket {
   }
 }
 
-class ChangeDetector {
-  Function action = () {};
-  dynamic _data;
-
-  dynamic get value => _data;
-
-  set data(dynamic value) {
-    _data = value;
-  }
-
-  ChangeDetector(dynamic defaults) {
-    _data = defaults;
-    action.call();
-  }
-}
-
 class Alter extends ServerAlter {
   bool _stale = false;
 
@@ -1317,6 +547,8 @@ class Alter extends ServerAlter {
     required super.fields,
     required super.proxyName,
     required super.proxies,
+    super.bannerUrl,
+    super.sortOrder,
   });
 
   factory Alter.decode(Map<String, dynamic> js) {
@@ -1333,6 +565,8 @@ class Alter extends ServerAlter {
       fields: x.fields,
       proxyName: x.proxyName,
       proxies: x.proxies,
+      bannerUrl: x.bannerUrl,
+      sortOrder: x.sortOrder,
     );
   }
 
@@ -1358,6 +592,8 @@ class Alter extends ServerAlter {
       super.fields = alter.fields;
       super.proxyName = alter.proxyName;
       super.proxies = alter.proxies;
+      super.bannerUrl = alter.bannerUrl;
+      super.sortOrder = alter.sortOrder;
       await isFronting();
     }
   }
@@ -1381,23 +617,19 @@ class Alter extends ServerAlter {
     addOrUpdateField(data);
   }
 
-  /// This helper function determines if the proper URL is to the Switchboard CDN, or a external network.
-  String getAvatarURL() {
-    String url = avatarUrl.startsWith("http")
-        ? avatarUrl
-        : "${NetworkInterface.apiServerURL}/avatar/${id.toString()}";
+  /// Null if there is none.
+  String? get avatarAddress => Images.resolve(user.toString(), avatarUrl);
 
-    return url;
-  }
+  /// Null if there is none.
+  String? get bannerAddress => Images.resolve(user.toString(), bannerUrl);
 
-  /// This helper function determines if the proper URL is to the Switchboard CDN, or a external network.
-  static String makeAvatarURL(String input) {
-    String url = input.startsWith("http")
-        ? input
-        : "${NetworkInterface.apiServerURL}/avatar/$input";
-
-    return url;
-  }
+  /// The server takes these under other names than it gives them.
+  @override
+  Map<String, dynamic> encode() => {
+    ...super.encode(),
+    "avatar": avatarUrl,
+    "banner": bannerUrl,
+  };
 
   ServerFieldData getDataByFieldID(UUID id) {
     for (var field in fields) {
@@ -1717,145 +949,5 @@ class S2CFrontHistoryResponse extends S2CLazyResponse {
 
     front._decode(js);
     return front;
-  }
-}
-
-class FolderEntry {
-  String name;
-  String id;
-  XSBType type;
-  String target;
-  DateTime created;
-
-  FolderEntry({
-    required this.name,
-    required this.created,
-    required this.id,
-    required this.target,
-    required this.type,
-  });
-
-  Map<String, dynamic> toJson() {
-    return {
-      "id": id,
-      "name": name,
-      "type": type.toJson(),
-      "target": target,
-      "created": created,
-    };
-  }
-
-  factory FolderEntry.decode(Map<String, dynamic> js) {
-    return FolderEntry(
-      name: js['name'],
-      created: TimeUtils.parseTimestamp(js['created']),
-      id: js['id'],
-      target: js['target'],
-      type: XSBType.fromTypeString(js['type']),
-    );
-  }
-}
-
-class Folder {
-  String id;
-  String name;
-  DateTime created;
-  DateTime modified;
-  String color;
-  String desc;
-  List<FolderEntry> contents;
-
-  Folder({
-    required this.id,
-    required this.name,
-    required this.created,
-    required this.modified,
-    required this.color,
-    required this.desc,
-    required this.contents,
-  });
-
-  Map<String, dynamic> toJson() {
-    List<Map<String, dynamic>> jsx = [];
-    for (var entry in contents) {
-      jsx.add(entry.toJson());
-    }
-
-    return {
-      "id": id,
-      "name": name,
-      "created": created,
-      "modified": modified,
-      "color": color,
-      "desc": desc,
-      "contents": contents,
-    };
-  }
-
-  factory Folder.decode(Map<String, dynamic> js) {
-    List<FolderEntry> entries = [];
-    for (var entry in js['contents']) {
-      entries.add(FolderEntry.decode(entry));
-    }
-
-    return Folder(
-      id: js['id'],
-      name: js['name'],
-      created: TimeUtils.parseTimestamp(js['created']),
-      modified: TimeUtils.parseTimestamp(js['modified']),
-      color: js['color'],
-      desc: js['desc'] ?? "",
-      contents: entries,
-    );
-  }
-}
-
-class S2CFolderReply extends S2CLazyResponse {
-  Folder data;
-  S2CFolderReply({
-    required super.id,
-    required super.path,
-    required super.reason,
-    required super.success,
-    required super.type,
-    required this.data,
-  });
-
-  @override
-  Map<String, dynamic> encode() {
-    var rep = super.encode();
-    rep.addAll({"data": data.toJson()});
-
-    return rep;
-  }
-
-  @override
-  void _decode(Map<String, dynamic> js) {
-    super._decode(js);
-
-    data = Folder.decode(js['data']);
-  }
-
-  factory S2CFolderReply.decode(Map<String, dynamic> js) {
-    S2CFolderReply reply = S2CFolderReply(
-      id: UUID_ZERO,
-      path: "",
-      reason: "reason",
-      success: false,
-      type: "type",
-      data: Folder(
-        id: UUID_ZERO,
-        name: "name",
-        created: DateTime.now(),
-        modified: DateTime.now(),
-        color: "",
-        desc: "",
-        contents: [],
-      ),
-    );
-
-    reply._decode(js);
-
-    return reply;
   }
 }

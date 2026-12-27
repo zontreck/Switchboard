@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/payloads.dart';
@@ -52,32 +53,6 @@ List<Map<String, dynamic>> defaultUserFields = [
   {"Name": "Pronouns", "Type": -3, "Order": 2},
 ];
 
-Future<bool> usernameExists(MySQLConnectionPool pool, String username) async {
-  var res = await pool.execute(
-    "SELECT `ID` FROM users WHERE `UserName` = :user LIMIT 1;",
-    {"user": username},
-  );
-  return res.rows.isNotEmpty;
-}
-
-Future<void> insertNewUser(
-  MySQLConnectionPool pool,
-  String username,
-  UUID userID,
-  String passwordHash,
-  String passwordSalt,
-) async {
-  await pool.execute(
-    "INSERT INTO users (ID, UserName, PasswordHash, PasswordSalt, DisplayName) VALUES (:id, :username, :hash, :salt, :username);",
-    {
-      "id": userID.toString(),
-      "username": username,
-      "hash": passwordHash,
-      "salt": passwordSalt,
-    },
-  );
-}
-
 Future<void> sanityCheckUserFields(
   MySQLConnectionPool pool,
   UUID userID,
@@ -122,41 +97,6 @@ Future<bool> fieldExists(
   int fieldType,
 ) async {
   return (await getFieldIDForUser(pool, userID, fieldType)) != UUID.ZERO;
-}
-
-Future<void> createNewFolder(
-  MySQLConnectionPool pool,
-  UUID userID,
-  UUID folderID,
-  String folderName,
-  String? parentFolder,
-  int createdAt,
-  int lastModified,
-) async {
-  await pool.execute(
-    "INSERT INTO `Folders` (ID, Name, ParentFolder, UserID, Created, Modified) VALUES (:id, :name, :parent, :user, :created, :mod);",
-    {
-      "id": folderID.toString(),
-      "name": folderName,
-      "parent": parentFolder,
-      "user": userID.toString(),
-      "created": createdAt,
-      "mod": lastModified,
-    },
-  );
-}
-
-/// Returns the user's root folder ID, or null if the user has none.
-///
-/// Root folders created by the folders migration may carry a zero UUID parent
-/// instead of NULL, so both are accepted.
-Future<UUID?> getRootFolderID(MySQLConnectionPool pool, UUID userID) async {
-  var res = await pool.execute(
-    "SELECT `ID` FROM `Folders` WHERE `UserID` = :user AND (`ParentFolder` IS NULL OR `ParentFolder` = :zero) AND `Name` = 'root' ORDER BY `Created` ASC LIMIT 1;",
-    {"user": userID.toString(), "zero": UUID.ZERO.toString()},
-  );
-  if (res.rows.isEmpty) return null;
-  return dbUUID(res.rows.first.colByName("ID"));
 }
 
 ServerField _rowToField(Map<String, dynamic> row) {
@@ -212,8 +152,6 @@ Future<ServerUser> _rowToServerUser(
     userID: userID,
     alterCount: await getAlterCount(pool, userID),
     accountLevel: dbInt(row["AccountLevel"]),
-    passwordHash: dbString(row["PasswordHash"]),
-    passwordSalt: dbString(row["PasswordSalt"]),
     displayName: dbString(row["DisplayName"]),
   );
 }
@@ -253,30 +191,25 @@ Future<void> wipeAccount(MySQLConnectionPool pool, UUID userID) async {
       user,
     );
 
-    // Images
+    // Images from before they moved to the CDN, until those tables are gone.
     await conn.execute("DELETE FROM `Images` WHERE `OwnerID`=:user;", user);
 
-    // FolderEntries
-    await conn.execute("DELETE FROM `FolderEntries` WHERE `UserID`=:user;", user);
+    for (final table in const [
+      "Folders",
+      "Tags",
+      "FoldersBefore0009",
+      "FolderEntriesBefore0009",
+    ]) {
+      await conn.execute("DELETE FROM `$table` WHERE `UserID`=:user;", user);
+    }
 
-    // Folders: everything except the root folder.
     await conn.execute(
-      "DELETE FROM `Folders` WHERE `UserID`=:user AND NOT ((`ParentFolder` IS NULL OR `ParentFolder` = :zero) AND `Name` = 'root');",
-      {"user": userID.toString(), "zero": UUID.ZERO.toString()},
+      "DELETE m FROM `DiscordMessages` m JOIN `DiscordLinks` l ON l.`DiscordID` = m.`DiscordID` WHERE l.`User`=:user;",
+      user,
     );
+    await conn.execute("DELETE FROM `DiscordLinks` WHERE `User`=:user;", user);
+    await conn.execute("DELETE FROM `DiscordPending` WHERE `User`=:user;", user);
   });
-}
-
-Future<void> updateUserPassword(
-  MySQLConnectionPool pool,
-  UUID user,
-  String hash,
-  String salt,
-) async {
-  await pool.execute(
-    "UPDATE `users` SET `PasswordSalt` = :salt, `PasswordHash` = :hash WHERE `ID` = :id;",
-    {"salt": salt, "hash": hash, "id": user.toString()},
-  );
 }
 
 List<String> _decodeProxies(dynamic raw) {
@@ -295,6 +228,8 @@ ServerAlter rowToServerAlter(Map<String, dynamic> row) {
     user: dbUUID(row['User']),
     name: dbString(row['Name']),
     avatarUrl: dbString(row['Avatar']),
+    bannerUrl: dbString(row['Banner']),
+    sortOrder: dbInt(row['SortOrder']),
     subid: dbInt(row['SubID']),
     parent: dbUUID(row['ParentID']),
     flags: dbInt(row['Flags']),
@@ -316,12 +251,12 @@ Future<List<ServerAlter>> getAlters(
   IResultSet res;
   if (!chunking) {
     res = await pool.execute(
-      "SELECT * FROM `Alters` WHERE `User` = :user ORDER BY SubID ASC;",
+      "SELECT * FROM `Alters` WHERE `User` = :user ORDER BY `SortOrder`, `SubID`, `ID`;",
       {"user": user.toString()},
     );
   } else {
     res = await pool.execute(
-      "SELECT * FROM `Alters` WHERE `User` = :user ORDER BY SubID ASC LIMIT :count OFFSET :skip;",
+      "SELECT * FROM `Alters` WHERE `User` = :user ORDER BY `SortOrder`, `SubID`, `ID` LIMIT :count OFFSET :skip;",
       {"user": user.toString(), "count": count, "skip": skip},
     );
   }
@@ -346,4 +281,13 @@ Future<int> getTrackedAlterCount(MySQLConnectionPool pool, UUID user) async {
   );
   if (res.rows.isEmpty) return 0;
   return dbInt(res.rows.first.colByName("c"));
+}
+
+/// Notes that who is fronting, or how they are shown, changed. The Discord bot
+/// asks for that.
+Future<void> touchFront(MySQLConnectionPool pool, UUID user) async {
+  await pool.execute(
+    "UPDATE `users` SET `FrontChanged` = :now WHERE `ID` = :id;",
+    {"now": TimeUtils.getUnixTimestamp(), "id": user.toString()},
+  );
 }

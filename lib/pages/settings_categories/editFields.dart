@@ -24,16 +24,7 @@ class _editFields extends State<EditFieldsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("EDIT FIELDS", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
+        title: const Text("Edit fields"),
         actions: [
           IconButton(
             onPressed: () async {
@@ -253,21 +244,7 @@ class _editField extends State<EditField> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text(
-                "EDIT FIELD - ${fieldName.text}",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: Text("Edit field: ${fieldName.text}")),
       floatingActionButton: ElevatedButton.icon(
         onPressed: () async {
           // Upload the field to the server, and close the editor.

@@ -1,13 +1,11 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
-import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:liquid_glass_widgets/widgets/feedback/glass_progress_indicator.dart';
 import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/dart/codecs/octocon_format.dart';
+import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
+import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/editAlter.dart';
 import 'package:switchboard/sb.dart';
@@ -43,7 +41,6 @@ class _mem {
   static int cur = -1;
   static int max = 100;
   static S2CFieldsResponse? allFields;
-  static String rootFolderID = UUID_ZERO;
   static void Function() refreshView = () {};
 
   static double getProgress() {
@@ -68,7 +65,6 @@ class _mem {
     errorMessage =
         "*ERROR*: There was a problem with upload of the profile picture. ";
     allFields = null;
-    rootFolderID = UUID_ZERO;
     refreshView = () {};
   }
 }
@@ -159,7 +155,6 @@ class _mav extends State<MigrateAltersView> {
       if (field.fieldType == ServerFieldType.Description) {
         TextFieldStorage TFS = TextFieldStorage();
         TFS.controller.text = alter.description;
-        print("set description to: ${alter.description}");
 
         newAlter.addOrUpdateField(
           ServerFieldData(id: field.fieldID, data: TFS.toJson()),
@@ -168,7 +163,6 @@ class _mav extends State<MigrateAltersView> {
       if (field.fieldType == ServerFieldType.ColorSys) {
         ColorFieldStorage CFS = ColorFieldStorage();
         CFS.data = htmlColorToFlutter(alter.color);
-        print("set color to: ${alter.color}");
 
         newAlter.addOrUpdateField(
           ServerFieldData(id: field.fieldID, data: CFS.toJson()),
@@ -177,7 +171,6 @@ class _mav extends State<MigrateAltersView> {
       if (field.fieldType == ServerFieldType.Pronouns) {
         TextFieldStorage TFS = TextFieldStorage();
         TFS.controller.text = alter.pronouns;
-        print("set pronouns to: ${alter.pronouns}");
 
         newAlter.addOrUpdateField(
           ServerFieldData(id: field.fieldID, data: TFS.toJson()),
@@ -196,14 +189,12 @@ class _mav extends State<MigrateAltersView> {
     if (alter.avatarURL.isNotEmpty) {
       _mem.statusMessage = "Migrating Profile Picture...";
       setState(() {});
-      await NetworkInterface.migrateAvatar(
-        alter.avatarURL,
-        newAlter.id.toString(),
-      );
-      newAlter.avatarUrl = newAlter.id.toString();
-
+      newAlter.avatarUrl =
+          await NetworkInterface.migrateImage(alter.avatarURL) ?? "";
       await NetworkInterface.updateAlter(newAlter);
-      _mem.statusMessage = "Profile Picture Migrated";
+      _mem.statusMessage = newAlter.avatarUrl.isEmpty
+          ? "The profile picture could not be copied"
+          : "Profile Picture Migrated";
       setState(() {});
     }
 
@@ -256,7 +247,7 @@ class _mav extends State<MigrateAltersView> {
 
           _mem.errorMessage = "The request failed, retry: $tries/4";
           setState(() {});
-          sleep(Duration(seconds: 1));
+          await Future.delayed(Duration(seconds: 1));
         }
       }
 
@@ -266,6 +257,7 @@ class _mav extends State<MigrateAltersView> {
         scheduleTask();
       } else {
         NetworkCaches.resumeRefresh();
+        NetworkCaches.invalidate();
         _mem.cur = 0;
         _mem.max = _mem.args.data.fronts.length;
         _mem.currentPhase = ImportState.fronting;
@@ -287,21 +279,7 @@ class _mav extends State<MigrateAltersView> {
     // This can never be called without ActionArguments
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text(
-                "Migrating 3rd Party Data\nAlters",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Migrating 3rd Party Data\nAlters")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: Column(
@@ -318,12 +296,11 @@ class _mav extends State<MigrateAltersView> {
                 style: TextStyle(fontSize: 22),
               ),
             if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Image.network(
-                _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
+              AlterImage(
+                address: _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
                     ? _mem.args.data.alters[_mem.cur].avatarURL
-                    : "${getServerURL()}/avatar/null",
-                width: 175,
-                height: 175,
+                    : null,
+                size: 175,
               ),
             Divider(),
             SizedBox(height: 25),
@@ -425,6 +402,7 @@ class _migrateFronting extends State<MigrateFrontingView> {
         _mem.max = _mem.args.data.user.fields.length;
         _mem.statusMessage = "Migrating custom fields";
         NetworkCaches.resumeRefresh();
+        NetworkCaches.invalidate();
         Switchboard.rebuild();
         _mem.refreshView();
       }
@@ -455,19 +433,7 @@ class _migrateFronting extends State<MigrateFrontingView> {
     parseArgs();
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text(
-                "Migrating 3rd Party Data\nFronting History",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
+        title: const Text("Migrating 3rd Party Data\nFronting History"),
       ),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
@@ -594,19 +560,7 @@ class _mfv extends State<MigrateFieldsView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text(
-                "Migrating 3rd Party Data\nCustom Data Fields",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
+        title: const Text("Migrating 3rd Party Data\nCustom Data Fields"),
       ),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
@@ -766,19 +720,7 @@ class _mfdv extends State<MigrateFieldDataView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text(
-                "Migrating 3rd Party Data\nAlter Field Data",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
+        title: const Text("Migrating 3rd Party Data\nAlter Field Data"),
       ),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
@@ -800,12 +742,11 @@ class _mfdv extends State<MigrateFieldDataView> {
                 style: TextStyle(fontSize: 22),
               ),
             if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Image.network(
-                _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
+              AlterImage(
+                address: _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
                     ? _mem.args.data.alters[_mem.cur].avatarURL
-                    : "${getServerURL()}/avatar/null",
-                width: 175,
-                height: 175,
+                    : null,
+                size: 175,
               ),
             Divider(),
             SizedBox(height: 25),
@@ -850,93 +791,34 @@ class _mfldr extends State<MigrateFolders> {
     _mem.cur = -1;
   }
 
+  /// One tag, which becomes a folder as tags can nest there. Its parent has to
+  /// come first, so others are left for later. If only tags with a parent that
+  /// isn't in the file are left, those go to the top.
   Future<void> migrateFolder() async {
-    // This migration is done a little bit differently, since we cannot really sort to know parent tags in advance, we must iterate, find eligible tags, then remove them from the queue. Adjust cur and max accordingly.
-    OctoconTag tag = _mem.args.data.tags[_mem.cur];
+    final tags = _mem.args.data.tags;
+    bool ready(OctoconTag t) =>
+        t.parentTagId == UUID_ZERO || _mem.tagsIDMap.containsKey(t.parentTagId);
+    final tag = tags.firstWhere(ready, orElse: () => tags.first);
 
-    bool hasMappedID = false;
-
-    if (tag.parentTagId == UUID_ZERO) {
-      hasMappedID = true;
-    } else {
-      if (_mem.tagsIDMap.containsKey(tag.parentTagId)) {
-        hasMappedID = true;
-      }
-    }
-
-    if (hasMappedID) {
-      _mem.statusMessage = "Creating folder...";
-      setState(() {});
-      var newFolderReply = await NetworkInterface.createFolder(tag.name);
-      if (_mem.rootFolderID == UUID_ZERO) {
-        _mem.statusMessage =
-            "Retrieving User's Root Folder ID from the server...";
-        setState(() {});
-        var rootReply = await NetworkInterface.getFolderOrItem(UUID_ZERO, true);
-        _mem.rootFolderID = rootReply.data.id;
-      }
-      // Check folder's parent
-      if (tag.parentTagId == UUID_ZERO) {
-        // Move to the parent folder.
-        _mem.statusMessage = "Moving new folder into place...";
-        var moveReply = await NetworkInterface.addToFolderContents(
-          newFolderReply.data.id,
-          _mem.rootFolderID,
-          tag.name,
-          true,
-          false,
-          false,
-          false,
-        );
-      } else {
-        _mem.statusMessage = "Moving new folder into place...";
-        var moveReply = await NetworkInterface.addToFolderContents(
-          newFolderReply.data.id,
-          _mem.tagsIDMap[tag.parentTagId]!,
-          tag.name,
-          true,
-          false,
-          false,
-          false,
-        );
-      }
-      // Add any alters to the newly created folder!
-      for (var alter in tag.alters) {
-        // Get the SB ID
-        String sbID = _mem.alterIDMap[alter]!;
-        _mem.statusMessage = "Adding alters to new folder...";
-        setState(() {});
-
-        await NetworkInterface.addToFolderContents(
-          sbID,
-          newFolderReply.data.id,
-          sbID,
-          false,
-          true,
-          false,
-          false,
-        );
-      }
-
-      _mem.statusMessage = "Moving Folder color and description...";
-      setState(() {});
-      Color newColor = htmlColorToFlutter(tag.color);
-      String colorStr = json.encode(Color2List(newColor));
-      await NetworkInterface.updateFolderItem(
-        newFolderReply.data.id,
-        tag.name,
-        true,
-        colorStr,
-        tag.description,
-      );
-
-      _mem.args.data.tags.remove(tag);
-      _mem.cur = 0;
-      _mem.max = _mem.args.data.tags.length;
-      _mem.tagsIDMap[tag.id] = newFolderReply.data.id;
-    } else {
-      _mem.cur++;
-    }
+    _mem.statusMessage = "Creating folder ${tag.name}...";
+    setState(() {});
+    final id = _mem.tagsIDMap[tag.id] ??= await NetworkInterface.newGroup(
+      GroupKind.folder,
+      tag.name,
+      parent: _mem.tagsIDMap[tag.parentTagId],
+      color: tag.color.isEmpty
+          ? ""
+          : htmlColorToFlutter(
+              tag.color,
+            ).toARGB32().toRadixString(16).padLeft(8, "0").toUpperCase(),
+      desc: tag.description,
+    );
+    final reply = await NetworkInterface.setGroupAlters(GroupKind.folder, id, [
+      for (final alter in tag.alters) ?_mem.alterIDMap[alter],
+    ]);
+    if (!reply.success) throw Exception("${reply.reason}");
+    tags.remove(tag);
+    _mem.cur++;
   }
 
   void scheduleFolder() {
@@ -995,21 +877,7 @@ class _mfldr extends State<MigrateFolders> {
     parseArgs();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text(
-                "Migrating 3rd Party Data\nTags",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Migrating 3rd Party Data\nTags")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: Column(

@@ -1,434 +1,346 @@
-import 'dart:typed_data';
+import 'dart:math';
 
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:glow_container/glow_container.dart';
-import 'package:libac_dart/nbt/Stream.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
-import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/theme.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:text_scroll/text_scroll.dart';
 
-class AlterWidget extends StatefulWidget {
-  bool flush = false;
-  bool roundedElement = true;
-  bool squarePics = false;
-  Color backgroundColor;
-  Color textColor;
-  String alterID;
-  String alterName;
-  String url;
-  bool withFronterElement;
-  bool get fronting => frontStartTime > 0 && frontEndTime == 0;
-  String frontID;
-  Alter? alter;
-  bool showFrontingTime;
-  int frontStartTime;
-  int frontEndTime;
-  bool longPressMenu = false;
-  bool overflowDots = true;
-  bool overflowAnim = false;
-  void Function() onTap;
-  List<CupertinoButton> longPressOptions = [];
+/// `2d 3h 5m`, or seconds if it is less than a minute.
+String formatSpan(int seconds) {
+  if (seconds < 60) return "${seconds < 0 ? 0 : seconds}s";
+  final parts = <String>[];
+  for (final (unit, length) in const [
+    ("w", 604800),
+    ("d", 86400),
+    ("h", 3600),
+    ("m", 60),
+  ]) {
+    if (seconds >= length) parts.add("${seconds ~/ length}$unit");
+    seconds %= length;
+  }
+  return parts.join(" ");
+}
 
-  AlterWidget({
+/// The glowing outline of whoever fronts.
+///
+/// The outline is [width] wide, and the child is inside of it. That has to be
+/// [radius] - [width] round and have no margin. The outline goes on for a pixel
+/// below the child, or its soft edge and that of the child would let through a
+/// thin line of what is behind.
+class Glow extends StatefulWidget {
+  static const double width = 2;
+
+  final double radius;
+  final List<Color> colors;
+  final Widget child;
+  const Glow({
     super.key,
-    required this.alterID,
-    required this.alterName,
-    required this.url,
-    required this.withFronterElement,
-    required this.frontID,
-    required this.onTap,
-    this.alter,
-    this.flush = true,
-    this.roundedElement = true,
-    this.squarePics = false,
-    this.backgroundColor = Colors.grey,
-    this.textColor = Colors.white70,
-    this.showFrontingTime = false,
-    this.frontStartTime = 0,
-    this.frontEndTime = 0,
-    this.longPressMenu = false,
-    this.longPressOptions = const [],
-    this.overflowDots = true,
-    this.overflowAnim = false,
+    required this.radius,
+    required this.colors,
+    required this.child,
   });
 
   @override
-  State<StatefulWidget> createState() {
-    return _widget();
-  }
+  State<Glow> createState() => _GlowState();
 }
 
-class _widget extends State<AlterWidget> {
-  Widget getGlow(Widget child, List<Color> colors) {
-    return GlowContainer(
-      gradientColors: colors,
-      glowRadius: 8,
-      enableRotationAnimation: MemoryState.A.disableGlowAnimations
-          ? false
-          : true,
-      child: child,
-    );
+class _GlowState extends State<Glow> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+  );
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
   }
 
-  String calculateFrontingTime() {
-    DateTime now = DateTime.now();
-    if (!widget.fronting) now = TimeUtils.parseTimestamp(widget.frontEndTime);
-    DateTime then = TimeUtils.parseTimestamp(widget.frontStartTime);
-    Duration span = now.difference(then);
-
-    int oneMinute = 60;
-    int oneHour = oneMinute * 60;
-    int oneDay = oneHour * 24;
-    int oneWeek = oneDay * 7;
-
-    int seconds = span.inSeconds;
-    int weeks = (seconds / oneWeek).floor();
-    seconds = seconds - (weeks * oneWeek);
-    int days = (seconds / oneDay).floor();
-    seconds = seconds - (days * oneDay);
-    int hours = (seconds / oneHour).floor();
-    seconds = seconds - (hours * oneHour);
-    int minutes = (seconds / oneMinute).floor();
-    seconds = seconds - (minutes * oneMinute);
-
-    StringBuilder str = StringBuilder();
-    if (weeks > 0) str.append("${weeks}w ");
-    if (days > 0) str.append("${days}d ");
-    if (hours > 0) str.append("${hours}h ");
-    if (minutes > 0) str.append("${minutes}m ");
-    if (seconds > 0) str.append("${seconds}s");
-
-    return str.toString();
-  }
-
-  String getDateRange() {
-    DateTime start = TimeUtils.parseTimestamp(widget.frontStartTime).toLocal();
-    DateTime end = DateTime.now();
-
-    if (widget.frontEndTime != 0) {
-      end = TimeUtils.parseTimestamp(widget.frontEndTime).toLocal();
+  @override
+  Widget build(BuildContext context) {
+    final still =
+        widget.colors.length < 2 ||
+        MemoryState.A.disableGlowAnimations ||
+        MediaQuery.disableAnimationsOf(context);
+    if (still) {
+      _turn.stop();
+    } else if (!_turn.isAnimating) {
+      _turn.repeat();
     }
-
-    StringBuilder bldr = StringBuilder();
-    bldr.append("${start.month}/${start.day}/${start.year} - ");
-    if (widget.frontEndTime == 0) {
-      bldr.append("Present");
-    } else {
-      bldr.append("${end.month}/${end.day}/${end.year}");
-    }
-    bldr.append(
-      "\n${start.hour > 12 ? (start.hour - 12) : start.hour}:${start.minute.toString().padLeft(2, '0')}  ${start.hour >= 12 ? "PM" : "AM"}  - ",
-    );
-
-    if (widget.frontEndTime == 0) {
-      bldr.append("Now");
-    } else {
-      bldr.append(
-        "${end.hour > 12 ? (end.hour - 12) : end.hour}:${end.minute.toString().padLeft(2, '0')}  ${end.hour >= 12 ? "PM" : "AM"}",
-      );
-    }
-
-    return bldr.toString();
-  }
-
-  Widget getCard() {
-    return InkWell(
-      onTap: widget.onTap,
-      onLongPress: widget.longPressMenu
-          ? () async {
-              await showDialog(
-                context: context,
-                builder: (bldr) {
-                  return CupertinoAlertDialog(
-                    title: Text(
-                      widget.alterName,
-                      style: TextStyle(fontSize: 22),
-                    ),
-                    actions: widget.longPressOptions,
-                  );
-                },
-              );
-            }
-          : null,
-      child: Card(
-        elevation: 8,
-        shape: widget.roundedElement ? null : BoxBorder.all(),
-        margin: widget.roundedElement ? null : EdgeInsetsGeometry.zero,
-        color: widget.backgroundColor,
-        clipBehavior: Clip.hardEdge,
-
-        child: Row(
-          children: [
-            AlterImage(
-              squarePics: widget.squarePics,
-              flush: widget.flush,
-              alterID: widget.alterID,
-              url: Alter.makeAvatarURL(widget.url),
-            ),
-            SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (widget.overflowAnim)
-                    TextScroll(
-                      widget.alterName,
-                      style: TextStyle(fontSize: 22, color: widget.textColor),
-                      mode: TextScrollMode.endless,
-                      fadedBorder: true,
-                      fadedBorderWidth: 0.02,
-                      pauseBetween: Duration(seconds: 5),
-                      velocity: Velocity(pixelsPerSecond: Offset(20, 0)),
-                    ),
-                  if (!widget.overflowAnim)
-                    Text(
-                      widget.alterName,
-                      maxLines: 1,
-                      style: TextStyle(fontSize: 22, color: widget.textColor),
-                      overflow: widget.overflowDots
-                          ? TextOverflow.ellipsis
-                          : null,
-                    ),
-                  FutureBuilder(
-                    future: widget.alter?.getPronouns(),
-                    builder: (probldr, prosnap) {
-                      if (!prosnap.hasData) {
-                        if (!prosnap.hasError) {
-                          return SizedBox();
-                        }
-                        return CircularProgressIndicator();
-                      } else {
-                        String txt = "";
-                        if (prosnap.data == "") {
-                          return SizedBox();
-                        } else {
-                          txt = "(${prosnap.data})";
-                        }
-
-                        if (widget.overflowAnim) {
-                          return TextScroll(
-                            txt,
-                            style: TextStyle(
-                              fontSize: 22,
-                              color: widget.textColor,
-                            ),
-                            mode: TextScrollMode.endless,
-                            fadedBorder: true,
-                            fadedBorderWidth: 0.02,
-                            pauseBetween: Duration(seconds: 5),
-                            velocity: Velocity(pixelsPerSecond: Offset(20, 0)),
-                          );
-                        }
-                        return Text(
-                          txt,
-                          maxLines: 2,
-                          style: TextStyle(
-                            fontSize: 22,
-                            color: widget.textColor,
-                          ),
-                          overflow: widget.overflowDots
-                              ? TextOverflow.ellipsis
-                              : null,
-                        );
-                      }
-                    },
-                  ),
-                  if (widget.showFrontingTime && widget.fronting)
-                    Text(
-                      "Fronting for: \n${calculateFrontingTime()}",
-                      style: TextStyle(fontSize: 20, color: widget.textColor),
-                    ),
-                  if (!widget.fronting && widget.showFrontingTime)
-                    Text(
-                      "${calculateFrontingTime()}\n${getDateRange()}",
-                      style: TextStyle(color: widget.textColor, fontSize: 18),
-                    ),
-                ],
-              ),
-            ),
-          ],
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _GlowPainter(_turn, widget.radius, widget.colors),
+        child: Padding(
+          padding: const EdgeInsets.all(Glow.width),
+          child: RepaintBoundary(child: widget.child),
         ),
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.withFronterElement) {
-      return Dismissible(
-        key: UniqueKey(),
-        background: Card(
-          elevation: 1,
-          shape: widget.roundedElement ? null : BoxBorder.all(),
-          margin: widget.roundedElement ? null : EdgeInsetsGeometry.zero,
-          color: Colors.blueGrey,
-          child: ListTile(
-            leading: widget.fronting ? Icon(Icons.download) : null,
-            trailing: widget.fronting ? null : Icon(Icons.upload),
-          ),
-        ),
-        confirmDismiss: (direction) async {
-          if (direction == DismissDirection.startToEnd) {
-            // Left to right: Remove from front
-            if (widget.fronting) {
-              var rep = await NetworkInterface.unfrontFronter(widget.alterID);
-              widget.frontEndTime = TimeUtils.getUnixTimestamp();
-              widget.frontID = UUID_ZERO;
-
-              if (!rep.success) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      "FATAL: Fronter could not be removed [${rep.reason}]\nRequest ID: ${rep.id.toString()}",
-                    ),
-                  ),
-                );
-              }
-            }
-          } else if (direction == DismissDirection.endToStart) {
-            // Right to left: Set front
-            if (!widget.fronting) {
-              var rep = await NetworkInterface.setFronting(widget.alterID);
-
-              widget.frontEndTime = 0;
-              widget.frontStartTime = TimeUtils.getUnixTimestamp();
-
-              if (!rep.success) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      "FATAL: Fronter could not be set [${rep.reason}]\nRequest ID: ${rep.id.toString()}",
-                    ),
-                  ),
-                );
-              }
-            }
-          } else {
-            // Invalid direction. Cancel the action
-          }
-
-          return false;
-        },
-        child: widget.fronting
-            ? getGlow(
-                getCard(),
-                getCustomGlow(alterPreferedColor: widget.backgroundColor),
-              )
-            : getCard(),
-      );
-    } else {
-      if (widget.fronting) {
-        return getGlow(
-          getCard(),
-          getCustomGlow(alterPreferedColor: widget.backgroundColor),
-        );
-      } else {
-        return getCard();
-      }
-    }
-  }
 }
 
-class AlterImage extends StatelessWidget {
-  bool squarePics;
-  bool flush;
-  String alterID;
-  double? width;
-  double? height;
-  String url;
-  bool useCacheBusting = false;
+class _GlowPainter extends CustomPainter {
+  final Animation<double> turn;
+  final double radius;
+  final List<Color> colors;
+  _GlowPainter(this.turn, this.radius, this.colors) : super(repaint: turn);
 
-  AlterImage({
-    super.key,
-    required this.squarePics,
-    required this.flush,
-    required this.alterID,
-    required this.url,
-    this.width = 75,
-    this.height = 75,
-    this.useCacheBusting = false,
-  });
-  factory AlterImage.defaults({
-    double? height,
-    double? width,
-    bool useCacheBusting = false,
-    required Alter alter,
-  }) {
-    MemoryState ms = MemoryState();
-    return AlterImage(
-      squarePics: ms.squarePicture,
-      flush: ms.flushPictures,
-      alterID: alter.id.toString(),
-      url: alter.getAvatarURL(),
-      width: width ?? 75,
-      height: height ?? 75,
-      useCacheBusting: useCacheBusting,
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final outline = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final shader = SweepGradient(
+      // Ends as it begins, so there is no hard edge.
+      colors: [...colors, colors.first],
+      transform: GradientRotation(turn.value * 2 * pi),
+    ).createShader(rect);
+    canvas.drawRRect(
+      outline,
+      Paint()
+        ..shader = shader
+        ..maskFilter = const MaskFilter.blur(BlurStyle.outer, 8),
+    );
+    canvas.drawDRRect(
+      outline,
+      outline.deflate(Glow.width + 1),
+      Paint()..shader = shader,
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    return flush
-        ? Image.network(
-            useCacheBusting ? "$url?ts=${TimeUtils.getUnixTimestamp()}" : url,
-            width: width,
-            height: height,
-            fit: BoxFit.contain,
-          )
-        : Padding(
-            padding: EdgeInsetsGeometry.all((squarePics && !flush) ? 8 : 2),
-            child: Card(
-              elevation: 8,
-              clipBehavior: Clip.none,
-              shape: squarePics ? BoxBorder.all() : null,
-              margin: squarePics ? EdgeInsets.zero : null,
-              child: Image.network(
-                useCacheBusting
-                    ? "$url?ts=${TimeUtils.getUnixTimestamp()}"
-                    : url,
-                width: width,
-                height: height,
-                fit: BoxFit.contain,
-              ),
-            ),
-          );
-  }
+  bool shouldRepaint(_GlowPainter old) =>
+      old.radius != radius || !listEquals(old.colors, colors);
 }
 
-class NetImage extends StatelessWidget {
-  final String url;
-  final double? width;
-  final double? height;
-  final BoxFit? fit;
-  Uint8List theData = Uint8List(0);
-  NetImage({super.key, required this.url, this.width, this.height, this.fit});
+/// An alter, as a card. How it looks is in the appearance settings.
+class AlterWidget extends StatelessWidget {
+  final String name;
+  final String pronouns;
+
+  /// The address of the avatar, or null for the placeholder.
+  final String? image;
+  final Color? color;
+
+  /// Unix times. An end of 0 is still fronting, a start of 0 never did.
+  final int frontStart;
+  final int frontEnd;
+
+  /// Below the name.
+  final String? note;
+  final bool selected;
+  final void Function()? onTap;
+
+  /// Where to show a menu: long press, right click or the button for it.
+  final void Function(Offset position)? onMenu;
+  final Widget? trailing;
+
+  const AlterWidget({
+    super.key,
+    required this.name,
+    this.pronouns = "",
+    this.image,
+    this.color,
+    this.frontStart = 0,
+    this.frontEnd = 0,
+    this.note,
+    this.selected = false,
+    this.onTap,
+    this.onMenu,
+    this.trailing,
+  });
+
+  bool get fronting => frontStart > 0 && frontEnd == 0;
 
   @override
   Widget build(BuildContext context) {
-    return (theData.isEmpty)
-        ? FutureBuilder(
-            future: loadBytes(url),
-            builder: (bldr, snap) {
-              if (!snap.hasData) {
-                return CircularProgressIndicator();
-              } else {
-                theData = snap.data!;
-                return Image.memory(
-                  theData,
-                  fit: fit,
-                  width: width,
-                  height: height,
-                );
-              }
-            },
-          )
-        : Image.memory(theData, fit: fit, width: width, height: height);
+    final ms = MemoryState.A;
+    final background = color ?? getAlterBackgroundColor();
+    final text = isGlass
+        ? Colors.white
+        : getReadableTextColor(background, getAlterTextColor());
+    final outer = ms.roundedBorder ? RADIUS : 0.0;
+    final radius = fronting && outer > 0 ? outer - Glow.width : outer;
+    final flush = ms.flushPictures;
+    final theme = Theme.of(context).textTheme;
+
+    final card = Panel(
+      color: background,
+      radius: radius,
+      padding: EdgeInsets.zero,
+      child: GestureDetector(
+        onSecondaryTapUp: onMenu == null
+            ? null
+            : (d) => onMenu!(d.globalPosition),
+        onLongPressStart: onMenu == null
+            ? null
+            : (d) => onMenu!(d.globalPosition),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(radius),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              border: selected
+                  ? Border.all(color: Colors.white, width: 2)
+                  : null,
+            ),
+            child: Row(
+              children: [
+                Padding(
+                  padding: EdgeInsets.all(flush ? 0 : 8),
+                  child: AlterImage(
+                    address: image,
+                    size: flush ? 80 : 64,
+                    radius: flush || ms.squarePicture ? 0 : 12,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _line(name, theme.titleLarge!.copyWith(color: text)),
+                        if (pronouns.isNotEmpty)
+                          _line(
+                            pronouns,
+                            theme.bodyMedium!.copyWith(
+                              color: text.withValues(alpha: .8),
+                            ),
+                          ),
+                        if (fronting && note == null)
+                          FrontTimer(
+                            since: frontStart,
+                            style: theme.bodySmall!.copyWith(
+                              color: text.withValues(alpha: .8),
+                            ),
+                          ),
+                        if (note != null)
+                          Text(
+                            note!,
+                            style: theme.bodySmall!.copyWith(
+                              color: text.withValues(alpha: .8),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (trailing != null)
+                  IconTheme.merge(
+                    data: IconThemeData(color: text),
+                    child: trailing!,
+                  ),
+                if (onMenu != null)
+                  Builder(
+                    builder: (context) => IconButton(
+                      tooltip: "Options",
+                      icon: Icon(Icons.more_vert, color: text),
+                      onPressed: () {
+                        final box = context.findRenderObject()! as RenderBox;
+                        onMenu!(
+                          box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!fronting) return card;
+    return Glow(
+      radius: outer,
+      colors: getCustomGlow(alterPreferedColor: background),
+      child: card,
+    );
+  }
+
+  Widget _line(String text, TextStyle style) {
+    if (MemoryState.A.overflowAnimate) {
+      return TextScroll(
+        text,
+        style: style,
+        mode: TextScrollMode.endless,
+        fadedBorder: true,
+        fadedBorderWidth: 0.02,
+        pauseBetween: const Duration(seconds: 5),
+        velocity: const Velocity(pixelsPerSecond: Offset(20, 0)),
+      );
+    }
+    return Text(
+      text,
+      maxLines: 1,
+      style: style,
+      overflow: MemoryState.A.overflowDots
+          ? TextOverflow.ellipsis
+          : TextOverflow.clip,
+    );
+  }
+}
+
+/// How long somebody has been fronting, kept up to date.
+class FrontTimer extends StatelessWidget {
+  final int since;
+  final TextStyle? style;
+  const FrontTimer({super.key, required this.since, this.style});
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+    stream: Stream<void>.periodic(const Duration(seconds: 10)),
+    builder: (_, _) => Text(
+      "Fronting for ${formatSpan(TimeUtils.getUnixTimestamp() - since)}",
+      style: style,
+    ),
+  );
+}
+
+/// An avatar. The placeholder is part of the app.
+class AlterImage extends StatelessWidget {
+  final String? address;
+  final double size;
+  final double radius;
+  const AlterImage({
+    super.key,
+    required this.address,
+    this.size = 64,
+    this.radius = 12,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    final placeholder = Image.asset(
+      "assets/placeholder_avatar.png",
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      cacheWidth: pixels,
+      excludeFromSemantics: true,
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: address == null
+          ? placeholder
+          : Image.network(
+              address!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              cacheWidth: pixels,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => placeholder,
+            ),
+    );
   }
 }
 

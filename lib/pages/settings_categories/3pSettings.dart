@@ -85,21 +85,7 @@ class _3p extends State<ThirdPartyImport> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text(
-                "IMPORT FROM 3RD PARTY (JSON)",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Import from 3rd party (json)")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: SingleChildScrollView(

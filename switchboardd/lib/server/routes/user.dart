@@ -1,107 +1,37 @@
-import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
+import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
-import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/users.dart';
 
-final RegExp _validUsername = RegExp(r'^[A-Za-z0-9_.\-]{3,64}$');
-
-/// /user and /user/{username}
-///
 /// - GET  /user             the logged in user's profile
 /// - GET  /user/{username}  a user's public profile
-/// - PUT  /user/{username}  {auth}  register a new account
+///
+/// Accounts are made with Atlantis.
 Future<void> handleUser(RequestContext ctx) async {
-  String? username = ctx.pathArg == null
-      ? null
-      : Uri.decodeComponent(ctx.pathArg!);
-
-  switch (ctx.method) {
-    case "PUT":
-      return _register(ctx, username);
-    case "GET":
-      {
-        if (username == null || username.isEmpty) {
-          username = ctx.requireLogin().username;
-        }
-        final user = await getServerUserByName(ctx.pool, username);
-        if (user == null) throw RequestError(ServerErrorCodes.error_no_such_user);
-        if (user.accountLevel & USER_LEVEL_BANNED == USER_LEVEL_BANNED) {
-          throw RequestError(ServerErrorCodes.error_account_banned);
-        }
-
-        final isSelf = ctx.auth?.id == user.userID;
-        final rootFolder = isSelf
-            ? await getRootFolderID(ctx.pool, user.userID)
-            : null;
-
-        ctx.sendJson(
-          ServerUserResponse(
-            user: user.username,
-            displayName: user.displayName,
-            alterCount: await getTrackedAlterCount(ctx.pool, user.userID),
-            accountLevel: user.accountLevel,
-            id: user.userID,
-            rootFolder: rootFolder ?? UUID.ZERO,
-            fields: await getAllUserFields(ctx.pool, user.userID),
-            Success: true,
-            Path: ctx.path,
-            Method: ctx.method,
-            ID: ctx.rayID,
-            Reason: "",
-          ),
-        );
-        return;
-      }
-    default:
-      throw RequestError(ServerErrorCodes.error_method_not_allowed);
+  ctx.requireMethod("GET");
+  final arg = ctx.pathArg;
+  final user = arg == null
+      ? await getServerUser(ctx.pool, ctx.requireLogin().id)
+      : await getServerUserByName(ctx.pool, Uri.decodeComponent(arg));
+  if (user == null) throw RequestError(ServerErrorCodes.error_no_such_user);
+  if (user.accountLevel & USER_LEVEL_BANNED == USER_LEVEL_BANNED) {
+    throw RequestError(ServerErrorCodes.error_account_banned);
   }
-}
-
-Future<void> _register(RequestContext ctx, String? username) async {
-  if (username == null || username.isEmpty) {
-    throw RequestError(ServerErrorCodes.error_user_creation_noname);
-  }
-  if (!_validUsername.hasMatch(username)) {
-    throw RequestError(ServerErrorCodes.error_invalid_username);
-  }
-  final hashedPassword = jsString(ctx.body['auth']);
-  if (hashedPassword == null ||
-      hashedPassword.isEmpty ||
-      hashedPassword.length > 255) {
-    throw RequestError(ServerErrorCodes.error_bad_request);
-  }
-  if (await usernameExists(ctx.pool, username)) {
-    throw RequestError(ServerErrorCodes.error_user_exists);
-  }
-
-  final salt = ServerSecurityHelpers.makePasswordSalt();
-  final hash = ServerSecurityHelpers.makePasswordHash(hashedPassword, salt);
-  final userID = UUID.v4();
-  final rootFolderID = UUID.v4();
-
-  try {
-    await insertNewUser(ctx.pool, username, userID, hash, salt);
-  } catch (_) {
-    // Lost a race with another registration for the same name (UNIQUE key).
-    throw RequestError(ServerErrorCodes.error_user_exists);
-  }
-  await sanityCheckUserFields(ctx.pool, userID);
-  final now = TimeUtils.getUnixTimestamp();
-  await createNewFolder(ctx.pool, userID, rootFolderID, "root", null, now, now);
+  final self = ctx.auth?.id == user.userID ? ctx.auth : null;
 
   ctx.sendJson(
     ServerUserResponse(
-      user: username,
-      displayName: username,
-      alterCount: 0,
-      accountLevel: await getUserAccountLevel(ctx.pool, userID),
-      id: userID,
-      rootFolder: rootFolderID,
-      fields: await getAllUserFields(ctx.pool, userID),
+      user: self?.username ?? user.username,
+      displayName: user.displayName,
+      alterCount: await getTrackedAlterCount(ctx.pool, user.userID),
+      accountLevel:
+          user.accountLevel | (self?.isAdmin ?? false ? USER_LEVEL_ADMIN : 0),
+      id: user.userID,
+      fields: await getAllUserFields(ctx.pool, user.userID),
       Success: true,
       Path: ctx.path,
       Method: ctx.method,
@@ -111,14 +41,17 @@ Future<void> _register(RequestContext ctx, String? username) async {
   );
 }
 
-/// ANY /wipe — deletes all of the logged in user's data, keeping the account.
+/// DELETE /wipe: deletes all of the logged in user's data, keeping the account.
+/// The app deletes their images, which are on the CDN.
 Future<void> handleWipe(RequestContext ctx) async {
   final auth = ctx.requireLogin();
+  ctx.requireMethod("DELETE");
   await wipeAccount(ctx.pool, auth.id);
+  await touchFront(ctx.pool, auth.id);
   ctx.sendOk();
 }
 
-/// ANY /fields — the logged in user's field definitions.
+/// GET /fields: the logged in user's field definitions.
 Future<void> handleFields(RequestContext ctx) async {
   final auth = ctx.requireLogin();
   ctx.sendJson(
@@ -133,7 +66,7 @@ Future<void> handleFields(RequestContext ctx) async {
   );
 }
 
-/// ANY /alters[/{userID}]  query or body: skip, count
+/// GET /alters[/{userID}]?skip&count, and PUT /alters/order {ids}
 ///
 /// Only the logged in user's own alters may be listed (administrators may list
 /// any account's).
@@ -141,13 +74,12 @@ Future<void> handleAlters(RequestContext ctx) async {
   final auth = ctx.requireLogin();
   UUID userID = auth.id;
   final arg = ctx.pathArg;
+  if (ctx.method == "PUT" && arg == "order") return _reorder(ctx, auth.id);
+  ctx.requireMethod("GET");
   if (arg != null) {
     final requested = jsUUID(arg);
     if (requested == null) throw RequestError(ServerErrorCodes.error_bad_request);
-    if (requested != auth.id &&
-        !RequestContext.isAdminLevel(
-          await getUserAccountLevel(ctx.pool, auth.id),
-        )) {
+    if (requested != auth.id && !auth.isAdmin) {
       throw RequestError(ServerErrorCodes.error_access_denied);
     }
     userID = requested;
@@ -185,4 +117,27 @@ Future<void> handleAlters(RequestContext ctx) async {
       Reason: "",
     ),
   );
+}
+
+/// Puts the listed alters first, in the order given. Any others follow as they
+/// were, so an alter that was just added elsewhere isn't lost track of.
+Future<void> _reorder(RequestContext ctx, UUID user) async {
+  await ctx.pool.transactional((conn) async {
+    final listed = await ownAlters(conn, user, ctx.body['ids']);
+    final res = await conn.execute(
+      "SELECT `ID` FROM `Alters` WHERE `User` = :user ORDER BY `SortOrder`, `SubID`, `ID` FOR UPDATE;",
+      {"user": user.toString()},
+    );
+    final order = <String>{
+      ...listed,
+      for (final r in res.rows) dbString(r.colByName('ID')),
+    };
+    for (final (i, id) in order.indexed) {
+      await conn.execute(
+        "UPDATE `Alters` SET `SortOrder` = :order WHERE `ID` = :id AND `User` = :user;",
+        {"order": i, "id": id, "user": user.toString()},
+      );
+    }
+  });
+  ctx.sendOk();
 }

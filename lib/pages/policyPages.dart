@@ -8,18 +8,7 @@ class PrivacyPolicyPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text("PRIVACY POLICY", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Privacy policy")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: Column(
@@ -55,18 +44,7 @@ class _tosPage extends State<TermsOfServicePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("TERMS OF SERVICE", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Terms of service")),
       body: Padding(
         padding: const EdgeInsets.all(8.0),
         child: Column(

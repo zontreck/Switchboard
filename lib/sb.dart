@@ -7,7 +7,6 @@ import 'package:switchboard/pages/editAlter.dart';
 import 'package:switchboard/pages/settings_categories/appearance.dart';
 import 'package:switchboard/pages/settings_categories/development.dart';
 import 'package:switchboard/pages/settings_categories/editFields.dart';
-import 'package:switchboard/pages/feedbackHUB.dart';
 import 'package:switchboard/pages/settings_categories/fontPage.dart';
 import 'package:switchboard/pages/settings_categories/glowPresets.dart';
 import 'package:switchboard/pages/settings_categories/glowSettingsPage.dart';
@@ -19,7 +18,13 @@ import 'package:switchboard/pages/registerPage.dart';
 import 'package:switchboard/pages/settings.dart';
 import 'package:switchboard/pages/settings_categories/account.dart';
 import 'package:switchboard/pages/settings_categories/ads.dart';
-import 'package:switchboard/pages/settings_categories/security.dart';
+import 'package:switchboard/pages/settings_categories/discord.dart';
+import 'package:switchboard/pages/settings_categories/tokens.dart';
+import 'package:switchboard/pages/images.dart';
+import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/dart/organize.dart';
+import 'package:switchboard/session.dart';
+import 'package:switchboard/theme.dart';
 import 'package:switchboard/pages/settings_categories/text_overflow.dart';
 import 'package:switchboardd/network.dart';
 
@@ -37,19 +42,29 @@ class Switchboard extends StatefulWidget {
 }
 
 class _switchboard extends State<Switchboard> {
+  @override
+  void initState() {
+    super.initState();
+    watchSession();
+  }
+
   void rebuild() {
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     Switchboard.rebuild = rebuild;
-    NetworkCaches.onInvalidate = rebuild;
+    NetworkCaches.onInvalidate = () {
+      systemChanged.value++;
+      rebuild();
+    };
     return ValueListenableBuilder(
       valueListenable: customFontNotifier,
       builder: (ctx, value, _) {
         return MaterialApp(
           title: "Switchboard",
+          navigatorKey: navigatorKey,
           theme: getApplicationTheme(),
           initialRoute: "/onboarding/0",
           routes: {
@@ -69,7 +84,10 @@ class _switchboard extends State<Switchboard> {
             "/settings/developer": (ctx) => DevelopmentSettings(),
             "/settings/appearance/overflow": (ctx) => TextOverflowSettings(),
             "/settings/account": (ctx) => AccountSettings(),
-            "/settings/account/security": (ctx) => SecuritySettings(),
+            "/settings/account/tokens": (ctx) => TokensPage(),
+            "/settings/account/discord": (ctx) => DiscordPage(),
+            "/images": (ctx) => ImagesPage(),
+            "/organize": (ctx) => OrganizePage(),
             "/settings/account/fields": (ctx) => EditFieldsPage(),
             "/settings/account/fields/edit": (ctx) => EditField(),
             "/settings/3pjson": (ctx) => ThirdPartyImport(),
@@ -78,7 +96,6 @@ class _switchboard extends State<Switchboard> {
             "/settings/glow/presets": (ctx) => GlowPresets(),
             "/account": (ctx) => AccountPage(),
             "/editAlter": (ctx) => EditAlterPage(),
-            "/feedback": (ctx) => FeedbackHUB(),
           },
         );
       },

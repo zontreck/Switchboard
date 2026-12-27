@@ -1,0 +1,456 @@
+/// Needs a MariaDB with an empty database that may be overwritten:
+///
+///     docker run -d --rm -e MARIADB_ROOT_PASSWORD=test \
+///       -e MARIADB_DATABASE=switchboard -p 127.0.0.1:33306:3306 mariadb:11.4
+///     TEST_DB_PORT=33306 dart test
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as img;
+import 'package:mysql_dart/mysql_dart.dart';
+import 'package:switchboardd/audit.dart';
+import 'package:switchboardd/migrations.dart';
+import 'package:switchboardd/server/atlantis.dart';
+import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/image_migration.dart';
+import 'package:switchboardd/server/maintenance.dart';
+import 'package:switchboardd/server/router.dart';
+import 'package:test/test.dart';
+
+String uuid(int n) => "00000000-0000-4000-8000-${'$n'.padLeft(12, '0')}";
+final ann = uuid(1), bob = uuid(2), bot = uuid(3), eve = uuid(4);
+final a1 = uuid(11), a2 = uuid(12), b1 = uuid(21);
+final root = uuid(31), work = uuid(32), sub = uuid(33), listed = uuid(34);
+String fieldOf(String user, int type) => "${user.substring(0, 33)}f${-type}${user[35]}";
+const cdn = "https://cdn.example.com";
+
+class FakeStore implements ImageStore {
+  final files = <String, Uint8List>{};
+  bool away = false;
+  @override
+  Future<Map<String, String>> list(String owner) async => {
+    for (final e in files.entries)
+      if (e.key.startsWith("$owner/"))
+        e.key.split("/")[1]: sha256.convert(e.value).toString(),
+  };
+  @override
+  Future<String> put(String owner, String name, String type, Uint8List b) async {
+    if (away) throw StateError("away");
+    files["$owner/$name"] = b;
+    return sha256.convert(b).toString();
+  }
+}
+
+void main() {
+  final port = int.tryParse(Platform.environment['TEST_DB_PORT'] ?? "");
+  if (port == null) {
+    test("server", () {}, skip: "TEST_DB_PORT is not set");
+    return;
+  }
+
+  late MySQLConnectionPool pool;
+  late HttpServer server;
+  late bool atlantisAway;
+  final client = HttpClient();
+  final who = {
+    "ann": (ann, "user", null),
+    "bob": (bob, "user", null),
+    "reader": (ann, "user", "read"),
+    "bot": (bot, "admin", "admin"),
+    "eve": (eve, "user", null),
+  };
+
+  Future<void> sql(String q, [Map<String, dynamic>? p]) => pool.execute(q, p);
+
+  Future<Map<String, dynamic>> call(
+    String token,
+    String method,
+    String path, [
+    Object? body,
+  ]) async {
+    final request = await client.openUrl(
+      method,
+      Uri.parse("http://127.0.0.1:${server.port}$path"),
+    );
+    if (token.isNotEmpty) {
+      request.headers.set("authorization", "Bearer $token.x.y");
+    }
+    if (body != null) request.add(utf8.encode(json.encode(body)));
+    final response = await request.close();
+    final text = await utf8.decoder.bind(response).join();
+    return {
+      if (text.startsWith("{")) ...json.decode(text) as Map<String, dynamic>,
+      "status": response.statusCode,
+    };
+  }
+
+  Future<dynamic> ok(
+    String token,
+    String method,
+    String path, [
+    Object? body,
+  ]) async {
+    final r = await call(token, method, path, body);
+    expect(r['success'], isTrue, reason: "$method $path: $r");
+    return r['data'];
+  }
+
+  Future<void> refused(
+    String reason,
+    String token,
+    String method,
+    String path, [
+    Object? body,
+  ]) async {
+    final r = await call(token, method, path, body);
+    expect(r['success'], isNot(true), reason: "$method $path: $r");
+    expect(r['reason'], reason, reason: "$method $path");
+  }
+
+  final png = img.encodePng(img.Image(width: 2, height: 2));
+  final bmp = img.encodeBmp(img.Image(width: 2, height: 2));
+
+  setUpAll(() async {
+    pool = MySQLConnectionPool(
+      host: "127.0.0.1",
+      port: port,
+      userName: "root",
+      password: "test",
+      databaseName: "switchboard",
+      maxConnections: 10,
+      verifyServerCertificate: false,
+    );
+    await sql("DROP DATABASE IF EXISTS switchboard;");
+    await sql("CREATE DATABASE switchboard;");
+    await pool.close();
+    pool = MySQLConnectionPool(
+      host: "127.0.0.1",
+      port: port,
+      userName: "root",
+      password: "test",
+      databaseName: "switchboard",
+      maxConnections: 10,
+      verifyServerCertificate: false,
+    );
+
+    // As it was before Atlantis.
+    await Migrator.performMigrations(pool, until: "0008_Atlantis");
+    for (final (id, name) in [(ann, "ann"), (bob, "bob")]) {
+      await sql(
+        "INSERT INTO users (ID, UserName, DisplayName) VALUES (:id, :n, :n);",
+        {"id": id, "n": name},
+      );
+      for (final type in [-1, -2, -3]) {
+        await sql(
+          "INSERT INTO Fields (User, ID, FieldName, FieldType) VALUES (:u, :id, 'f', :t);",
+          {"u": id, "id": fieldOf(id, type), "t": type},
+        );
+      }
+    }
+    final fields = utf8.encode(
+      json.encode({
+        "A": [
+          {
+            "id": fieldOf(ann, -1),
+            "value": {
+              "type": 0,
+              "data": "![](https://api.systemswitchboard.com/images/${uuid(41)}) é",
+            },
+          },
+        ],
+      }),
+    );
+    for (final (user, id, name, subid) in [
+      (ann, a1, "Zed", 1),
+      (ann, a2, "Amy", 0),
+      (bob, b1, "Bee", 0),
+    ]) {
+      await sql(
+        "INSERT INTO Alters (User, ID, Name, Avatar, Fields, SubID, ParentID) VALUES (:u, :id, :n, :id, :f, :s, NULL);",
+        {"u": user, "id": id, "n": name, "f": fields, "s": subid},
+      );
+    }
+    for (final (id, parent, name, color) in [
+      (root, null, "root", "[0,0,0,0]"),
+      (work, root, "Work", "[255,1,2,3]"),
+      (sub, work, "Sub", "FF000000"),
+      (listed, null, "Listed", "[0,0,0,0]"),
+    ]) {
+      await sql(
+        "INSERT INTO Folders (ID, ParentFolder, Name, UserID, Created, Modified, Color, Description) VALUES (:id, :p, :n, :u, 1, 1, :c, '');",
+        {"id": id, "p": parent, "n": name, "u": ann, "c": color},
+      );
+    }
+    for (final (id, folder, type, target) in [
+      (uuid(51), work, "sb/alter", a1),
+      (uuid(52), work, "sb/alter", b1), // somebody else's
+      (uuid(53), root, "sb/alter", a2),
+      (uuid(54), work, "sb/folder", listed),
+      (sub, work, "folder", null),
+    ]) {
+      await sql(
+        "INSERT INTO FolderEntries (ID, FolderID, Name, EntryType, TargetID, Created, UserID) VALUES (:id, :f, :id, :t, :g, 1, :u);",
+        {"id": id, "f": folder, "t": type, "g": target, "u": ann},
+      );
+    }
+    await sql(
+      "INSERT INTO Avatars (User, AlterId, ImageBinary, Timestamp) VALUES (:u, :id, :b, 1);",
+      {"u": ann, "id": a1, "b": bmp},
+    );
+    await sql(
+      "INSERT INTO Images (OwnerID, ImageID, ImageBinary, Timestamp) VALUES (:u, :id, :b, 1);",
+      {"u": ann, "id": uuid(41), "b": png},
+    );
+    await Migrator.performMigrations(pool);
+
+    atlantisAway = false;
+    final state = ServerState(
+      pool: pool,
+      cdnUrl: cdn,
+      atlantis: Atlantis((token) async {
+        if (atlantisAway) throw const SocketException("away");
+        final w = who[token.split(".").first];
+        if (w == null) return {"active": false};
+        return {
+          "active": true,
+          "account_id": w.$1,
+          "username": token.split(".").first == "reader" ? "ann" : token.split(".").first,
+          "role": w.$2,
+          "access": ?w.$3,
+        };
+      }, onSeen: (w) => syncAccount(pool, w)),
+    );
+    server = await HttpServer.bind("127.0.0.1", 0);
+    server.listen((r) => handleRequest(r, state, Auditor(pool: pool)));
+  });
+  tearDownAll(() async {
+    client.close(force: true);
+    await server.close(force: true);
+    await pool.close();
+  });
+
+  test("migrating again changes nothing", () async {
+    await sql("DELETE FROM migrations WHERE migration >= '0008';");
+    await Migrator.performMigrations(pool);
+  });
+
+  test("old folders became a tree", () async {
+    final data = await ok("ann", "GET", "/organize");
+    final folders = {for (final f in data['folders']) f['name']: f};
+    expect(folders.keys, unorderedEquals(["Work", "Sub", "Listed"]));
+    expect(folders["Work"]['parent'], isNull);
+    expect(folders["Work"]['alters'], [a1]);
+    expect(folders["Work"]['color'], "FF010203");
+    expect(folders["Sub"]['parent'], work);
+    expect(folders["Listed"]['parent'], work);
+    expect(folders["Listed"]['color'], "");
+  });
+
+  test("images move to the CDN, once, and can then be deleted", () async {
+    final store = FakeStore();
+    Future<ImageMigrationReport> run(bool apply) => ImageMigration(
+      pool: pool,
+      store: store,
+      cdnUrl: cdn,
+      apply: apply,
+      log: (_) {},
+    ).run();
+
+    expect((await run(false)).copied, 2);
+    expect(store.files, isEmpty);
+    expect(await deleteOldImages(pool, store, cdn), isNotEmpty);
+
+    // An image that can't be copied changes nothing for whoever has it.
+    Future<Object?> avatar(String id) async =>
+        (await ok("ann", "GET", "/alter/$id"))['avatar_url'];
+    final before = await avatar(a1);
+    store.away = true;
+    expect((await run(true)).problems, hasLength(2));
+    store.away = false;
+    expect(await avatar(a1), before);
+
+    final first = await run(true);
+    expect(first.problems, isEmpty);
+    expect((first.copied, first.converted, first.altersChanged), (2, 1, 3));
+    expect(store.files.keys, ["$ann/$a1", "$ann/${uuid(41)}"]);
+    for (final bytes in store.files.values) {
+      expect(bytes.sublist(1, 4), ascii.encode("PNG"));
+    }
+    final again = await run(true);
+    expect((again.copied, again.alreadyThere, again.altersChanged), (0, 2, 0));
+
+    final alter = await ok("ann", "GET", "/alter/$a1");
+    expect(alter['avatar_url'], a1);
+    final fields = utf8.decode(base64Decode(alter['fields']));
+    expect(fields, contains("$cdn/files/images/$ann/${uuid(41)}) é"));
+    expect((await ok("ann", "GET", "/alter/$a2"))['avatar_url'], "");
+
+    // What people choose afterwards stays, however often this runs.
+    store.files["$ann/new"] = store.files["$ann/$a1"]!;
+    for (final (id, name) in [(a2, "new"), (a1, uuid(41)), (a1, "")]) {
+      await ok("ann", "PATCH", "/alter/$id", {
+        "alter": {"avatar": name},
+      });
+      expect((await run(true)).altersChanged, 0);
+      expect(await avatar(id), name);
+    }
+    for (final (id, name) in [(a2, ""), (a1, a1)]) {
+      await ok("ann", "PATCH", "/alter/$id", {
+        "alter": {"avatar": name},
+      });
+    }
+    expect(await deleteOldImages(pool, store, cdn), isEmpty);
+  });
+
+  test("who may do what", () async {
+    await refused("E1A01", "", "GET", "/alters");
+    await refused("E1A01", "nobody", "GET", "/alters");
+    await refused("E1A04", "reader", "PUT", "/alters/order", {"ids": []});
+    await refused("E1A04", "reader", "DELETE", "/wipe");
+    await refused("E0B01", "ann", "GET", "/wipe");
+    await refused("E3A01", "bob", "GET", "/alters/$ann");
+    await refused("E3A01", "bob", "GET", "/alter/$a1");
+    await refused("E3A01", "bot", "PATCH", "/alter/$a1", {"alter": {}});
+    await refused("E1A04", "bob", "GET", "/fronting?user=$ann");
+    await refused("E1A04", "ann", "GET", "/discord/fronting?since=0");
+    expect((await ok("bot", "GET", "/alters/$ann"))['total'], 2);
+    expect((await ok("bot", "GET", "/alter/$a1"))['name'], "Zed");
+    expect((await ok("reader", "GET", "/auth/check"))['access'], "read");
+    for (final gone in ["/auth/login", "/auth/tokens", "/sync/key", "/images/x", "/folders"]) {
+      expect((await call("ann", "GET", gone))['status'], 400, reason: gone);
+    }
+    atlantisAway = true;
+    final away = await call("other", "GET", "/alters");
+    atlantisAway = false;
+    expect((away['status'], away['reason']), (503, "E2A03"));
+  });
+
+  test("a new account gets its fields, a banned one nothing", () async {
+    expect(await ok("eve", "GET", "/fields") as List, hasLength(3));
+    expect((await ok("eve", "GET", "/user"))['user'], "eve");
+    who["eve2"] = (eve, "user", null);
+    await sql("UPDATE users SET AccountLevel = 8 WHERE ID = :id;", {"id": eve});
+    await refused("E1A03", "eve2", "GET", "/alters");
+  });
+
+  test("a name that somebody else still has is left to them", () async {
+    who["amy"] = (uuid(5), "user", null);
+    await sql("INSERT INTO users (ID, UserName) VALUES (:id, 'amy');", {"id": uuid(6)});
+    expect((await ok("amy", "GET", "/user"))['id'], uuid(5));
+  });
+
+  test("order of alters", () async {
+    List<dynamic> ids(dynamic d) => [for (final a in d['alters']) a['id']];
+    expect(ids(await ok("ann", "GET", "/alters")), [a2, a1]);
+    await ok("ann", "PUT", "/alters/order", {"ids": [a1]});
+    expect(ids(await ok("ann", "GET", "/alters")), [a1, a2]);
+    await refused("E3A01", "ann", "PUT", "/alters/order", {"ids": [b1]});
+    await refused("E0B00", "ann", "PUT", "/alters/order", {"ids": [a1, a1]});
+    final made = await ok("ann", "PUT", "/alter/new", {
+      "alter": {"name": "New", "banner": "sky"},
+    });
+    expect(ids(await ok("ann", "GET", "/alters")).last, made['id']);
+    await refused("E0B00", "ann", "PATCH", "/alter/$a1", {
+      "alter": {"avatar": "javascript:x"},
+    });
+    await ok("ann", "DELETE", "/alter/${made['id']}");
+  });
+
+  test("folders and tags", () async {
+    final top = (await ok("ann", "POST", "/folder/new", {"name": "Top"}))['id'];
+    final low = (await ok("ann", "POST", "/folder/new", {"name": "Low", "parent": top}))['id'];
+    await refused("E3A04", "ann", "PATCH", "/folder/$top", {"parent": low});
+    await refused("E3A04", "ann", "PATCH", "/folder/$top", {"parent": top});
+    await refused("E3A00", "bob", "PATCH", "/folder/$top", {"name": "x"});
+    await refused("E3A00", "bob", "POST", "/folder/new", {"name": "x", "parent": top});
+    await ok("ann", "PATCH", "/folder/$top", {"name": "T", "color": "ff112233", "desc": "d"});
+    await ok("ann", "PUT", "/folder/$low", {"alters": [a2, a1]});
+    await refused("E3A01", "ann", "PUT", "/folder/$low", {"alters": [b1]});
+    final tag = (await ok("ann", "POST", "/tag/new", {"name": "Tag"}))['id'];
+    await ok("ann", "PUT", "/tag/$tag", {"alters": [a1]});
+    await refused("E0B00", "ann", "PATCH", "/tag/$tag", {"color": "red"});
+
+    var data = await ok("ann", "GET", "/organize");
+    dynamic find(String kind, String id) =>
+        (data[kind] as List).where((f) => f['id'] == id).firstOrNull;
+    expect(find("folders", low)['alters'], [a2, a1]);
+    expect(find("folders", top)['color'], "FF112233");
+    expect(find("tags", tag)['alters'], [a1]);
+    await ok("ann", "PATCH", "/folder/$low", {"parent": null});
+    await ok("ann", "PATCH", "/folder/$low", {"parent": top});
+    await ok("ann", "DELETE", "/folder/$top");
+    data = await ok("ann", "GET", "/organize");
+    expect(find("folders", low), isNull);
+    expect((await ok("ann", "GET", "/alters"))['total'], 2);
+  });
+
+  test("linking Discord, and what the bot is told", () async {
+    const discord = "123456789012345678";
+    Future<String> start() async => (await ok("bot", "POST", "/discord/link", {
+      "discord_id": discord,
+      "discord_name": "ann#1",
+    }))['code'];
+
+    final code = await start();
+    await refused("E4A00", "ann", "POST", "/discord/confirm", {"code": "WRONG"});
+    final c = await ok("ann", "POST", "/discord/confirm", {"code": code.toLowerCase()});
+    expect(c['discord_name'], "ann#1");
+    await refused("E4A00", "bob", "POST", "/discord/confirm", {"code": code});
+    for (var i = 0; i < 5; i++) {
+      await refused("E4A00", "bot", "PUT", "/discord/link", {"discord_id": discord, "confirmation": "NO"});
+    }
+    await refused("E4A00", "bot", "PUT", "/discord/link", {
+      "discord_id": discord,
+      "confirmation": c['confirmation'],
+    });
+
+    final c2 = await ok("ann", "POST", "/discord/confirm", {"code": await start()});
+    final link = await ok("bot", "PUT", "/discord/link", {
+      "discord_id": discord,
+      "confirmation": c2['confirmation'],
+    });
+    expect(link, {"user": ann, "username": "ann"});
+
+    await ok("ann", "PATCH", "/alter/$a1", {
+      "alter": {"banner": "sky", "proxies": ["Z:text"]},
+    });
+    await ok("ann", "POST", "/fronting", {"alter": a1});
+    final user = await ok("bot", "GET", "/discord/users/$discord");
+    expect(user['proxy_mode'], "tags");
+    final card = user['fronting'].single;
+    expect(card['name'], "Zed");
+    expect(card['proxies'], ["Z:text"]);
+    expect(card['avatar'], "$cdn/files/images/$ann/$a1");
+    expect(card['banner'], "$cdn/files/images/$ann/sky");
+    expect(card['bio'], contains("é"));
+    expect((await ok("bot", "GET", "/discord/alters/$discord")) as List, hasLength(2));
+    expect((await ok("bot", "GET", "/discord/fronting?since=0"))['changed'], [discord]);
+
+    await refused("E3A00", "bob", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "off"});
+    await refused("E0B00", "ann", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "x"});
+    await ok("ann", "PATCH", "/discord", {"discord_id": discord, "proxy_mode": "front"});
+    expect((await ok("ann", "GET", "/discord")).single['proxy_mode'], "front");
+
+    final message = {"message_id": "99", "channel_id": "5", "discord_id": discord};
+    await refused("E3A00", "bot", "POST", "/discord/messages", {...message, "alter": b1});
+    await ok("bot", "POST", "/discord/messages", {...message, "alter": a1});
+    final m = await ok("bot", "GET", "/discord/messages/99");
+    expect((m['discord_id'], m['alter']['name']), (discord, "Zed"));
+    await executeCronJobs(pool);
+    await ok("ann", "DELETE", "/discord", {"discord_id": discord});
+    await refused("E3A00", "bot", "GET", "/discord/messages/99");
+    await refused("E3A00", "bot", "GET", "/discord/users/$discord");
+  });
+
+  test("wiping leaves nothing but the account", () async {
+    await ok("ann", "DELETE", "/wipe");
+    expect((await ok("ann", "GET", "/alters"))['total'], 0);
+    expect(await ok("ann", "GET", "/organize"), {"folders": [], "tags": []});
+    expect(await ok("ann", "GET", "/fields") as List, hasLength(3));
+    expect((await ok("bob", "GET", "/alters"))['total'], 1);
+  });
+}

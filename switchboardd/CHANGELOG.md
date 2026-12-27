@@ -1,3 +1,13 @@
+# 0.1.0
+
+- Accounts, passwords and tokens are Atlantis' now. Removed `/auth/login`, `/auth/password`, `/auth/refresh`, `/auth/logout`, `/auth/tokens`, `/sync/key` and `PUT /user`
+- Images are on the Atlantis sub-CDN. Removed `/images` and `/avatar`, and added `--migrate-images` and `--delete-old-images`
+- Alters have a banner and an order: `PUT /alters/order`
+- Folders are a real tree, an alter can be in several, and there are tags: `/organize`, `/folder`, `/tag`. Replaces `/folders`
+- `/discord` for the proxy bot
+- `/wipe` only takes `DELETE`
+- Added tests
+
 # 0.0.23
 
 - Finished migrating over all server code
