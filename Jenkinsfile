@@ -165,16 +165,16 @@ pipeline {
 
             steps {
                 script {
-                    sh '''
-                    #!/bin/zsh
-                    
-                    git checkout "$BRANCH_NAME"
-
+                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
+                    sh '''#!/bin/zsh
                     source ~/.zshrc
+                    set -ex
+
+                    git checkout "$BRANCH_NAME"
 
                     flutter clean
 
-                    rm -rf ~/Library/Developer/Xcode/DerivedData/*
+                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
 
                     while ! flutter pub get; do sleep 1; done
                     
@@ -213,16 +213,16 @@ pipeline {
 
             steps {
                 script {
-                    sh '''
-                    #!/bin/zsh
-                    
-                    git checkout "$BRANCH_NAME"
-                    
+                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
+                    sh '''#!/bin/zsh
                     source ~/.zshrc
+                    set -ex
+
+                    git checkout "$BRANCH_NAME"
 
                     flutter clean
 
-                    rm -rf ~/Library/Developer/Xcode/DerivedData/*
+                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
                     
                     while ! flutter pub get; do sleep 1; done
 

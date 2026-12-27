@@ -1,6 +1,7 @@
 #!/bin/bash
 
 rel="$RELEASE"
+failed=""
 
 flutter clean
 true
@@ -30,10 +31,10 @@ cd ../../../../../
 
 flutter build linux || true
 flutter build web
-flutter build apk
+flutter build apk || failed="$failed apk"
 if [ "$rel" = "1" ]
 then
-	flutter build aab --release --obfuscate --split-debug-info=build/app/outputs/symbols
+	flutter build aab --release --obfuscate --split-debug-info=build/app/outputs/symbols || failed="$failed aab"
 fi
 
 
