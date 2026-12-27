@@ -197,7 +197,7 @@ class ApplePush implements PushSender {
   String _jwt = "";
   DateTime _made = DateTime(0);
 
-  ApplePush(this._key, {Uri? server}) : _server = server;
+  ApplePush(this._key, {this._server});
 
   Future<ClientTransportConnection> _connect(Uri server) async {
     final open = _open[server];

@@ -104,10 +104,9 @@ class Atlantis {
   Atlantis(
     this._introspect, {
     required this.onSeen,
-    Deleted? deleted,
+    this._deleted,
     DateTime Function()? now,
-  }) : _deleted = deleted,
-       _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now;
 
   factory Atlantis.http({
     required Uri url,

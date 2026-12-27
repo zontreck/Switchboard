@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -133,8 +133,9 @@ class _AccountPageState extends State<AccountPage> {
   Future<void> _do(Future<S2CLazyResponse> Function() action) async {
     try {
       final reply = await action();
-      if (!reply.success)
+      if (!reply.success) {
         throw Exception("That didn't work (${reply.reason}).");
+      }
     } catch (e) {
       if (mounted) showMessage(context, explain(e));
       unawaited(_refresh());

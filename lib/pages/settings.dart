@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/push.dart';
 import 'package:switchboard/theme.dart';
