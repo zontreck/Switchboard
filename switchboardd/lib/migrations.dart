@@ -480,6 +480,20 @@ class MIGOrganize implements Migration {
     }
 
     // From here on, only the copies are read, so that this can be repeated.
+    // Old databases have a foreign key for the parent already, by whatever
+    // name. It needs the index below, and could delete everything in "root"
+    // along with it. The one that is added at the end takes its place.
+    final keys = await connection.execute('''
+      SELECT DISTINCT `CONSTRAINT_NAME` AS n FROM `information_schema`.`KEY_COLUMN_USAGE`
+      WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'Folders'
+        AND `COLUMN_NAME` = 'ParentFolder' AND `REFERENCED_TABLE_NAME` IS NOT NULL;
+    ''');
+    for (final row in keys.rows) {
+      final name = "${row.colByName('n')}".replaceAll("`", "``");
+      await connection.execute(
+        "ALTER TABLE `Folders` DROP FOREIGN KEY `$name`;",
+      );
+    }
     await connection.execute("DROP INDEX IF EXISTS `UK_Folder_Name` ON `Folders`;");
     await connection.execute(
       "ALTER TABLE `Folders` ADD COLUMN IF NOT EXISTS `SortOrder` INT NOT NULL DEFAULT 0;",

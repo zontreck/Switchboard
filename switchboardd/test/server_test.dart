@@ -227,6 +227,15 @@ void main() {
       "INSERT INTO Images (OwnerID, ImageID, ImageBinary, Timestamp) VALUES (:u, :id, :b, 1);",
       {"u": ann, "id": uuid(41), "b": png},
     );
+    // Databases from before the history was squashed have this, and one that an
+    // earlier version of 0009 gave up on has the copies already.
+    await sql(
+      "ALTER TABLE Folders ADD CONSTRAINT Folders_ibfk_1 FOREIGN KEY (ParentFolder) REFERENCES Folders (ID) ON DELETE CASCADE ON UPDATE CASCADE;",
+    );
+    for (final name in ["Folders", "FolderEntries"]) {
+      await sql("CREATE TABLE ${name}Before0009 LIKE $name;");
+      await sql("INSERT INTO ${name}Before0009 SELECT * FROM $name;");
+    }
     await Migrator.performMigrations(pool);
 
     atlantisAway = false;
