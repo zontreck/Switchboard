@@ -1,118 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:markdown_widget/widget/all.dart';
-import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/api.dart';
 import 'package:switchboard/dart/sbproj.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/policyPages.dart';
 import 'package:switchboard/theme.dart';
 
+/// Finds out where to go on when the app starts. Shows nothing itself.
 class FirstRunPage extends StatefulWidget {
   const FirstRunPage({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _firstRun();
-  }
+  State<StatefulWidget> createState() => _FirstRunState();
 }
 
-class _firstRun extends State<FirstRunPage> {
-  /// Until it is known where to go on, or this page flashes by each time.
-  bool _show = false;
-
+class _FirstRunState extends State<FirstRunPage> {
   @override
   void initState() {
     super.initState();
-    _runChecks();
+    _goOn();
   }
 
-  Future<void> _runChecks() async {
-    // This is page 0
-    int phase = await getOnboardingPhase();
+  Future<void> _goOn() async {
+    final phase = await getOnboardingPhase();
     await getChosenServerURL();
     if (!mounted) return;
-    if (phase == 0) setState(() => _show = true);
-
-    if (phase == -1) {
-      Navigator.pushReplacementNamed(context, "/login");
-    }
-
-    if (phase == 2) {
-      Navigator.pushReplacementNamed(
-        context,
-        "/onboarding/2",
-      ); // Terms of Service
-    }
-
-    if (phase == 3) {
-      Navigator.pushReplacementNamed(
-        context,
-        "/onboarding/3",
-      ); // Privacy Policy
-    }
-
-    if (phase == 1) {
-      Navigator.pushReplacementNamed(
-        context,
-        "/onboarding/1",
-      ); // Server Information
-    }
-  }
-
-  Future<void> _choose(bool ads) async {
-    setAdsSupport(ads);
-    await getAppSettings();
-    MemoryState.A.adSettings.onNavigate = ads;
-    setAppSettings();
-    await updateOnboardingPhase(1);
-    if (mounted) Navigator.pushReplacementNamed(context, "/onboarding/1");
+    Navigator.pushReplacementNamed(context, switch (phase) {
+      -1 => "/login",
+      2 => "/onboarding/2", // Terms of Service
+      3 => "/onboarding/3", // Privacy Policy
+      _ => "/onboarding/1", // Which server
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!_show) return const Scaffold();
-    return SimplePage(
-      title: "Welcome",
-      children: [
-        MarkdownBlock(
-          data:
-              "# Welcome\n\nThis is the Switchboard App. I want you to know that this application is a passion and hobby project at the moment. Both me and my partner needed an app that worked and would never go away. So, I created this, and decided to open source, and share it with the world.\n\n# Financial\n\nWe are both disabled, and this project is part of our little startup company. We hope to be able to hire a few good employees, make some games, make more accessibility apps, and just do what we love, when we are physically or mentally able.\n\n# Ads or No Ads\n\nIf you want, you can permanently disable ads in the settings for the app, or turn them back on at any given time. You will have full control over the frequency at which ads get displayed. By default, this is every 4 page navigations. Video ads can be triggered manually at will from the Ads settings page.\n\n## Patreon\n\nIf you opt out of ads, and are able, please donate to Patreon or to Ko-fi. It genuinely helps a lot, and if you support us for longer than a month, we will add your name to the app's credits/about screen. Additionally, you will get priority access to the Feedback HUB, where you can communicate directly with the developer and have your ideas, or bug reports seen before anybody else's.\n\n# Why this matters to us\n\nMaking a survivable income allows us to continue development of the app. Providing support means we can make this into a full time job, not just a hobby.",
-        ),
-        const SizedBox(height: 32),
-        Section(
-          title: "Would you like to enable ads?",
-          children: [
-            const ListTile(
-              title: Text(
-                "We can't just do banner ads, as they mess with the app too much. Video ads are the default, and you can turn it off later, or change the frequency of the ads.",
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                spacing: 12,
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _choose(false),
-                      child: const Text("No ads"),
-                    ),
-                  ),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _choose(true),
-                      child: const Text("Enable ads"),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const Scaffold();
 }
 
 class OnboardingServerSelection extends StatefulWidget {

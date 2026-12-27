@@ -17,6 +17,7 @@ import 'package:switchboardd/server/routes/discord.dart';
 import 'package:switchboardd/server/routes/field.dart';
 import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/server/routes/fronting.dart';
+import 'package:switchboardd/server/routes/push.dart';
 import 'package:switchboardd/server/routes/user.dart';
 
 /// Largest request body accepted. Leaves room for the fields of an alter, which
@@ -75,6 +76,12 @@ RouteHandler? resolveRoute(String path) {
     case "auth":
       return segments.length == 2 && segments[1] == "check"
           ? handleAuthCheck
+          : null;
+    case "push":
+      return segments.length == 1
+          ? handlePush
+          : segments.length == 2 && segments[1] == "devices"
+          ? handlePushDevices
           : null;
     case "discord":
       return segments.length <= 3 ? handleDiscord : null;

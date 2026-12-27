@@ -32,6 +32,17 @@ Future<int> pruneDiscord(MySQLConnectionPool pool) async {
   return res.affectedRows.toInt();
 }
 
+/// How long a phone counts that the app wasn't opened on, in seconds.
+const int DEVICE_RETENTION_SECONDS = 60 * 60 * 24 * 180;
+
+Future<int> pruneDevices(MySQLConnectionPool pool) async {
+  final res = await pool.execute(
+    "DELETE FROM `PushDevices` WHERE `SeenAt` < :cutoff;",
+    {"cutoff": TimeUtils.getUnixTimestamp() - DEVICE_RETENTION_SECONDS},
+  );
+  return res.affectedRows.toInt();
+}
+
 /// Erases what is here about accounts that were deleted in Atlantis. Answers how
 /// many that were.
 Future<int> eraseDeletedAccounts(
@@ -74,6 +85,7 @@ Future<Map<String, int>> executeCronJobs(MySQLConnectionPool pool) async {
   return {
     "audit": await pruneAudit(pool),
     "messages": await pruneDiscord(pool),
+    "devices": await pruneDevices(pool),
   };
 }
 
@@ -86,7 +98,7 @@ Timer scheduleCronJobs(
     try {
       final result = await executeCronJobs(pool);
       print(
-        "[CRON] Pruned ${result['audit']} audit entries, ${result['messages']} proxied messages",
+        "[CRON] Pruned ${result['audit']} audit entries, ${result['messages']} proxied messages, ${result['devices']} phones",
       );
     } catch (e) {
       print("[CRON] Maintenance failed: $e");

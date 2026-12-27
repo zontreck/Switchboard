@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:switchboard/pages/settings_categories/notifications.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/FirstRunPage.dart';
 import 'package:switchboard/pages/aboutPage.dart';
@@ -16,8 +17,9 @@ import 'package:switchboard/pages/policyPages.dart';
 import 'package:switchboard/pages/settings_categories/progressDisplayPage.dart';
 import 'package:switchboard/pages/registerPage.dart';
 import 'package:switchboard/pages/settings.dart';
+import 'package:switchboard/pages/supportUs.dart';
+import 'package:switchboard/support.dart';
 import 'package:switchboard/pages/settings_categories/account.dart';
-import 'package:switchboard/pages/settings_categories/ads.dart';
 import 'package:switchboard/pages/settings_categories/discord.dart';
 import 'package:switchboard/pages/settings_categories/tokens.dart';
 import 'package:switchboard/pages/images.dart';
@@ -73,14 +75,15 @@ class _switchboard extends State<Switchboard> {
             "/onboarding/2": (ctx) => OnboardingTermsOfServicePage(),
             "/onboarding/3": (ctx) => OnboardingPrivacyPolicyPage(),
             "/login": (ctx) => SBLoginPage(),
+            "/support": (ctx) => SupportUsPage(support: Support.A),
             "/about": (ctx) => SBAboutPage(),
             "/register": (ctx) => SBRegisterPage(),
             "/privacy": (ctx) => PrivacyPolicyPage(),
             "/tos": (ctx) => TermsOfServicePage(),
             "/settings": (ctx) => SettingsPage(),
             "/settings/font": (ctx) => FontPage(),
-            "/settings/ads": (ctx) => AdSettings(),
             "/settings/appearance": (ctx) => AppearanceSettings(),
+            "/settings/notifications": (ctx) => NotificationSettings(),
             "/settings/developer": (ctx) => DevelopmentSettings(),
             "/settings/appearance/overflow": (ctx) => TextOverflowSettings(),
             "/settings/account": (ctx) => AccountSettings(),

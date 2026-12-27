@@ -58,6 +58,10 @@ kotlin {
     }
 }
 
+dependencies {
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+}
+
 flutter {
     source = "../.."
 }

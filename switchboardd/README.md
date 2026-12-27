@@ -30,8 +30,23 @@ Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. Th
 | `ATLANTIS_URL` | `https://atlantis.zontreck.com` unless set |
 | `ATLANTIS_PRODUCT` | `switchboard` unless set |
 | `CDN_URL` | `https://cdn.systemswitchboard.com` unless set |
+| `APNS_KEY`, `APNS_KEY_ID` | For notifications on iPhones, see below |
+| `APNS_TEAM_ID` | `74RFEKP7R5` unless set |
+| `FCM_ACCOUNT`, `FCM_APP` | For notifications on Android, see below |
 
-On the CDN there must be a collection `images`, that everyone can download from and everyone signed in can upload to, with the types `image/png` and `image/gif`. Images in any other format are turned into PNG: by the app when people upload them, and by the migration below. To allow another format, add it to the collection, to `Images.kept` in the app and to `KEPT_FORMATS` in the migration.
+On the CDN there must be the collections `avatars` and `images`, the latter for banners and everything else. Everyone can download from them, and everyone signed in can upload to them, any number of files, with the types `image/png` and `image/gif`. Images in any other format are turned into PNG: by the app when people upload them, and by the migration below. To allow another format, add it to both collections, to `Images.kept` in the app and to `KEPT_FORMATS` in the migration.
+
+# Notifications
+
+Phones hear of what Astara Studios announces in Atlantis. Every five minutes the server asks for new notices at `/notices/all`, which are those to everyone and about any published product, and at `/notices?product=switchboard`, which also has those about Switchboard while it isn't published there. One that is in both is sent once. In the app, under Settings, Notifications, people choose whether they want those about Switchboard, and all the others.
+
+Notices from before the first start aren't sent, nor any that are over or older than a day. Links to Patreon and Ko-fi are left out, as the app stores don't allow them. Without the settings below, everything else works, and phones aren't asked for permission.
+
+**iPhone and iPad.** On [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list), a key with Apple Push Notifications service, for sandbox and production. One key works for all apps of the team, so BugVault's can be used. `APNS_KEY` is the output of `base64 < AuthKey_….p8 | tr -d '\n'`, and `APNS_KEY_ID` its ID.
+
+**Android.** In the [Firebase console](https://console.firebase.google.com), an Android app with the package name `com.zontreck.switchboard`, which can be in the same project as BugVault. `FCM_APP` is the output of `base64 < google-services.json | tr -d '\n'`, and `FCM_ACCOUNT` that of a private key's file, from Project settings, Service accounts. The app gets what it needs from the server, so it doesn't have to be built again.
+
+The `.p8` file and the private key are secrets. The server says at its start whether notifications are on, and later if Apple or Google refuse one.
 
 # Moving the images to the CDN
 
@@ -41,7 +56,7 @@ Images used to be in the database, in `Avatars` and `Images`. To move them, back
 switchboardd --dbhost=... --dbuser=... --dbpass=... --dbname=... --migrate-images
 ```
 
-It asks for the Atlantis sign-in of somebody who is staff, and only says what it would do. With `--apply` it copies everything, converting the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. It can be run again at any time, and leaves the old tables alone.
+It asks for the Atlantis sign-in of somebody who is staff, and only says what it would do. With `--apply` it copies everything, converting the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. `Avatars` go to the collection `avatars`, and `Images` to `images`. It can be run again at any time, and leaves the old tables alone.
 
 Once all is well, `--delete-old-images` empties the old tables. It refuses if anything isn't on the CDN.
 

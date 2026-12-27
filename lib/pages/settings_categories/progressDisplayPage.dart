@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:liquid_glass_widgets/widgets/feedback/glass_progress_indicator.dart';
+import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/dart/organize.dart';
@@ -189,11 +190,21 @@ class _mav extends State<MigrateAltersView> {
     if (alter.avatarURL.isNotEmpty) {
       _mem.statusMessage = "Migrating Profile Picture...";
       setState(() {});
-      newAlter.avatarUrl =
-          await NetworkInterface.migrateImage(alter.avatarURL) ?? "";
+      String problem = "The profile picture could not be copied";
+      try {
+        newAlter.avatarUrl =
+            await NetworkInterface.migrateImage(
+              ImageCollection.avatars,
+              alter.avatarURL,
+            ) ??
+            "";
+      } on ImageLimitException catch (e) {
+        newAlter.avatarUrl = "";
+        problem = "$problem. $e";
+      }
       await NetworkInterface.updateAlter(newAlter);
       _mem.statusMessage = newAlter.avatarUrl.isEmpty
-          ? "The profile picture could not be copied"
+          ? problem
           : "Profile Picture Migrated";
       setState(() {});
     }

@@ -7,6 +7,7 @@ import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/atlantis.dart';
+import 'package:switchboardd/server/push.dart';
 
 /// Shared, long-lived server state handed to every route.
 class ServerState {
@@ -16,10 +17,14 @@ class ServerState {
   /// Where images are, without a slash at the end.
   final String cdnUrl;
 
+  /// How phones are notified. With [PushConfig.none], they aren't.
+  final PushConfig push;
+
   ServerState({
     required this.pool,
     required this.atlantis,
     required this.cdnUrl,
+    this.push = PushConfig.none,
   });
 }
 

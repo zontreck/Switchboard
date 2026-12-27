@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/push.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
 
@@ -23,15 +26,18 @@ Future<void> openAccount() async {
     });
   }
   MemoryState.A.currentUser = reply.data!;
+  unawaited(Push.A.signUp());
 }
 
 /// Forgets everything about the person, and shows the login page.
 Future<void> leaveAccount() async {
+  await Push.A.leave();
   await Atlantis.A.signOut();
   _forget();
 }
 
 void _forget() {
+  unawaited(Push.A.signOff());
   MemoryState.A.currentUser.ID = UUID.ZERO;
   NetworkCaches.registry.clear();
   flushImageCaches();

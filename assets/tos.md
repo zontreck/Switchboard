@@ -48,9 +48,15 @@ We may remove content, or suspend an account from Switchboard, if these terms ar
 
 Where we can, we let you get a copy of your data after a suspension.
 
-## Price and ads
+## Price and support
 
-Switchboard is free. Ads are off unless you turn them on. Donations through Patreon or Ko-fi are voluntary, go through those services, and don't unlock anything in the app. We may thank supporters, for example with their name in the app, and look at their suggestions first. If we ever charge for something, we tell you beforehand, and you decide whether you want it.
+Switchboard is free and has no ads. If we ever charge for something else than what is written here, we tell you beforehand, and you decide whether you want it.
+
+In the apps from the App Store, the Mac App Store and Google Play, you can have up to 7,000 avatars and, counted separately, up to 7,000 other images, such as banners and those in descriptions. A monthly subscription, under Support Us, raises both limits and supports the development. There are four tiers: Friend allows 15,000 of each, Supporter 30,000, Champion 60,000, and Cornerstone as many as you like. It counts in the apps that you get from the same store with the same store account. If you change to a larger tier, it starts right away, and a smaller one starts with the next renewal. If your subscription ends or gets smaller, you keep all your images, but can only add more once you have fewer than the limit. Other versions of Switchboard have no limit.
+
+The store shows the price before you agree. It charges you, renews the subscription every month until you cancel it, and handles refunds, under its own terms. You can change or cancel it in the store at any time. Deleting the app or your account doesn't cancel it.
+
+Donations through Patreon or Ko-fi are voluntary, go through those services, and don't unlock anything in the app.
 
 ## Open source
 

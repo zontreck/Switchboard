@@ -38,7 +38,6 @@ class MemoryState {
 
   bool useCustomFont = false;
   String customFontFamily = "";
-  AdSettings adSettings = AdSettings(onNavigate: false);
 
   bool prideGlow = false;
   bool transGlow = false;
@@ -124,12 +123,6 @@ class MemoryState {
       squarePicture = true;
     } else {
       squarePicture = _defaults.squarePicture;
-    }
-
-    if (js.containsKey("ads")) {
-      adSettings = AdSettings.decode(js['ads']);
-    } else {
-      adSettings = AdSettings(onNavigate: false);
     }
 
     if (js.containsKey("alterBackground")) {
@@ -374,8 +367,6 @@ class MemoryState {
       js['sort'] = alterSort;
     }
 
-    js['ads'] = adSettings.toJson();
-
     int prideGlows = 0;
 
     if (prideGlow) {
@@ -481,71 +472,5 @@ class MemoryState {
 
   void reset() {
     fromJson(_defaults.toJson());
-  }
-}
-
-class AdSettings {
-  bool onNavigate = false;
-  int navCount = 4;
-  int _pageViews = 0;
-
-  Map<String, dynamic> toJson() {
-    return {"nav": onNavigate, "navCount": navCount, "view": _pageViews};
-  }
-
-  factory AdSettings.decode(Map<String, dynamic> js) {
-    return AdSettings(
-      onNavigate: js['nav'],
-      navCount: js['navCount'],
-      pageViews: js['view'],
-    );
-  }
-
-  AdSettings({
-    required this.onNavigate,
-    this.navCount = 4,
-    this._pageViews = 0,
-  });
-
-  bool shouldShowAd() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return false;
-    }
-
-    if (_pageViews >= navCount) {
-      return true;
-    }
-
-    return false;
-  }
-
-  bool willShowAd() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return false;
-    }
-
-    if (_pageViews + 1 >= navCount) {
-      return true;
-    }
-
-    return false;
-  }
-
-  int getPageViews() {
-    return _pageViews;
-  }
-
-  void resetPageCounter() {
-    _pageViews = 0;
-  }
-
-  void navigated() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return;
-    }
-    _pageViews++;
   }
 }

@@ -597,6 +597,68 @@ class MIGDiscord implements Migration {
   String get migrationID => "0010_Discord";
 }
 
+/// Phones that get notifications, and what is still to be sent to them.
+class MIGPush implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    const table =
+        "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
+    const user =
+        "FOREIGN KEY (`User`) REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE";
+    const token = "`Token` VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin";
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PushDevices` (
+        $token NOT NULL PRIMARY KEY,
+        `User` VARCHAR(64) NOT NULL,
+        `Platform` VARCHAR(16) NOT NULL,
+        `Sandbox` TINYINT NOT NULL DEFAULT 0,
+        `SeenAt` BIGINT NOT NULL,
+        CONSTRAINT `FK_PushDevices_User` $user
+      ) $table;
+    ''');
+    // Whoever isn't in here wants everything.
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PushSettings` (
+        `User` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `Switchboard` TINYINT NOT NULL DEFAULT 1,
+        `System` TINYINT NOT NULL DEFAULT 1,
+        CONSTRAINT `FK_PushSettings_User` $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PushMessages` (
+        `ID` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        $token NOT NULL,
+        `NoticeID` BIGINT NOT NULL,
+        `Title` VARCHAR(255) NOT NULL,
+        `Body` VARCHAR(512) NOT NULL,
+        `Link` VARCHAR(500) DEFAULT NULL,
+        `Attempts` INT NOT NULL DEFAULT 0,
+        `DueAt` BIGINT NOT NULL,
+        `Expires` BIGINT NOT NULL,
+        KEY `IDX_PushMessages_Due` (`DueAt`),
+        CONSTRAINT `FK_PushMessages_Device` FOREIGN KEY (`Token`) REFERENCES `PushDevices` (`Token`) ON DELETE CASCADE
+      ) $table;
+    ''');
+    // How far each feed of Atlantis was read, and which notices were passed on,
+    // as one can be in both.
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PushFeeds` (
+        `Feed` VARCHAR(16) NOT NULL PRIMARY KEY,
+        `LastNotice` BIGINT NOT NULL
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PushNotices` (
+        `NoticeID` BIGINT NOT NULL PRIMARY KEY
+      ) $table;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0011_Push";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -612,6 +674,7 @@ class Migrator {
     MIGAtlantis(),
     MIGOrganize(),
     MIGDiscord(),
+    MIGPush(),
   ];
 
   /// Executes all pending migrations.

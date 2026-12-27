@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
+import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/images.dart';
@@ -163,11 +164,12 @@ class _EditAlterState extends State<EditAlterPage> {
     }
   }
 
-  /// [current] is what is set now, and [set] takes the name of another image.
+  /// [current] is what is set now, and [set] takes what refers to another image.
   Future<void> _imageMenu(
+    ImageCollection collection,
     String title,
     String? current,
-    void Function(String name) set,
+    void Function(String image) set,
   ) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -195,8 +197,8 @@ class _EditAlterState extends State<EditAlterPage> {
     if (choice == null || !mounted) return;
     switch (choice) {
       case "pick":
-        final image = await pickImage(context);
-        if (image != null) setState(() => set(image.name));
+        final image = await pickImage(context, collection);
+        if (image != null) setState(() => set(image.reference));
       case "url":
         final url = await askText(
           context,
@@ -204,12 +206,18 @@ class _EditAlterState extends State<EditAlterPage> {
           button: "Copy it",
         );
         if (url == null || url.isEmpty) return;
-        final name = await NetworkInterface.migrateImage(url);
+        final String? name;
+        try {
+          name = await NetworkInterface.migrateImage(collection, url);
+        } on ImageLimitException catch (e) {
+          if (mounted) await showImageLimit(context, e);
+          return;
+        }
         if (!mounted) return;
         if (name == null) {
           showMessage(context, "There is no image that can be used there.");
         } else {
-          setState(() => set(name));
+          setState(() => set(name!));
         }
       case "copy":
         await Clipboard.setData(ClipboardData(text: current!));
@@ -286,11 +294,13 @@ class _EditAlterState extends State<EditAlterPage> {
         avatar: _alter.avatarAddress,
         banner: _alter.bannerAddress,
         onAvatar: () => _imageMenu(
+          ImageCollection.avatars,
           "Avatar",
           _alter.avatarAddress,
           (v) => _alter.avatarUrl = v,
         ),
         onBanner: () => _imageMenu(
+          ImageCollection.images,
           "Banner",
           _alter.bannerAddress,
           (v) => _alter.bannerUrl = v,
@@ -665,7 +675,7 @@ class _AlterFieldState extends State<AlterFieldData> {
   }
 
   Future<void> _insertImage(TextEditingController controller) async {
-    final image = await pickImage(context);
+    final image = await pickImage(context, ImageCollection.images);
     if (image == null || !mounted) return;
     final text = controller.text;
     final at = controller.selection.isValid

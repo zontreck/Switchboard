@@ -13,6 +13,7 @@ import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
+import 'package:switchboardd/server/push.dart';
 import 'package:switchboardd/server/router.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -129,15 +130,18 @@ Future<void> main(List<String> arguments) async {
     exit(ok ? 0 : 1);
   }
 
+  final product = _orElse(env['ATLANTIS_PRODUCT'], "switchboard");
+  final push = PushConfig.fromEnvironment(env);
   final state = ServerState(
     pool: conn,
     atlantis: Atlantis.http(
       url: Uri.parse(atlantisUrl),
       serverToken: atlantisToken,
-      product: env['ATLANTIS_PRODUCT'] ?? "switchboard",
+      product: product,
       onSeen: (who) => syncAccount(conn, who),
     ),
     cdnUrl: cdnUrl,
+    push: push,
   );
   if (args.hasArg("list-deleted")) {
     await _listDeleted(conn, state.atlantis);
@@ -152,6 +156,19 @@ Future<void> main(List<String> arguments) async {
   scheduleErasing(conn, state.atlantis);
   print("[OK]  Maintenance jobs scheduled");
 
+  if (push.enabled) {
+    PushService(
+      pool: conn,
+      feeds: noticeFeeds(Uri.parse(atlantisUrl), product),
+      product: product,
+      senders: push.senders(),
+    ).start();
+  }
+  print(
+    "[OK]  Notifications: iPhone ${push.apple == null ? "off" : "on"}, "
+    "Android ${push.google == null ? "off" : "on"}",
+  );
+
   print("> This server will run indefinitely until terminated manually <");
   print(
     "/!\\ To terminate, use CTRL+C, or, if using docker, kill the container. /!\\\n\n",
@@ -165,11 +182,11 @@ Future<void> main(List<String> arguments) async {
   server.listen((request) => handleRequest(request, state, auditLogger));
 }
 
+String _orElse(String? given, String usual) =>
+    given == null || given.isEmpty ? usual : given;
+
 String _address(String? given, String usual) =>
-    (given == null || given.isEmpty ? usual : given).replaceFirst(
-      RegExp(r'/+$'),
-      "",
-    );
+    _orElse(given, usual).replaceFirst(RegExp(r'/+$'), "");
 
 String _ask(String question, {bool secret = false}) {
   stdout.write(question);

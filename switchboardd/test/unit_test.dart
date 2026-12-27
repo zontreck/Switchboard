@@ -114,7 +114,7 @@ void main() {
   });
 
   test("old image addresses, and only those, are rewritten", () {
-    dynamic go(dynamic v) => rewriteImageUrls(v, {id: "own"}, cdn);
+    dynamic go(dynamic v) => rewriteImageUrls(v, {id: "images/own"}, cdn);
     expect(
       go({
         "A": ["![x](https://api.systemswitchboard.com/images/$id?t=1) y"],
@@ -126,6 +126,14 @@ void main() {
     expect(
       go("https://apitest.systemswitchboard.com/avatar/$id"),
       "$cdn/files/images/own/$id",
+    );
+    expect(
+      rewriteImageUrls(
+        "https://api.systemswitchboard.com/avatar/$id",
+        {id: "avatars/own"},
+        cdn,
+      ),
+      "$cdn/files/avatars/own/$id",
     );
     const unknown =
         "https://api.systemswitchboard.com/images/22222222-2222-4222-8222-222222222222";

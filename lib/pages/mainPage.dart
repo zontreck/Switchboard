@@ -38,6 +38,7 @@ const _pages = [
   ("Settings", Icons.settings, "/settings"),
   ("Images", Icons.photo_library, "/images"),
   ("Folders and tags", Icons.folder, "/organize"),
+  ("Support Us", Icons.volunteer_activism, "/support"),
   ("Feedback", Icons.feedback, _feedback),
   ("About", Icons.info, "/about"),
   ("Privacy", Icons.privacy_tip, "/privacy"),

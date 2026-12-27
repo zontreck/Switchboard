@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/push.dart';
 import 'package:switchboard/theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -10,8 +11,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late Future<bool?> _ads = getAdsOptIn();
-
   Widget _link(IconData icon, String title, String text, String route) =>
       ListTile(
         leading: Icon(icon),
@@ -50,37 +49,18 @@ class _SettingsPageState extends State<SettingsPage> {
             "Liquid Glass, glow, fonts and long names",
             "/settings/appearance",
           ),
+          if (Push.isPhone)
+            _link(
+              Icons.notifications,
+              "Notifications",
+              "Announcements from Astara Studios",
+              "/settings/notifications",
+            ),
           _link(
             Icons.developer_board,
             "Developer",
             "Advanced settings, mostly only useful to developers",
             "/settings/developer",
-          ),
-        ],
-      ),
-      Section(
-        title: "Ads",
-        children: [
-          FutureBuilder(
-            future: _ads,
-            builder: (_, snap) => SwitchListTile(
-              secondary: const Icon(Icons.volunteer_activism),
-              title: const Text("Enable ads"),
-              subtitle: const Text("When they show is up to you, below"),
-              value: snap.data ?? false,
-              onChanged: snap.connectionState == ConnectionState.done
-                  ? (on) async {
-                      await setAdsSupport(on);
-                      if (mounted) setState(() => _ads = getAdsOptIn());
-                    }
-                  : null,
-            ),
-          ),
-          _link(
-            Icons.ad_units,
-            "Ad settings",
-            "How often ads show, and playing one yourself",
-            "/settings/ads",
           ),
         ],
       ),

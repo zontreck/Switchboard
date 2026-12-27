@@ -24,6 +24,9 @@
 - [x] Liquid Glass theme, in the appearance settings
 - [x] Computers have a layout of their own: a sidebar, a grid, a profile next to it, dragging, and keyboard shortcuts
 - [x] ProxyBot: proxying in servers and DMs, profile cards, and who is fronting as a linked connection. See `bot/README.md`
+- [x] Notifications on phones for what Astara Studios announces in Atlantis, about Switchboard or system-wide. Each can be turned off in the settings
+- [x] "Support Us" in the menu: four monthly subscriptions to support development
+- [x] In the apps from the App Store, Mac App Store and Google Play, people can have 7,000 avatars and 7,000 other images. The subscriptions raise both to 15,000, 30,000, 60,000, and no limit. Other copies have no limit
 
 ## CHANGE:
 
@@ -41,7 +44,6 @@
 - [x] The app no longer stores passwords
 - [x] Switchboard has new terms and a new privacy policy, which say what it really keeps. Those of Atlantis cover the account
 - [x] Deleting the Atlantis account erases everything in Switchboard too
-- [x] Google's ad code only starts when ads are turned on
 - [x] Feedback opens BugVault in the app store on phones and Macs, and Atlantis elsewhere. Apple devices need its App Store number in `lib/feedback.dart` for that, and open Atlantis until then
 - [x] No more gap between a fronting alter and their glow
 - [x] The Octocon export names the start of a front as the import does
@@ -52,6 +54,7 @@
 
 ## REMOVE:
 
+- [x] All ads, their settings, and the first page that asked about them
 - [x] DSharpPlus is no longer a dependency of the ProxyBot
 - [x] Bot and backend no longer use a PreSharedKey, this is a move that aligns best with accepting custom server urls. Instead, the server's administrator (Level 99 or 100) will need to generate an Access Token that is explicitly set to never expire, and has a scope of 'Administrator'. The access token must be set when you enable the custom server.
 - [x] Template file `lib/sbproj.dart` is no longer included. It needs to be generated at build time using `cli/generate_build_inf.dart`

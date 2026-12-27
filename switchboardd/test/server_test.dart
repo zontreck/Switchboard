@@ -18,6 +18,7 @@ import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
+import 'package:switchboardd/server/push.dart';
 import 'package:switchboardd/server/router.dart';
 import 'package:test/test.dart';
 
@@ -33,22 +34,36 @@ class FakeStore implements ImageStore {
   final files = <String, Uint8List>{};
   bool away = false;
   @override
-  Future<Map<String, String>> list(String owner) async => {
+  Future<Map<String, String>> list(String collection, String owner) async => {
     for (final e in files.entries)
-      if (e.key.startsWith("$owner/"))
-        e.key.split("/")[1]: sha256.convert(e.value).toString(),
+      if (e.key.startsWith("$collection/$owner/"))
+        e.key.split("/")[2]: sha256.convert(e.value).toString(),
   };
   @override
   Future<String> put(
+    String collection,
     String owner,
     String name,
     String type,
     Uint8List b,
   ) async {
     if (away) throw StateError("away");
-    files["$owner/$name"] = b;
+    files["$collection/$owner/$name"] = b;
     return sha256.convert(b).toString();
   }
+}
+
+class FakePush implements PushSender {
+  final sent = <PushMessage>[];
+  PushResult Function(PushMessage m) answer = (_) => PushResult.sent;
+  @override
+  Future<PushResult> send(PushMessage m) async {
+    sent.add(m);
+    return answer(m);
+  }
+
+  @override
+  Future<void> rest() async {}
 }
 
 void main() {
@@ -285,7 +300,7 @@ void main() {
     final first = await run(true);
     expect(first.problems, isEmpty);
     expect((first.copied, first.converted, first.altersChanged), (2, 1, 3));
-    expect(store.files.keys, ["$ann/$a1", "$ann/${uuid(41)}"]);
+    expect(store.files.keys, ["avatars/$ann/$a1", "images/$ann/${uuid(41)}"]);
     for (final bytes in store.files.values) {
       expect(bytes.sublist(1, 4), ascii.encode("PNG"));
     }
@@ -293,13 +308,14 @@ void main() {
     expect((again.copied, again.alreadyThere, again.altersChanged), (0, 2, 0));
 
     final alter = await ok("ann", "GET", "/alter/$a1");
-    expect(alter['avatar_url'], a1);
+    final moved = "$cdn/files/avatars/$ann/$a1";
+    expect(alter['avatar_url'], moved);
     final fields = utf8.decode(base64Decode(alter['fields']));
     expect(fields, contains("$cdn/files/images/$ann/${uuid(41)}) é"));
     expect((await ok("ann", "GET", "/alter/$a2"))['avatar_url'], "");
 
     // What people choose afterwards stays, however often this runs.
-    store.files["$ann/new"] = store.files["$ann/$a1"]!;
+    store.files["images/$ann/new"] = store.files["avatars/$ann/$a1"]!;
     for (final (id, name) in [(a2, "new"), (a1, uuid(41)), (a1, "")]) {
       await ok("ann", "PATCH", "/alter/$id", {
         "alter": {"avatar": name},
@@ -312,6 +328,11 @@ void main() {
         "alter": {"avatar": name},
       });
     }
+    // As an earlier version left it, with the avatars among the images.
+    expect(await deleteOldImages(pool, store, cdn), isNotEmpty);
+    expect((await run(true)).altersChanged, 1);
+    expect(await avatar(a1), moved);
+    expect((await run(true)).altersChanged, 0);
     expect(await deleteOldImages(pool, store, cdn), isEmpty);
   });
 
@@ -475,7 +496,7 @@ void main() {
     final card = user['fronting'].single;
     expect(card['name'], "Zed");
     expect(card['proxies'], ["Z:text"]);
-    expect(card['avatar'], "$cdn/files/images/$ann/$a1");
+    expect(card['avatar'], "$cdn/files/avatars/$ann/$a1");
     expect(card['banner'], "$cdn/files/images/$ann/sky");
     expect(card['bio'], contains("é"));
     expect(
@@ -524,6 +545,200 @@ void main() {
     expect(await ok("ann", "GET", "/organize"), {"folders": [], "tags": []});
     expect(await ok("ann", "GET", "/fields") as List, hasLength(3));
     expect((await ok("bob", "GET", "/alters"))['total'], 1);
+  });
+
+  group("push", () {
+    final phone = "a" * 64, other = "b" * 64, android = "droid:${"c" * 30}";
+    Map<String, Object> ios(String token) => {
+      "platform": "ios",
+      "token": token,
+      "sandbox": true,
+    };
+
+    test("phones and settings", () async {
+      expect(await ok("ann", "GET", "/push"), {
+        "ios": false,
+        "android": null,
+        "switchboard": true,
+        "system": true,
+      });
+      await ok("ann", "PUT", "/push", {"switchboard": true, "system": false});
+      expect((await ok("ann", "GET", "/push"))['system'], isFalse);
+      expect((await ok("bob", "GET", "/push"))['system'], isTrue);
+      await refused("E0B00", "ann", "PUT", "/push", {"system": true});
+      await refused("E1A01", "", "GET", "/push");
+      await refused("E1A04", "bot", "POST", "/push/devices", ios(phone));
+      await refused("E0B00", "ann", "POST", "/push/devices", ios("../x"));
+      await refused("E0B00", "ann", "POST", "/push/devices", {
+        ...ios(phone),
+        "platform": "windows",
+      });
+
+      Future<List<String>> phones(String user) async => [
+        for (final r in (await pool.execute(
+          "SELECT Token FROM PushDevices WHERE User = :u ORDER BY Token;",
+          {"u": user},
+        )).rows)
+          "${r.colByName('Token')}",
+      ];
+      await ok("ann", "POST", "/push/devices", ios(phone));
+      // Bob signs in on the same phone, and nobody else can take it away.
+      await ok("bob", "POST", "/push/devices", ios(phone));
+      expect(await phones(ann), isEmpty);
+      await ok("ann", "DELETE", "/push/devices", {"token": phone});
+      expect(await phones(bob), [phone]);
+      await ok("bob", "DELETE", "/push/devices", {"token": phone});
+      expect(await phones(bob), isEmpty);
+
+      for (int i = 0; i < 20; i++) {
+        await sql(
+          "INSERT INTO PushDevices (Token, User, Platform, SeenAt) VALUES (:t, :u, 'ios', :s);",
+          {"t": "old$i", "u": ann, "s": i + 1},
+        );
+      }
+      await ok("ann", "POST", "/push/devices", ios(phone));
+      final left = await phones(ann);
+      expect(left, hasLength(20));
+      expect(left, contains(phone));
+      expect(left, isNot(contains("old0")));
+      expect(await pruneDevices(pool), 19);
+      await ok("bob", "POST", "/push/devices", ios(other));
+      await ok("bob", "POST", "/push/devices", {
+        "platform": "android",
+        "token": android,
+      });
+    });
+
+    test("notices of both feeds arrive once", () async {
+      int now = 1000000;
+      final all = <Map<String, Object?>>[], own = <Map<String, Object?>>[];
+      bool allAway = false;
+      List<dynamic> after(List<Map<String, Object?>> l, int id) =>
+          l.where((n) => (n['id'] as int) > id).toList().reversed.toList();
+      Map<String, Object?> notice(
+        int id,
+        String? product, {
+        int age = 0,
+        int? ends,
+        String? link,
+      }) {
+        String at(int s) => DateTime.fromMillisecondsSinceEpoch(
+          s * 1000,
+          isUtc: true,
+        ).toIso8601String();
+        return {
+          "id": id,
+          "product": product,
+          "product_name": product?.toUpperCase(),
+          "title": "Notice $id",
+          "body": "é" * 500,
+          "link": link,
+          "sent_at": at(now - age),
+          "expires_at": ends == null ? null : at(now + ends),
+        };
+      }
+
+      final apple = FakePush(), google = FakePush();
+      PushService service() => PushService(
+        pool: pool,
+        product: "switchboard",
+        now: () => now,
+        senders: {"ios": apple, "android": google},
+        feeds: {
+          "all": (id) async {
+            if (allAway) throw const HttpException("away");
+            return after(all, id);
+          },
+          "switchboard": (id) async => after(own, id),
+        },
+      );
+      Future<List<(String, int)>> round() async {
+        apple.sent.clear();
+        google.sent.clear();
+        await service().checkNotices();
+        await service().sendDue();
+        return [
+          for (final m in [...apple.sent, ...google.sent]) (m.token, m.notice),
+        ];
+      }
+
+      // Those from before the server knew of phones are not sent.
+      all.add(notice(1, null));
+      own.add(notice(1, null));
+      expect(await round(), isEmpty);
+
+      // Ann doesn't want the system's, and gets Switchboard's.
+      final update = notice(3, "switchboard", link: "https://example.com/a");
+      all.addAll([
+        notice(2, null, link: "https://www.patreon.com/x"),
+        update,
+        notice(4, "bugvault"),
+      ]);
+      own.addAll([notice(2, null), update]);
+      expect(
+        await round(),
+        unorderedEquals([
+          (other, 2),
+          (android, 2),
+          (phone, 3),
+          (other, 3),
+          (android, 3),
+          (other, 4),
+          (android, 4),
+        ]),
+      );
+      final m = google.sent;
+      expect(m.map((m) => m.title), [
+        "Notice 2",
+        "Notice 3",
+        "BUGVAULT: Notice 4",
+      ]);
+      expect(m[0].link, isNull, reason: "not in the stores");
+      expect(m[1].link, "https://example.com/a");
+      expect(m[0].body.runes.length, 400);
+      expect(apple.sent.first.sandbox, isTrue);
+      expect(await round(), isEmpty);
+
+      // Only in the feed of a product that isn't published, while the other
+      // is away. That one catches up, without sending it again.
+      allAway = true;
+      own.add(notice(5, "switchboard"));
+      all.addAll([notice(5, "switchboard"), notice(6, null)]);
+      expect((await round()).map((s) => s.$2).toSet(), {5});
+      allAway = false;
+      expect((await round()).map((s) => s.$2).toSet(), {6});
+
+      // Too old, over, or about to be.
+      all.addAll([
+        notice(7, null, age: 90000),
+        notice(8, null, ends: -1),
+        notice(9, null, ends: 20),
+      ]);
+      apple.answer = (_) => PushResult.later;
+      expect(await round(), [(other, 9), (android, 9)]);
+      expect(await round(), isEmpty, reason: "waits before it tries again");
+      now += 30;
+      expect(await round(), isEmpty, reason: "over by now");
+
+      all.add(notice(10, null));
+      expect(await round(), [(other, 10), (android, 10)]);
+      now += 30;
+      apple.answer = (_) => PushResult.sent;
+      expect(await round(), [(other, 10)]);
+
+      // The app was removed.
+      apple.answer = (m) =>
+          m.token == other ? PushResult.gone : PushResult.sent;
+      all.add(notice(11, null));
+      await round();
+      all.add(notice(12, null));
+      expect(await round(), [(android, 12)]);
+
+      await sql("UPDATE users SET AccountLevel = 8 WHERE ID = :u;", {"u": bob});
+      all.add(notice(13, null));
+      expect(await round(), isEmpty);
+      await sql("UPDATE users SET AccountLevel = 0 WHERE ID = :u;", {"u": bob});
+    });
   });
 
   test(
@@ -584,6 +799,7 @@ void main() {
         ("Folders", "UserID"),
         ("Tags", "UserID"),
         ("DiscordLinks", "User"),
+        ("PushDevices", "User"),
       ]) {
         expect(await count(table, column, bob), 0, reason: table);
       }

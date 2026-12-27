@@ -45,19 +45,25 @@ This only applies if you link your Discord account.
 
 Unlink in the app under Settings, Account, Discord, or with `/unlink`. It can take up to an hour until your Discord profile no longer shows who is fronting. Messages that were already sent stay on Discord until you delete them there.
 
-## Ads
+## Notifications
 
-Ads are off unless you turn them on, and you can turn them off at any time in the settings. They only exist in the apps for iPhone, iPad and Android.
+On an iPhone, iPad or Android device, you can let the app notify you of what Astara Studios announces. For that, our server keeps the address that Apple or Google gives your device for notifications, which kind of device it is, when the app was last opened on it, and which announcements you want. The announcements go to your device through Apple or Google, which know from it that you use the app. They never contain anything about you or your system.
 
-When ads are on, Google AdMob shows them. Google then gets information such as your IP address, your device's advertising ID and which ads you saw, and may use it to choose ads for you, depending on your device's settings. We never give Google anything from your system. [How Google uses this information](https://policies.google.com/technologies/partner-sites).
+You choose in the app under Settings, Notifications, and can turn them off in your device's settings at any time. We delete the address when you sign out or delete your account, and when the app wasn't opened for about half a year.
 
-We use no analytics and no other tracking.
+## Supporting us
+
+If you support us with a subscription, the App Store or Google Play handles the payment under its own privacy policy. We don't get your name, address or payment details from them, only reports about sales. The app asks the store on your device whether you subscribed, to know your limit on images, and doesn't tell our server.
+
+## Ads and tracking
+
+There are no ads in Switchboard, and we use no analytics and no other tracking.
 
 ## Who else is involved
 
 - **Atlantis**, also run by Astara Studios, handles your account and stores your images.
 - **Cloudflare** passes the traffic between you and our servers on, and sees your IP address in doing so.
-- **Discord** and **Google**, only as described above.
+- **Discord**, **Apple** and **Google**, only as described above.
 - **Authorities**, if the law requires us to.
 
 Nobody else gets your data, and we never sell it. Our servers, and those of the companies above, may be in another country than you.

@@ -1,4 +1,4 @@
-import 'dart:async' show Future;
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/StringUtils.dart';
 import 'package:libacflutter/Constants.dart';
@@ -14,6 +13,7 @@ import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:switchboard/push.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/api.dart';
 import 'package:switchboard/dart/sbproj.dart';
@@ -66,29 +66,10 @@ Future<void> setSingletMode(bool singlet) async {
   await prefs.setBool("singlet", singlet);
 }
 
-Future<void> setAdsSupport(bool option) async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  await prefs.setBool("ads", option);
-}
-
-Future<bool?> getAdsOptIn() async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  return prefs.getBool("ads");
-}
-
-Future<double> getAdHeight() async {
-  bool optIn = (await getAdsOptIn()) ?? false;
-  return optIn ? 50 : 0;
-}
-
 Future<void> updateOnboardingPhase(int phase) async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.setInt("onboarding", phase);
   await prefs.setString("onboard_ver", await getPackageVersion());
-
-  if (phase == 0) {
-    await prefs.remove("ads");
-  }
 }
 
 Future<bool> needsNewOnboarding() async {
@@ -702,50 +683,8 @@ void popUntil(String name, BuildContext context) {
   });
 }
 
-Future<void> requestAd(
-  Function(InterstitialAd) callback,
-  Function() errorCallback,
-) async {
-  if (!Capabilities.isMobile) return; // Google's code only exists there.
-  bool optIn = await getAdsOptIn() ?? false;
-  if (!optIn) return; // block ads entirely if not enabled globally.
-
-  // Only now, so that Google hears nothing from people who have ads off.
-  await MobileAds.instance.initialize();
-
-  await InterstitialAd.load(
-    adUnitId: "ca-app-pub-3401801111605896/5698618617",
-    request: const AdRequest(),
-    adLoadCallback: InterstitialAdLoadCallback(
-      onAdLoaded: (InterstitialAd ad) {
-        // Called when an ad is successfully received.
-        debugPrint('Ad was loaded.');
-        // Keep a reference to the ad so you can show it later.
-        callback(ad);
-      },
-      onAdFailedToLoad: (LoadAdError error) {
-        // Called when an ad request failed.
-        debugPrint('Ad failed to load with error: $error');
-
-        errorCallback();
-      },
-    ),
-  );
-}
-
-void pageChanged() {
-  MemoryState.A.adSettings.navigated();
-
-  if (MemoryState.A.adSettings.shouldShowAd()) {
-    requestAd((A) async {
-      A.show();
-    }, () {});
-
-    MemoryState.A.adSettings.resetPageCounter();
-  }
-
-  setAppSettings();
-}
+/// Saves the settings whenever a page opens or closes.
+void pageChanged() => setAppSettings();
 
 Future<String> getChosenServerURL() async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -758,9 +697,12 @@ Future<String> getChosenServerURL() async {
 }
 
 Future<void> setServerURL(String url) async {
+  final moves = Push.A.signedUp && url != NetworkInterface.apiServerURL;
+  if (moves) await Push.A.leave();
   SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.setString("apiserver", url);
   NetworkInterface.apiServerURL = url; // This invalidates caches.
+  if (moves) unawaited(Push.A.signUp());
 }
 
 Future<void> resetServerURL() async {

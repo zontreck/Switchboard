@@ -39,7 +39,18 @@ Colors are 8 hexadecimal digits, `AARRGGBB`.
 
 ## Images
 
-Images are not here: they are on the Atlantis sub-CDN, in the collection `images` of the product `switchboard`. The app uploads there directly. An alter's `avatar_url` and `banner_url` are either empty, an `https` address, or the name of one of the owner's images. That one is at `<CDN>/files/images/<user>/<name>`.
+Images are not here: they are on the Atlantis sub-CDN, in the collections `avatars` and `images` of the product `switchboard`. The app uploads there directly. An alter's `avatar_url` and `banner_url` are either empty, an `https` address, or the name of one of the owner's images. That one is at `<CDN>/files/images/<user>/<name>`. Those in `avatars` always go by their address.
+
+## Notifications
+
+For what is announced in Atlantis. See README.md for what the server needs to send them.
+
+| | |
+|---|---|
+| `GET /push` | `data`: `{ios, android, switchboard, system}`: whether iPhones can get any, what Android signs up with (`{project_id, sender_id, app_id, api_key}`, or null), and what the account wants |
+| `PUT /push` | `{switchboard, system}`, both booleans |
+| `POST /push/devices` | `{platform, token, sandbox?}`, `platform` being `ios` or `android`. At every start of the app. Not with personal tokens |
+| `DELETE /push/devices` | `{token}`, before signing out |
 
 ## Discord
 

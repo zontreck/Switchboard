@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/api.dart';
@@ -15,6 +15,43 @@ import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:synchronized/synchronized.dart';
+
+/// Which notifications somebody wants, and whether the server can send them.
+class PushInfo {
+  final bool ios;
+
+  /// What the Android app signs up with, or null.
+  final Map<String, String>? android;
+  final bool switchboard;
+  final bool system;
+
+  const PushInfo({
+    required this.ios,
+    required this.android,
+    required this.switchboard,
+    required this.system,
+  });
+
+  PushInfo.fromJson(Map<String, dynamic> js)
+    : ios = js['ios'] == true,
+      android = (js['android'] as Map?)?.map((k, v) => MapEntry("$k", "$v")),
+      switchboard = js['switchboard'] != false,
+      system = js['system'] != false;
+
+  PushInfo copyWith({bool? switchboard, bool? system}) => PushInfo(
+    ios: ios,
+    android: android,
+    switchboard: switchboard ?? this.switchboard,
+    system: system ?? this.system,
+  );
+
+  /// To this kind of phone.
+  bool get available => switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => ios,
+    TargetPlatform.android => android != null,
+    _ => false,
+  };
+}
 
 /// Talks to the Switchboard server. Accounts are with [Atlantis], and images
 /// with [Images].
@@ -141,6 +178,34 @@ class NetworkInterface {
     return _changed("DELETE", "/wipe");
   }
 
+  // ---------------------------------------------------------- notifications
+
+  static Future<PushInfo> getPush() async {
+    final js = await _call("GET", "/push");
+    if (js['success'] != true) {
+      throw Exception("The Switchboard server said no (${js['reason']}).");
+    }
+    return PushInfo.fromJson(js['data']);
+  }
+
+  static Future<S2CLazyResponse> savePush(PushInfo info) async =>
+      S2CLazyResponse.decode(
+        await _call(
+          "PUT",
+          "/push",
+          data: {"switchboard": info.switchboard, "system": info.system},
+        ),
+      );
+
+  /// [phone] is what the native side answered.
+  static Future<void> addPhone(Map<String, dynamic> phone) async {
+    final js = await _call("POST", "/push/devices", data: phone);
+    if (js['success'] != true) throw Exception("Refused (${js['reason']}).");
+  }
+
+  static Future<void> removePhone(String token) =>
+      _call("DELETE", "/push/devices", data: {"token": token});
+
   // ----------------------------------------------------------------- alters
 
   /// [user] is for administrators, to see somebody else's.
@@ -180,9 +245,13 @@ class NetworkInterface {
   static Future<S2CLazyResponse> orderAlters(List<String> ids) =>
       _changed("PUT", "/alters/order", {"ids": ids});
 
-  /// Copies an image from elsewhere to the CDN, and answers with its name
-  /// there, or null if that didn't work.
-  static Future<String?> migrateImage(String url) async {
+  /// Copies an image from elsewhere to the CDN, and answers with what an alter
+  /// can refer to it by, or null if that didn't work. Throws an [ImageLimitException] if
+  /// there is no room for it.
+  static Future<String?> migrateImage(
+    ImageCollection collection,
+    String url,
+  ) async {
     final uri = Uri.tryParse(url.trim());
     if (uri == null || !uri.isScheme("https") && !uri.isScheme("http")) {
       return null;
@@ -195,10 +264,15 @@ class NetworkInterface {
           receiveTimeout: const Duration(seconds: 60),
         ),
       );
-      final image = await Images.upload(Uint8List.fromList(reply.data!));
-      return image.name;
+      final image = await Images.upload(
+        collection,
+        Uint8List.fromList(reply.data!),
+      );
+      return image.reference;
     } on DioException {
       return null;
+    } on ImageLimitException {
+      rethrow;
     } on AtlantisException {
       return null;
     }

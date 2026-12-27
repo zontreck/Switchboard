@@ -57,7 +57,9 @@ dependencies:
   permission_handler: ^13.1.1
   markdown_widget: ^2.3.2+8
   liquid_glass_widgets: ^1.34.0
-  google_mobile_ads: ^9.3.0
+  in_app_purchase: ^3.3.2
+  in_app_purchase_android: ^0.5.5
+  in_app_purchase_storekit: ^0.4.17+1
   url_launcher: ^6.3.2
   glow_container: ^2.1.0
   synchronized: ^3.4.0+1

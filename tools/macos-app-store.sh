@@ -37,7 +37,8 @@ rm -rf "$out"
 mkdir -p "$out"
 
 # Writes the version and build number for Xcode.
-flutter build macos --release --config-only
+# In-app purchases only exist in this edition, and links to Patreon only in others.
+flutter build macos --release --config-only --dart-define=MAC_APP_STORE=true
 
 # The archive is signed for this computer only ("-"), and the export replaces
 # that signature with the store's. Signing it for development instead would need

@@ -8,20 +8,27 @@ import 'package:image/image.dart' as img;
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/db.dart';
 
-/// The one collection that Switchboard's images are in.
-const String IMAGE_COLLECTION = "images";
+/// The collections that Switchboard's images are in: the avatars of alters, and
+/// everything else.
+const String AVATAR_COLLECTION = "avatars", IMAGE_COLLECTION = "images";
 
 /// The sub-CDN, as far as the migration needs it.
 abstract class ImageStore {
-  /// The SHA-256 of each image that [owner] has there, by name.
-  Future<Map<String, String>> list(String owner);
+  /// The SHA-256 of each image that [owner] has in a collection, by name.
+  Future<Map<String, String>> list(String collection, String owner);
 
   /// Stores an image, and answers with the SHA-256 of what arrived.
-  Future<String> put(String owner, String name, String type, Uint8List bytes);
+  Future<String> put(
+    String collection,
+    String owner,
+    String name,
+    String type,
+    Uint8List bytes,
+  );
 }
 
 /// The formats that the CDN keeps as they are, by how a file starts. Add one
-/// here, and to the collection in Atlantis, to keep more.
+/// here, and to the collections in Atlantis, to keep more.
 const Map<String, List<int>> KEPT_FORMATS = {
   "image/png": [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
   "image/gif": [0x47, 0x49, 0x46, 0x38],
@@ -46,28 +53,27 @@ const Map<String, List<int>> KEPT_FORMATS = {
 }
 
 /// Points addresses of the old image endpoints in [value], which is JSON, to
-/// the CDN. [owners] has whose each image is; unknown ones stay as they are.
+/// the CDN. [places] has the collection and owner of each image, such as
+/// `images/<owner>`; unknown ones stay as they are.
 dynamic rewriteImageUrls(
   dynamic value,
-  Map<String, String> owners,
+  Map<String, String> places,
   String cdnUrl,
 ) {
   if (value is String) {
     return value.replaceAllMapped(_oldAddress, (m) {
       final id = m[1]!.toLowerCase();
-      final owner = owners[id];
-      return owner == null
-          ? m[0]!
-          : "$cdnUrl/files/$IMAGE_COLLECTION/$owner/$id";
+      final place = places[id];
+      return place == null ? m[0]! : "$cdnUrl/files/$place/$id";
     });
   }
   if (value is List) {
-    return [for (final v in value) rewriteImageUrls(v, owners, cdnUrl)];
+    return [for (final v in value) rewriteImageUrls(v, places, cdnUrl)];
   }
   if (value is Map) {
     return {
       for (final e in value.entries)
-        e.key: rewriteImageUrls(e.value, owners, cdnUrl),
+        e.key: rewriteImageUrls(e.value, places, cdnUrl),
     };
   }
   return value;
@@ -111,16 +117,16 @@ class ImageMigration {
 
   Future<ImageMigrationReport> run() async {
     final report = ImageMigrationReport();
-    final owners = <String, String>{};
+    final places = <String, String>{};
     final avatars = <String>{};
     final onCdn = <String, Map<String, String>>{};
 
     /// Those that didn't get to the CDN. Whoever has one is left alone.
     final failed = <String>{};
 
-    for (final (table, key, owner) in const [
-      ("Avatars", "AlterId", "User"),
-      ("Images", "ImageID", "OwnerID"),
+    for (final (table, key, owner, collection) in const [
+      ("Avatars", "AlterId", "User", AVATAR_COLLECTION),
+      ("Images", "ImageID", "OwnerID", IMAGE_COLLECTION),
     ]) {
       final rows = await pool.execute(
         "SELECT `$key` AS id, `$owner` AS owner FROM `$table` ORDER BY `$owner`, `$key`;",
@@ -131,9 +137,10 @@ class ImageMigration {
         final id = dbString(row.colByName('id')).toLowerCase();
         final user = dbString(row.colByName('owner')).toLowerCase();
         try {
-          final there = onCdn[user] ??= await store.list(user);
-          if (await _copy(table, key, id, user, there, report)) {
-            owners[id] = user;
+          final place = "$collection/$user";
+          final there = onCdn[place] ??= await store.list(collection, user);
+          if (await _copy(table, key, id, collection, user, there, report)) {
+            places[id] = place;
             if (table == "Avatars") avatars.add(id);
           }
         } catch (e) {
@@ -142,8 +149,8 @@ class ImageMigration {
         }
       }
     }
-    await _pointAlters(owners, avatars, failed, report);
-    await _pointFolders(owners, report);
+    await _pointAlters(places, avatars, failed, report);
+    await _pointFolders(places, report);
     return report;
   }
 
@@ -151,6 +158,7 @@ class ImageMigration {
     String table,
     String key,
     String id,
+    String collection,
     String user,
     Map<String, String> there,
     ImageMigrationReport report,
@@ -181,7 +189,7 @@ class ImageMigration {
     }
     if (converted) report.converted++;
     if (apply) {
-      final arrived = await store.put(user, id, type, bytes);
+      final arrived = await store.put(collection, user, id, type, bytes);
       if (arrived != hash) throw StateError("arrived damaged");
       there[id] = hash;
     }
@@ -191,7 +199,7 @@ class ImageMigration {
   }
 
   Future<void> _pointAlters(
-    Map<String, String> owners,
+    Map<String, String> places,
     Set<String> avatars,
     Set<String> failed,
     ImageMigrationReport report,
@@ -224,21 +232,26 @@ class ImageMigration {
         final first = avatars.contains(alter) && !moved.contains(alter);
         var avatar = oldAvatar ?? "";
         if (avatar.startsWith("http")) {
-          avatar = rewriteImageUrls(avatar, owners, cdnUrl) as String;
+          avatar = rewriteImageUrls(avatar, places, cdnUrl) as String;
         } else if (avatar.isNotEmpty &&
-            !owners.containsKey(avatar.toLowerCase()) &&
-            (await store.list(user)).containsKey(avatar)) {
+            !places.containsKey(avatar.toLowerCase()) &&
+            (await store.list(IMAGE_COLLECTION, user)).containsKey(avatar)) {
           // Chosen in the new app, before this ran.
         } else if (first) {
-          avatar = alter;
-        } else if (!owners.containsKey(avatar.toLowerCase())) {
+          avatar = "$cdnUrl/files/${places[alter]}/$alter";
+        } else if (avatars.contains(avatar.toLowerCase())) {
+          // An earlier version of this had them among the other images, where
+          // a mere name still points to.
+          final old = avatar.toLowerCase();
+          avatar = "$cdnUrl/files/${places[old]}/$old";
+        } else if (!places.containsKey(avatar.toLowerCase())) {
           avatar = "";
         }
 
         var fields = oldFields;
         if (oldFields.isNotEmpty) {
           final before = json.decode(utf8.decode(oldFields));
-          final after = rewriteImageUrls(before, owners, cdnUrl);
+          final after = rewriteImageUrls(before, places, cdnUrl);
           if (json.encode(before) != json.encode(after)) {
             fields = utf8.encode(json.encode(after));
           }
@@ -294,7 +307,7 @@ class ImageMigration {
   );
 
   Future<void> _pointFolders(
-    Map<String, String> owners,
+    Map<String, String> places,
     ImageMigrationReport report,
   ) async {
     final res = await pool.execute(
@@ -302,7 +315,7 @@ class ImageMigration {
     );
     for (final row in res.rows) {
       final before = dbString(row.colByName('Description'));
-      final after = rewriteImageUrls(before, owners, cdnUrl) as String;
+      final after = rewriteImageUrls(before, places, cdnUrl) as String;
       if (after == before) continue;
       if (apply) {
         await pool.execute(
@@ -406,6 +419,7 @@ class CdnImageStore implements ImageStore {
 
   Future<Map<String, dynamic>> _files(
     String method,
+    String collection,
     String path, {
     String? type,
     Uint8List? bytes,
@@ -416,7 +430,7 @@ class CdnImageStore implements ImageStore {
     for (var attempt = 1; ; attempt++) {
       final request = await _client.openUrl(
         method,
-        Uri.parse("$cdnUrl/files/$IMAGE_COLLECTION/$path"),
+        Uri.parse("$cdnUrl/files/$collection/$path"),
       );
       request.headers.set(HttpHeaders.authorizationHeader, "Bearer $_access");
       if (bytes != null) {
@@ -438,19 +452,26 @@ class CdnImageStore implements ImageStore {
   }
 
   @override
-  Future<Map<String, String>> list(String owner) async => {
-    for (final f in (await _files("GET", owner))['files'] as List)
+  Future<Map<String, String>> list(String collection, String owner) async => {
+    for (final f in (await _files("GET", collection, owner))['files'] as List)
       f['name'] as String: f['sha256'] as String,
   };
 
   @override
   Future<String> put(
+    String collection,
     String owner,
     String name,
     String type,
     Uint8List bytes,
   ) async =>
-      (await _files("PUT", "$owner/$name", type: type, bytes: bytes))['sha256']
+      (await _files(
+            "PUT",
+            collection,
+            "$owner/$name",
+            type: type,
+            bytes: bytes,
+          ))['sha256']
           as String;
 }
 
