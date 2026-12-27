@@ -35,15 +35,10 @@ class FileLoader {
       }
     }
 
-    FilePickerResult? result = await FilePicker.pickFiles(
-      allowMultiple: false,
+    final file = await FilePicker.pickFile(
       allowedExtensions: exts,
       type: selType,
-      withData: true,
     );
-
-    if (result == null) return null;
-
-    return result.files.first.bytes;
+    return file?.readAsBytes();
   }
 }

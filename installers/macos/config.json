@@ -34,8 +34,5 @@
       "type": "position",
       "path": ".background"
     }
-  ],
-  "code-sign": {
-    "signing-identity": "VZE385NP9Q"
-  }
+  ]
 }

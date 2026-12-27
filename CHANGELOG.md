@@ -45,6 +45,10 @@
 - [x] Feedback opens BugVault in the app store on phones and Macs, and Atlantis elsewhere. Apple devices need its App Store number in `lib/feedback.dart` for that, and open Atlantis until then
 - [x] No more gap between a fronting alter and their glow
 - [x] The Octocon export names the start of a front as the import does
+- [x] The Mac app and its disk image are signed and notarized. Instead of the `.app.tgz` there is an installer, and a package for the Mac App Store
+- [x] Windows has an installer
+- [x] Jenkins uploads the Linux app and the installers to Atlantis: `master` as a release, `develop` for staff
+- [x] Updated all packages. Android builds with API 37, and with the Kotlin support built into its Gradle plugin
 
 ## REMOVE:
 

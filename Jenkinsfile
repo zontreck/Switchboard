@@ -1,8 +1,34 @@
+// Signing for Apple (tools/macos-*.sh): the mac agent runs as a logged-in user
+// whose keychain has the team's "Developer ID Application", "Developer ID
+// Installer" and "Apple Distribution" certificates, and notarytool credentials
+// saved as "ci-notary". Its Xcode is signed in to the team's Apple account.
+//
+// Mac artifacts:
+//   Switchboard.dmg                    signed and notarized, and so is the app in it
+//   switchboard-macos-installer.pkg    the same app, put into Applications
+//   switchboard-macos-app-store.pkg    to upload with Transporter
+//
+// Atlantis: when every stage worked, the Linux app and both installers are
+// uploaded as the product "switchboard", which has to exist there.
+//   master   the version in pubspec.yaml, in the channel "release", published.
+//            What is published can't be replaced: raise the version for new files
+//   develop  that version with "-dev", in the channel "dev", for staff only.
+//            Every build replaces the one before
+// This uses the "Secret text" credential "atlantis-cdn-token", the same as the
+// other projects. Its access token needs "Upload builds" for this product.
+
 pipeline {
     agent any
 
     options {
         buildDiscarder(logRotator(numToKeepStr: '5'))
+    }
+
+    parameters {
+        booleanParam(name: 'SKIP_WINDOWS', defaultValue: false,
+            description: 'Leave out the Windows app, for when the windows agent is offline.')
+        booleanParam(name: 'KEEP_UNPUBLISHED', defaultValue: false,
+            description: 'Only upload this version when building master, and publish it later in Atlantis under Products. Otherwise everyone is offered it at once.')
     }
 
     stages {
@@ -93,7 +119,8 @@ pipeline {
             }
 
             tools {
-                jdk 'jdk17'
+                // Android's lint needs Java 21
+                jdk 'jdk21'
             }
 
             steps {
@@ -115,6 +142,7 @@ pipeline {
                     RELEASE=1 ./localbuild.sh
                     '''
                 }
+                stash name: "linux", includes: "outputs/linux.tgz"
             }
 
             post {
@@ -124,43 +152,16 @@ pipeline {
                 }
             }
         }
-/*
-        stage ("Build Windows") {
-            agent {
-                label "windows"
-            }
 
-            steps {
-                bat "flutter pub get"
-                bat "dart run cli/generate_build_inf.dart"
-                bat "flutter build windows"
-                bat "mkdir outputs"
-                dir ("build/windows/x64/runner/Release") {
-                    bat "tar -cvf ../../../../../outputs/windows.tgz ."
-                }
-
-                bat "dart compile exe -o outputs/dlocto.exe cli/backupOctocon.dart"
-
-                dir("bot") {
-                    bat "dotnet build -c Release"
-                    dir("Main/bin/Release/net10.0") {
-                        bat "tar -cvf ../../../../../outputs/proxybot-win-x64.tgz ."
-                    }
-                }
-            }
-
-            post {
-                always {
-                    archiveArtifacts artifacts: "outputs/*"
-                    cleanWs()
-                }
-            }
-        }
-        */
 
         stage("Build MacOS") {
             agent {
                 label "mac"
+            }
+
+            environment {
+                MACOS_SIGNING = "required"
+                MACOS_NOTARIZE = "true"
             }
 
             steps {
@@ -182,23 +183,43 @@ pipeline {
                     flutter doctor
                     dart run cli/generate_build_inf.dart
                     flutter build macos
-                    
-                    cd build/macos/Build/Products/Release/
-                    tar -cvf ../../../../../switchboard-macos.app.tgz switchboard.app
-                    cd ../../../../../
 
-                    cd installers/macos
-                    appdmg config.json "Switchboard.dmg"
-                    mv "Switchboard.dmg" ../../
-                    cd ../..
+                    tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
+                    tools/macos-dmg.sh
+                    tools/macos-installer.sh
+                    mv build/macos-installer/switchboard-macos-installer.pkg .
+                    '''
+
+                    // Flutter can be set to build only for Apple silicon, and
+                    // Intel Macs can't run that.
+                    def archs = sh(returnStdout: true, script:
+                        'lipo -archs build/macos/Build/Products/Release/switchboard.app/Contents/MacOS/switchboard').trim()
+                    stash name: "macos", includes: "switchboard-macos-installer.pkg"
+                    env.MACOS_PLATFORMS = archs.contains("x86_64") ? "macos-arm64,macos-x64" : "macos-arm64"
+
+                    // The scripts go on without Apple's ticket when Apple is too slow.
+                    if (sh(returnStatus: true, script: '''
+                            xcrun stapler validate build/macos/Build/Products/Release/switchboard.app &&
+                            xcrun stapler validate Switchboard.dmg &&
+                            xcrun stapler validate switchboard-macos-installer.pkg
+                            ''') != 0) {
+                        unstable("The Mac app is signed, but Apple had not finished notarizing it, so nothing is uploaded to Atlantis.")
+                    }
+
+                    // Last, because it builds the app again.
+                    sh '''#!/bin/zsh
+                    source ~/.zshrc
+                    set -ex
+
+                    tools/macos-app-store.sh
+                    mv build/macos-store/Switchboard.pkg switchboard-macos-app-store.pkg
                     '''
                 }
             }
 
             post {
                 always {
-                    archiveArtifacts artifacts: "*.tgz"
-                    archiveArtifacts artifacts: "*.dmg"
+                    archiveArtifacts artifacts: "*.dmg, *.pkg", allowEmptyArchive: true
 
                     cleanWs()
                 }
@@ -249,5 +270,92 @@ pipeline {
             }
         }
 
+        stage("Build Windows") {
+            // Checked before an agent is requested, so the build doesn't wait
+            // for an offline windows node.
+            when {
+                beforeAgent true
+                expression { !params.SKIP_WINDOWS }
+            }
+            agent {
+                label "windows"
+            }
+
+            steps {
+                bat "git checkout %BRANCH_NAME%"
+                bat "flutter pub get"
+                bat "dart run cli/generate_build_inf.dart"
+                bat "flutter build windows"
+                // Not the powershell step, which takes anything written to
+                // stderr for a failure.
+                bat "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\windows-installer.ps1"
+                bat "move /y build\\windows-installer\\switchboard-windows-setup.exe ."
+                archiveArtifacts artifacts: "switchboard-windows-setup.exe"
+                stash name: "windows", includes: "switchboard-windows-setup.exe"
+                script {
+                    // As tools/windows-installer.ps1 chooses.
+                    env.WINDOWS_PLATFORM = fileExists("build/windows/x64/runner/Release") ? "windows-x64" : "windows-arm64"
+                }
+            }
+
+            post {
+                always {
+                    cleanWs()
+                }
+            }
+        }
+
+        stage("Upload to Atlantis") {
+            when {
+                beforeAgent true
+                anyOf {
+                    branch "develop"
+                    branch "master"
+                }
+                // Unstable when the Mac app isn't notarized.
+                expression { currentBuild.currentResult == "SUCCESS" }
+            }
+            agent {
+                label "linux"
+            }
+
+            environment {
+                ATLANTIS_TOKEN = credentials("atlantis-cdn-token")
+                SKIP_PUBLISHED = "true"
+                PUBLISH = "${env.BRANCH_NAME == 'master' && !params.KEEP_UNPUBLISHED}"
+            }
+
+            steps {
+                unstash "linux"
+                unstash "macos"
+                script {
+                    if (env.WINDOWS_PLATFORM) { unstash "windows" }
+                }
+                sh '''
+                    set -eu
+                    version="$(sed -n 's/^version: *\\([0-9.]*\\).*/\\1/p' pubspec.yaml)"
+                    # What CHANGELOG.md says about this version.
+                    awk -v v="$version" '/^# / { split($2, name, "+"); on = (name[1] == v); next } on' CHANGELOG.md > release-notes.md
+                    export CHANGELOG=release-notes.md CHANNEL=release
+                    if [ "$BRANCH_NAME" != master ]; then
+                        version="$version-dev"
+                        CHANNEL=dev
+                    fi
+
+                    mv outputs/linux.tgz switchboard-linux.tar.gz
+                    set -- linux-x64=switchboard-linux.tar.gz "$MACOS_PLATFORMS=switchboard-macos-installer.pkg"
+                    if [ -n "${WINDOWS_PLATFORM:-}" ]; then
+                        set -- "$@" "$WINDOWS_PLATFORM=switchboard-windows-setup.exe"
+                    fi
+                    bash tools/upload-to-atlantis.sh switchboard "$version" "$@"
+                '''
+            }
+
+            post {
+                always {
+                    cleanWs()
+                }
+            }
+        }
     }
 }

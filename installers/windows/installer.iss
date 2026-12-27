@@ -1,0 +1,90 @@
+; Makes build\windows-installer\switchboard-windows-setup.exe with Inno Setup.
+; Run tools\windows-installer.ps1, which passes:
+;   MyAppVersion  the version, as in pubspec.yaml
+;   ReleaseDir    the folder with the app that was built
+;   Arch          x64 or arm64, what it was built for
+
+#define MyAppName "Switchboard"
+#define MyAppExeName "switchboard.exe"
+#define MyAppURL "https://git.zontreck.com/Astara/Switchboard"
+; Identifies Switchboard to Windows: never change it, or updates install twice.
+#define MyAppGuid "EE056B9B-8AA3-4ADA-831B-F7246BAA11EB"
+
+[Setup]
+AppId={{{#MyAppGuid}}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher=Astara Studios
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
+SourceDir=..\..
+OutputDir=build\windows-installer
+OutputBaseFilename=switchboard-windows-setup
+SetupIconFile=windows\runner\resources\app_icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+DefaultDirName={autopf}\{#MyAppName}
+DisableProgramGroupPage=yes
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+; Also Windows 11 on Arm, which can run it.
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
+MinVersion=10.0
+; Installs for one person without asking for an administrator, or for everyone.
+; Atlantis can only start it because it doesn't insist on an administrator.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; Nothing of an older version may stay behind among the app's files.
+Type: filesandordirs; Name: "{app}\data"
+
+[Files]
+Source: "{#ReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ Starts Switchboard if exactly this version is installed. }
+function StartInstalled(Root: Integer): Boolean;
+var
+  Key, Version, Folder, Exe: String;
+  Code: Integer;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppGuid}}_is1';
+  Result := RegQueryStringValue(Root, Key, 'DisplayVersion', Version) and
+    (Version = '{#MyAppVersion}') and
+    RegQueryStringValue(Root, Key, 'InstallLocation', Folder);
+  if Result then
+  begin
+    Exe := AddBackslash(Folder) + '{#MyAppExeName}';
+    Result := FileExists(Exe) and Exec(Exe, '', Folder, SW_SHOWNORMAL, ewNoWait, Code);
+  end;
+end;
+
+{ Atlantis starts this program each time somebody starts Switchboard there. It
+  only has to install once, and otherwise passes that on. }
+function InitializeSetup: Boolean;
+begin
+  Result := (GetEnv('ATLANTIS_PRODUCT') = '') or
+    not (StartInstalled(HKCU) or StartInstalled(HKLM));
+end;

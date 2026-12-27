@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
-import 'package:liquid_glass_widgets/liquid_glass_setup.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/sb.dart';
 
@@ -11,5 +11,14 @@ Future<void> main() async {
 
   ms.applicationVersion = "0.4.0+1122261211";
 
-  runApp(Phoenix(child: LiquidGlassWidgets.wrap(child: Switchboard())));
+  runApp(
+    Phoenix(
+      child: LiquidGlassWidgets.wrap(
+        // The package's own default follows iOS 27, which looks different.
+        theme: const GlassThemeData.classic(),
+        brightnessResolver: Theme.maybeBrightnessOf,
+        child: Switchboard(),
+      ),
+    ),
+  );
 }

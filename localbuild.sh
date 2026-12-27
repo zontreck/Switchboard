@@ -26,7 +26,7 @@ cd ..
 cd bot
 dotnet build -c Release
 cd Main/bin/Release/net10.0
-tar -cvf ../../../../../outputs/proxybot-linux-x64.tgz .
+tar -czvf ../../../../../outputs/proxybot-linux-x64.tgz .
 cd ../../../../../
 
 flutter build linux || true
@@ -40,23 +40,23 @@ fi
 
 
 cd build/web
-tar -cvf ../../outputs/web.tgz .
+tar -czvf ../../outputs/web.tgz .
 
 cd ../linux/x64/release/bundle
-tar -cvf ../../../../../outputs/linux.tgz .
+tar -czvf ../../../../../outputs/linux.tgz .
 
 cd ../../../../../
 
 rm -rf build/web
 flutter build web -t lib/web.dart
 cd build/web
-tar -cvf ../../outputs/website.tgz .
+tar -czvf ../../outputs/website.tgz .
 cd ../../
 
 rm -rf build/linux
 flutter build linux -t lib/web.dart
 cd build/linux/x64/release/bundle
-tar -cvf ../../../../../outputs/website-linux.tgz .
+tar -czvf ../../../../../outputs/website-linux.tgz .
 cd ../../../../..
 
 if [ "$rel" = "1" ]

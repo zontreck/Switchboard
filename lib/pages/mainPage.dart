@@ -626,14 +626,14 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _bottomBar() {
     if (isGlass) {
-      return GlassBottomBar(
+      return GlassTabBar.bottom(
         selectedIndex: _tab.index,
         onTabSelected: (i) => _goTo(_Tab.values[i]),
         selectedIconColor: getNavSelColor(),
         unselectedIconColor: Colors.white70,
         tabs: [
           for (final t in _Tab.values)
-            GlassBottomBarTab(label: t.label, icon: Icon(t.icon)),
+            GlassTab(label: t.label, icon: Icon(t.icon)),
         ],
       );
     }
