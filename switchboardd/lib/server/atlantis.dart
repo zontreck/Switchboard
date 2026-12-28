@@ -214,6 +214,29 @@ Future<void> syncAccount(
   Identity who, {
   Set<String> vouched = const {},
 }) async {
+  // One at a time for each account, as an app can sign in with several tokens
+  // at once.
+  final id = who.id.toString();
+  while (_syncing[id] != null) {
+    await _syncing[id];
+  }
+  final done = Completer<void>();
+  _syncing[id] = done.future;
+  try {
+    await _syncAccount(pool, who, vouched);
+  } finally {
+    _syncing.remove(id);
+    done.complete();
+  }
+}
+
+final _syncing = <String, Future<void>>{};
+
+Future<void> _syncAccount(
+  MySQLConnectionPool pool,
+  Identity who,
+  Set<String> vouched,
+) async {
   final id = who.id.toString();
   final res = await pool.execute(
     "SELECT `UserName`, `AccountLevel` FROM `users` WHERE `ID` = :id LIMIT 1;",
@@ -236,7 +259,7 @@ Future<void> syncAccount(
   if (!who.personal &&
       (who.isAdmin || vouched.contains(who.username.toLowerCase()))) {
     try {
-      await _adopt(pool, who);
+      if (await _adopt(pool, who)) return;
     } catch (e) {
       // Nothing was changed. They can still sign in, and it is tried again.
       print("[ERR] The old account of $id could not be moved: $e");
@@ -245,32 +268,43 @@ Future<void> syncAccount(
   // Somebody else may still have the name here: an old account that wasn't
   // imported into Atlantis. That one keeps it, and nothing is mixed up, since
   // everything goes by ID.
-  await pool.execute(
+  final named = await pool.execute(
     "UPDATE IGNORE `users` SET `UserName` = :name WHERE `ID` = :id;",
     {"id": id, "name": who.username},
   );
+  if (named.affectedRows == BigInt.zero && _toldAbout.add(id)) {
+    print(
+      "[WARN] ${who.username} is $id in Atlantis, but another account here has "
+      "that name, and was not moved. If both are the same person, add the name "
+      "to MOVE_ACCOUNTS, start the server again, and let them sign in.",
+    );
+  }
 }
+
+/// Whose old account the log said was not moved, to say it once.
+final _toldAbout = <String>{};
 
 /// Gives [who] everything of the account here that has their name but another
 /// ID, and removes that account. What they made since they signed in stays.
-Future<void> _adopt(MySQLConnectionPool pool, Identity who) async {
+/// Answers whether there was one.
+Future<bool> _adopt(MySQLConnectionPool pool, Identity who) async {
   final id = who.id.toString();
-  await pool.transactional((conn) async {
+  return await pool.transactional((conn) async {
     final found = await conn.execute(
       "SELECT `ID`, `UserName`, `DisplayName`, `AccountLevel` FROM `users` "
       "WHERE `UserName` = :name AND `ID` <> :id FOR UPDATE;",
       {"name": who.username, "id": id},
     );
-    if (found.rows.isEmpty) return;
+    if (found.rows.isEmpty) return false;
     final row = found.rows.first.assoc();
     // The database takes names for the same that aren't, such as with accents.
     if (dbString(row['UserName']).toLowerCase() != who.username.toLowerCase()) {
-      return;
+      return false;
     }
     final old = dbString(row['ID']);
     if (dbInt(row['AccountLevel']) & USER_LEVEL_BANNED != 0) {
       print("[WARN] The old account $old of $id is banned, so it stays there");
-      return;
+      return false;
     }
     final ids = {"old": old, "id": id};
 
@@ -338,5 +372,6 @@ Future<void> _adopt(MySQLConnectionPool pool, Identity who) async {
       },
     );
     print("[OK]  Moved the old account $old to $id, its ID in Atlantis");
+    return true;
   });
 }
