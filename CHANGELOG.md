@@ -2,6 +2,7 @@
 
 ## ADD:
 
+- [x] Whoever was in Atlantis before the old accounts were imported finds their alters again
 - [x] The Discord bot updates itself, also in Docker. It says so in its activity, and restarts 30 seconds later
 - [x] The Discord bot has its own icon, installers for Windows and Macs, and a program for Linux
 - [x] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.

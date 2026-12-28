@@ -26,6 +26,14 @@ abstract class ImageStore {
     String type,
     Uint8List bytes,
   );
+
+  Future<({Uint8List bytes, String type})> get(
+    String collection,
+    String owner,
+    String name,
+  );
+
+  Future<void> delete(String collection, String owner, String name);
 }
 
 /// The formats that the CDN keeps as they are, by how a file starts. Add one
@@ -90,13 +98,19 @@ final RegExp _oldAddress = RegExp(
 class ImageMigrationReport {
   int found = 0, copied = 0, alreadyThere = 0, converted = 0;
   int altersChanged = 0, foldersChanged = 0;
+
+  /// Files on the CDN that went from somebody's old ID to their present one,
+  /// and those under old IDs that were deleted, copied before or not.
+  int moved = 0, removed = 0;
   final problems = <String>[];
 
   /// Everything in the old tables is on the CDN.
   bool get complete => problems.isEmpty && copied + alreadyThere == found;
 }
 
-/// Copies the images in the `Avatars` and `Images` tables to the CDN.
+/// Copies the images in the `Avatars` and `Images` tables to the CDN. Before
+/// that, moves what is there under an ID that somebody had before, see
+/// `MovedAccounts`.
 ///
 /// Can be run again and again: what is there already is left alone. The old
 /// tables aren't changed; see [deleteOldImages].
@@ -129,6 +143,8 @@ class ImageMigration {
     /// So many at once aren't about the images any more.
     const most = 5;
     var inARow = 0;
+
+    await _moveFiles(onCdn, report);
 
     for (final (table, key, owner, collection) in const [
       ("Avatars", "AlterId", "User", AVATAR_COLLECTION),
@@ -165,6 +181,88 @@ class ImageMigration {
     await _pointAlters(places, avatars, failed, report);
     await _pointFolders(places, report);
     return report;
+  }
+
+  /// Moves the files of accounts that have another ID now. An old file is only
+  /// deleted once all of that collection arrived, and nothing points to it.
+  Future<void> _moveFiles(
+    Map<String, Map<String, String>> onCdn,
+    ImageMigrationReport report,
+  ) async {
+    final accounts = await pool.execute(
+      "SELECT `OldID`, `NewID` FROM `MovedAccounts` ORDER BY `OldID`;",
+    );
+    for (final row in accounts.rows) {
+      final old = dbString(row.colByName('OldID')).toLowerCase();
+      final now = dbString(row.colByName('NewID')).toLowerCase();
+      // Would delete what was just copied.
+      if (old.isEmpty || old == now) continue;
+      for (final collection in const [AVATAR_COLLECTION, IMAGE_COLLECTION]) {
+        try {
+          final files = await store.list(collection, old);
+          if (now.isNotEmpty) {
+            final there = onCdn["$collection/$now"] ??= await store.list(
+              collection,
+              now,
+            );
+            for (final MapEntry(key: name, value: hash) in files.entries) {
+              if (there[name] == hash) continue;
+              if (there.containsKey(name)) {
+                throw StateError("$now has a different image named $name");
+              }
+              if (apply) {
+                final file = await store.get(collection, old, name);
+                if (sha256.convert(file.bytes).toString() != hash) {
+                  throw StateError("$name was not downloaded whole");
+                }
+                final arrived = await store.put(
+                  collection,
+                  now,
+                  name,
+                  file.type,
+                  file.bytes,
+                );
+                if (arrived != hash) throw StateError("$name arrived damaged");
+              }
+              there[name] = hash;
+              report.moved++;
+            }
+            // Even without files, as an app may have saved an old address.
+            if (apply) await _pointToOwner(collection, old, now);
+          }
+          for (final name in files.keys) {
+            if (apply) await store.delete(collection, old, name);
+            report.removed++;
+          }
+        } catch (e) {
+          final problem = "Moving $collection of $old to $now: $e";
+          report.problems.add(problem);
+          log("  $problem");
+        }
+      }
+    }
+    if (report.removed > 0) {
+      log(
+        "Under old IDs: ${report.removed} ${apply ? "moved or deleted" : "to move or delete"}",
+      );
+    }
+  }
+
+  Future<void> _pointToOwner(String collection, String old, String now) async {
+    final from = "$cdnUrl/files/$collection/$old/";
+    final to = "$cdnUrl/files/$collection/$now/";
+    for (final (table, column) in const [
+      ("Alters", "Avatar"),
+      ("Alters", "Banner"),
+      ("Alters", "Fields"),
+      ("Folders", "Description"),
+    ]) {
+      await pool.execute(
+        "UPDATE `$table` SET `$column` = REPLACE(`$column`, :from, :to) "
+        "WHERE INSTR(`$column`, :from) > 0;",
+        {"from": from, "to": to},
+      );
+    }
   }
 
   Future<bool> _copy(
@@ -360,6 +458,9 @@ Future<List<String>> deleteOldImages(
     log: (_) {},
   ).run();
   if (check.problems.isNotEmpty) return check.problems;
+  if (check.removed > 0) {
+    return ["${check.removed} images on the CDN are still under an old ID"];
+  }
   if (check.copied > 0) return ["${check.copied} images aren't on the CDN yet"];
   if (check.altersChanged + check.foldersChanged > 0) {
     return ["Some alters or folders still point to the old images"];
@@ -479,11 +580,35 @@ class CdnImageStore implements ImageStore {
     }
   }
 
+  static Map<String, dynamic> _decode(List<int> body) {
+    try {
+      return json.decode(utf8.decode(body)) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<Map<String, dynamic>> _files(
     String method,
     String collection,
     String path, {
     String? type,
+    Uint8List? bytes,
+  }) async => _decode(
+    (await _request(
+      method,
+      collection,
+      path,
+      contentType: type,
+      bytes: bytes,
+    )).bytes,
+  );
+
+  Future<({Uint8List bytes, String type})> _request(
+    String method,
+    String collection,
+    String path, {
+    String? contentType,
     Uint8List? bytes,
   }) async {
     if (DateTime.now().isAfter(_renewAt)) {
@@ -493,16 +618,16 @@ class CdnImageStore implements ImageStore {
       String problem;
       var again = true;
       try {
-        final (status, js) = await _once(
+        final (:status, :type, :body) = await _once(
           method,
           collection,
           path,
-          type,
+          contentType,
           bytes,
         ).timeout(timeout);
-        if (status >= 200 && status < 300) return js;
+        if (status >= 200 && status < 300) return (bytes: body, type: type);
         again = status == 429 || status >= 500;
-        final error = js['error'];
+        final error = _decode(body)['error'];
         problem = error is Map ? "${error['message']}" : "No reason given.";
         problem = "$problem (The CDN answered $status.)";
       } on TimeoutException {
@@ -516,7 +641,7 @@ class CdnImageStore implements ImageStore {
     }
   }
 
-  Future<(int, Map<String, dynamic>)> _once(
+  Future<({int status, String type, Uint8List body})> _once(
     String method,
     String collection,
     String path,
@@ -533,7 +658,14 @@ class CdnImageStore implements ImageStore {
       request.contentLength = bytes.length;
       request.add(bytes);
     }
-    return _answer(await request.close());
+    final reply = await request.close();
+    final body = BytesBuilder(copy: false);
+    await reply.forEach(body.add);
+    return (
+      status: reply.statusCode,
+      type: reply.headers.contentType?.mimeType ?? "",
+      body: body.takeBytes(),
+    );
   }
 
   @override
@@ -558,6 +690,17 @@ class CdnImageStore implements ImageStore {
             bytes: bytes,
           ))['sha256']
           as String;
+
+  @override
+  Future<({Uint8List bytes, String type})> get(
+    String collection,
+    String owner,
+    String name,
+  ) => _request("GET", collection, "$owner/$name");
+
+  @override
+  Future<void> delete(String collection, String owner, String name) =>
+      _files("DELETE", collection, "$owner/$name");
 }
 
 class SecondFactorRequired implements Exception {}

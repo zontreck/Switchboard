@@ -30,6 +30,7 @@ Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. Th
 | `ATLANTIS_URL` | `https://atlantis.zontreck.com` unless set |
 | `ATLANTIS_PRODUCT` | `switchboard` unless set |
 | `CDN_URL` | `https://cdn.systemswitchboard.com` unless set |
+| `MOVE_ACCOUNTS` | Usernames, with commas between them, whose old accounts get the ID they have in Atlantis, see below |
 | `APNS_KEY`, `APNS_KEY_ID` | For notifications on iPhones, see below |
 | `APNS_TEAM_ID` | `74RFEKP7R5` unless set |
 | `FCM_ACCOUNT`, `FCM_APP` | For notifications on Android, see below |
@@ -61,6 +62,14 @@ In Docker, that is `docker compose exec switchboardd switchboardd --migrate-imag
 It asks for the Atlantis sign-in of a developer or admin, checks that the CDN lets them with a tiny test upload, which it deletes again, and otherwise only says what it would do. With `--apply` it copies everything, saying so every 25 images. It shows problems at once, and stops after five images in a row that failed. It converts the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. `Avatars` go to the collection `avatars`, and `Images` to `images`. It can be run again at any time, and leaves the old tables alone.
 
 Once all is well, `--delete-old-images` empties the old tables. It refuses if anything isn't on the CDN.
+
+# Accounts with another ID in Atlantis
+
+Accounts that were imported into Atlantis kept their ID. Whoever was in Atlantis before, with the same username, has another one there, and would find nothing in Switchboard. When they sign in, the server moves everything of the old account to the ID that they have in Atlantis, and removes the old account. What they made since stays. It says so in its log.
+
+Only the username tells that the two are the same person, and somebody else could take the name of an old account that was never imported. So this happens by itself only for admins of Atlantis, who may see everyone's data anyway. For anybody else, make sure that it is them, add their username to `MOVE_ACCOUNTS`, and start the server again. It never happens with a personal access token, or if the old account is banned.
+
+Images that are on the CDN already are still shown, but belong to the old ID there. `--migrate-images --apply`, see above, moves them to the new one, whether or not they are still in the old tables: it copies them, checks that they arrived whole, points alters and folders there, and then deletes them under the old ID. The server remembers which IDs those are in `MovedAccounts`, and nobody else's files are touched. A backup of the database from before that points to the deleted ones, so run it again after restoring one.
 
 # When somebody deletes their Atlantis account
 

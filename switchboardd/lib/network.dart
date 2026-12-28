@@ -191,6 +191,13 @@ Future<void> wipeAccount(MySQLConnectionPool pool, UUID userID) async {
       user,
     );
 
+    // The app deletes their images on the CDN, but only those under their
+    // present ID. Any under an older one mustn't follow them any more.
+    await conn.execute(
+      "UPDATE `MovedAccounts` SET `NewID` = '' WHERE `NewID` = :user;",
+      user,
+    );
+
     // Images from before they moved to the CDN, until those tables are gone.
     await conn.execute("DELETE FROM `Images` WHERE `OwnerID`=:user;", user);
 

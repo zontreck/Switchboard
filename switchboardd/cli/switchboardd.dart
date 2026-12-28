@@ -142,13 +142,17 @@ Future<void> main(List<String> arguments) async {
 
   final product = _orElse(env['ATLANTIS_PRODUCT'], "switchboard");
   final push = PushConfig.fromEnvironment(env);
+  final vouched = {
+    for (final name in (env['MOVE_ACCOUNTS'] ?? "").split(","))
+      if (name.trim().isNotEmpty) name.trim().toLowerCase(),
+  };
   final state = ServerState(
     pool: conn,
     atlantis: Atlantis.http(
       url: Uri.parse(atlantisUrl),
       serverToken: atlantisToken,
       product: product,
-      onSeen: (who) => syncAccount(conn, who),
+      onSeen: (who) => syncAccount(conn, who, vouched: vouched),
     ),
     cdnUrl: cdnUrl,
     push: push,
@@ -287,6 +291,8 @@ Images found:          ${r.found}
 ${apply ? "Copied:               " : "To copy:              "} ${r.copied}
 On the CDN already:    ${r.alreadyThere}
 Converted to PNG:      ${r.converted}
+Moved from old IDs:    ${r.moved}
+Deleted at old IDs:    ${r.removed}
 Alters updated:        ${r.altersChanged}
 Folders updated:       ${r.foldersChanged}
 Problems:              ${r.problems.length}""");

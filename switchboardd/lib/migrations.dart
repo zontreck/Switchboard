@@ -673,6 +673,25 @@ class MIGPush implements Migration {
   String get migrationID => "0011_Push";
 }
 
+/// Which accounts got the ID that they have in Atlantis, so that the images they
+/// have on the CDN under the old one can follow. `NewID` is empty if those are
+/// only to be deleted.
+class MIGMovedAccounts implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `MovedAccounts` (
+        `OldID` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `NewID` VARCHAR(64) NOT NULL,
+        `MovedAt` BIGINT NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0012_MovedAccounts";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -689,6 +708,7 @@ class Migrator {
     MIGOrganize(),
     MIGDiscord(),
     MIGPush(),
+    MIGMovedAccounts(),
   ];
 
   /// Executes all pending migrations.

@@ -11,9 +11,11 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
+import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/audit.dart';
 import 'package:switchboardd/migrations.dart';
+import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/image_migration.dart';
@@ -51,6 +53,16 @@ class FakeStore implements ImageStore {
     files["$collection/$owner/$name"] = b;
     return sha256.convert(b).toString();
   }
+
+  @override
+  Future<({Uint8List bytes, String type})> get(
+    String collection,
+    String owner,
+    String name,
+  ) async => (bytes: files["$collection/$owner/$name"]!, type: "image/png");
+  @override
+  Future<void> delete(String collection, String owner, String name) async =>
+      files.remove("$collection/$owner/$name");
 }
 
 class FakePush implements PushSender {
@@ -249,13 +261,15 @@ void main() {
         return {
           "active": true,
           "account_id": w.$1,
-          "username": token.split(".").first == "reader"
-              ? "ann"
-              : token.split(".").first,
+          "username": switch (token.split(".").first) {
+            "reader" => "ann",
+            "dan2" => "dan",
+            final name => name,
+          },
           "role": w.$2,
           "access": ?w.$3,
         };
-      }, onSeen: (w) => syncAccount(pool, w)),
+      }, onSeen: (w) => syncAccount(pool, w, vouched: {"cat"})),
     );
     server = await HttpServer.bind("127.0.0.1", 0);
     server.listen((r) => handleRequest(r, state, Auditor(pool: pool)));
@@ -388,6 +402,186 @@ void main() {
       "id": uuid(6),
     });
     expect((await ok("amy", "GET", "/user"))['id'], uuid(5));
+  });
+
+  group("an account that has another ID in Atlantis", () {
+    String field(int n, int type) => uuid(9000 + n - type);
+
+    // [name]'s old account, with an alter that has an avatar on the CDN.
+    Future<void> old(String name, int n, {int level = 1}) async {
+      final id = uuid(n), alter = uuid(n + 1);
+      await sql(
+        "INSERT INTO users (ID, UserName, DisplayName, AccountLevel) VALUES (:id, :n, 'Old name', :l);",
+        {"id": id, "n": name, "l": level},
+      );
+      for (final type in [-1, -2, -3]) {
+        await sql(
+          "INSERT INTO Fields (User, ID, FieldName, FieldType) VALUES (:u, :id, 'f', :t);",
+          {"u": id, "id": field(n, type), "t": type},
+        );
+      }
+      await sql(
+        "INSERT INTO Alters (User, ID, Name, Avatar) VALUES (:u, :id, 'Old', :a);",
+        {"u": id, "id": alter, "a": "$cdn/files/avatars/$id/$alter"},
+      );
+      await sql(
+        "INSERT INTO Avatars (User, AlterId, ImageBinary, Timestamp) VALUES (:u, :id, :b, 1);",
+        {"u": id, "id": alter, "b": png},
+      );
+      await sql(
+        "INSERT INTO Folders (ID, Name, UserID, Created, Modified) VALUES (:id, 'F', :u, 1, 1);",
+        {"id": uuid(n + 2), "u": id},
+      );
+      await sql("INSERT INTO PushSettings (User) VALUES (:u);", {"u": id});
+    }
+
+    Future<List> alters(String token) async =>
+        (await ok(token, "GET", "/alters"))['alters'];
+
+    test("moves for an admin, along with what is new", () async {
+      await old("dan", 100, level: 129);
+      final now = uuid(110);
+      // Signed in before, when it wasn't moved yet, and made something.
+      who["dan"] = (now, "user", null);
+      expect(await alters("dan"), isEmpty);
+      final made = await ok("dan", "PUT", "/alter/new", {
+        "alter": {"name": "New", "parent": "00000000-0000-0000-0000-000000000000", "subid": 0},
+      });
+      final newFields = [
+        for (final f in await ok("dan", "GET", "/fields") as List) f['id'],
+      ];
+      await sql("UPDATE Alters SET Fields = :f WHERE ID = :id;", {
+        "f": utf8.encode('{"A":[{"id":"${newFields.first}","value":{}}]}'),
+        "id": made['id'],
+      });
+      await sql("INSERT INTO PushSettings (User, System) VALUES (:u, 0);", {
+        "u": now,
+      });
+
+      // Another token of theirs, as the answer about the first is remembered.
+      who["dan2"] = (now, "admin", null);
+      final both = {for (final a in await alters("dan2")) a['name']: a};
+      expect(both.keys, unorderedEquals(["Old", "New"]));
+      expect(both.values.map((a) => a['user']).toSet(), {now});
+
+      final user = await ok("dan2", "GET", "/user");
+      expect((user['id'], user['displayName']), (now, "Old name"));
+      expect(user['level'] & 129, 129);
+      final fields = {
+        for (final f in await ok("dan2", "GET", "/fields") as List) f['id'],
+      };
+      expect(fields, {for (final t in [-1, -2, -3]) field(100, t)});
+      final used = ServerAlter.parseFields(both["New"]['fields']).first['id'];
+      expect(fields, contains(used));
+      expect((await ok("dan2", "GET", "/organize"))['folders'], hasLength(1));
+      final left = await pool.execute(
+        "SELECT (SELECT COUNT(*) FROM users WHERE ID = '${uuid(100)}') AS u, "
+        "(SELECT `System` FROM PushSettings WHERE User = '$now') AS p, "
+        "(SELECT COUNT(*) FROM Avatars WHERE User = '$now') AS a;",
+      );
+      expect(left.rows.first.assoc().values.map((v) => "$v"), ["0", "0", "1"]);
+
+      // Then the images on the CDN follow, also those that aren't in the old
+      // tables, with everything that points to them.
+      final store = FakeStore(), before = uuid(100);
+      store.files["avatars/$before/${uuid(101)}"] = png;
+      store.files["images/$before/pic"] = bmp;
+      store.files["images/$ann/theirs"] = png;
+      await sql(
+        "UPDATE Alters SET Banner = :b, Fields = :f WHERE ID = :id;",
+        {
+          "b": "$cdn/files/images/$before/pic",
+          "f": utf8.encode(
+            '{"A":[{"id":"${uuid(9101)}","value":{"type":0,"data":"![]($cdn/files/images/$before/pic) $cdn/files/images/$ann/theirs"}}]}',
+          ),
+          "id": uuid(101),
+        },
+      );
+      Future<ImageMigrationReport> run(bool apply) => ImageMigration(
+        pool: pool,
+        store: store,
+        cdnUrl: cdn,
+        apply: apply,
+        log: (_) {},
+      ).run();
+      List<String> at(String id) => [
+        for (final k in store.files.keys)
+          if (k.contains("/$id/")) k,
+      ];
+
+      final plan = await run(false);
+      expect((plan.moved, plan.removed), (2, 2));
+      expect(at(before), hasLength(2));
+      expect(await deleteOldImages(pool, store, cdn), isNotEmpty);
+
+      // Nothing old goes away unless everything arrived.
+      store.away = true;
+      expect((await run(true)).problems, isNotEmpty);
+      expect(at(before), hasLength(2));
+      store.away = false;
+
+      final done = await run(true);
+      expect(done.problems, isEmpty);
+      expect((done.moved, done.removed), (2, 2));
+      expect(at(before), isEmpty);
+      expect(
+        at(now),
+        unorderedEquals(["avatars/$now/${uuid(101)}", "images/$now/pic"]),
+      );
+      expect(store.files, contains("images/$ann/theirs"));
+      final alter = await ok("dan2", "GET", "/alter/${uuid(101)}");
+      expect(alter['avatar_url'], "$cdn/files/avatars/$now/${uuid(101)}");
+      expect(alter['banner_url'], "$cdn/files/images/$now/pic");
+      final text = utf8.decode(base64Decode(alter['fields']));
+      expect(text, contains("$cdn/files/images/$now/pic) "));
+      expect(text, contains("$cdn/files/images/$ann/theirs"));
+      expect(text, isNot(contains(before)));
+      final again = await run(true);
+      expect((again.moved, again.removed, again.altersChanged), (0, 0, 0));
+
+      // What somebody erased doesn't come back.
+      store.files["images/$before/late"] = png;
+      await ok("dan2", "DELETE", "/wipe");
+      expect((await run(true)).removed, 1);
+      expect(at(before), isEmpty);
+      expect(store.files, isNot(contains("images/$now/late")));
+    });
+
+    test("moves for a name that was vouched for", () async {
+      await old("Cat", 120);
+      who["cat"] = (uuid(130), "user", null);
+      expect(await alters("cat"), hasLength(1));
+    });
+
+    test("stays when it may be somebody else's", () async {
+      await old("fay", 140);
+      who["fay"] = (uuid(150), "user", null);
+      expect(await alters("fay"), isEmpty);
+      // Tokens for programs, whatever they may do.
+      await old("gus", 160);
+      who["gus"] = (uuid(170), "admin", "admin");
+      expect(await alters("gus"), isEmpty);
+      // The database takes these for the same name.
+      await old("hal", 180);
+      await syncAccount(
+        pool,
+        Identity(
+          id: UUID.parse(uuid(190)),
+          username: "hàl",
+          access: TokenAccess.admin,
+          personal: false,
+        ),
+      );
+      await old("ian", 200, level: 9);
+      who["ian"] = (uuid(210), "admin", null);
+      expect(await alters("ian"), isEmpty);
+      for (final n in [140, 160, 180, 200]) {
+        final r = await pool.execute(
+          "SELECT 1 FROM Alters WHERE User = '${uuid(n)}';",
+        );
+        expect(r.rows, hasLength(1), reason: "$n");
+      }
+    });
   });
 
   test("order of alters", () async {

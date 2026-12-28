@@ -196,6 +196,47 @@ void main() {
     expect(said, hasLength(1));
   });
 
+  test("files on the CDN are read and deleted", () async {
+    final files = {
+      "/files/images/own/pic": [0x89, 0x50, 0xFF, 0x00],
+    };
+    final server = await HttpServer.bind("127.0.0.1", 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) async {
+      await r.drain<void>();
+      if (r.uri.path == "/auth/login") {
+        r.response.write('{"access_token": "a", "refresh_token": "r"}');
+      } else if (!files.containsKey(r.uri.path)) {
+        r.response.statusCode = 404;
+        r.response.write('{"error": {"message": "No such file."}}');
+      } else if (r.method == "DELETE") {
+        files.remove(r.uri.path);
+        r.response.statusCode = 204;
+      } else {
+        r.response.headers.contentType = ContentType("image", "png");
+        r.response.add(files[r.uri.path]!);
+      }
+      await r.response.close();
+    });
+    final url = "http://127.0.0.1:${server.port}";
+    final store = CdnImageStore(atlantis: Uri.parse(url), cdnUrl: url);
+    await store.signIn("river", "secret");
+    final file = await store.get("images", "own", "pic");
+    expect(file.type, "image/png");
+    expect(file.bytes, [0x89, 0x50, 0xFF, 0x00]);
+    await store.delete("images", "own", "pic");
+    await expectLater(
+      store.get("images", "own", "pic"),
+      throwsA(
+        isA<HttpException>().having(
+          (e) => e.message,
+          "message",
+          contains("No such file."),
+        ),
+      ),
+    );
+  });
+
   test("old image addresses, and only those, are rewritten", () {
     dynamic go(dynamic v) => rewriteImageUrls(v, {id: "images/own"}, cdn);
     expect(

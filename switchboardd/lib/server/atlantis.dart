@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:libac_dart/utils/Hashing.dart';
+import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
+import 'package:switchboardd/db.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/users.dart';
 
@@ -201,7 +203,17 @@ class Atlantis {
 /// Makes sure the account exists here, and carries its present name.
 ///
 /// Accounts imported into Atlantis kept their ID, so their data is found again.
-Future<void> syncAccount(MySQLConnectionPool pool, Identity who) async {
+/// Whoever had an account of that name there before the import has another ID,
+/// and gets their data by [_adopt]. That goes by the name alone, and somebody
+/// else could take the name of an account that was never imported. So it is only
+/// for admins of Atlantis, who may see everyone's data anyway, and for the names
+/// in [vouched], in lower case, which whoever runs the server says are the same
+/// person in both.
+Future<void> syncAccount(
+  MySQLConnectionPool pool,
+  Identity who, {
+  Set<String> vouched = const {},
+}) async {
   final id = who.id.toString();
   final res = await pool.execute(
     "SELECT `UserName`, `AccountLevel` FROM `users` WHERE `ID` = :id LIMIT 1;",
@@ -220,6 +232,16 @@ Future<void> syncAccount(MySQLConnectionPool pool, Identity who) async {
     final current = res.rows.first.colByName('UserName');
     if (current?.toString() == who.username) return;
   }
+  // Not for personal tokens, which may be in the hands of a program.
+  if (!who.personal &&
+      (who.isAdmin || vouched.contains(who.username.toLowerCase()))) {
+    try {
+      await _adopt(pool, who);
+    } catch (e) {
+      // Nothing was changed. They can still sign in, and it is tried again.
+      print("[ERR] The old account of $id could not be moved: $e");
+    }
+  }
   // Somebody else may still have the name here: an old account that wasn't
   // imported into Atlantis. That one keeps it, and nothing is mixed up, since
   // everything goes by ID.
@@ -227,4 +249,94 @@ Future<void> syncAccount(MySQLConnectionPool pool, Identity who) async {
     "UPDATE IGNORE `users` SET `UserName` = :name WHERE `ID` = :id;",
     {"id": id, "name": who.username},
   );
+}
+
+/// Gives [who] everything of the account here that has their name but another
+/// ID, and removes that account. What they made since they signed in stays.
+Future<void> _adopt(MySQLConnectionPool pool, Identity who) async {
+  final id = who.id.toString();
+  await pool.transactional((conn) async {
+    final found = await conn.execute(
+      "SELECT `ID`, `UserName`, `DisplayName`, `AccountLevel` FROM `users` "
+      "WHERE `UserName` = :name AND `ID` <> :id FOR UPDATE;",
+      {"name": who.username, "id": id},
+    );
+    if (found.rows.isEmpty) return;
+    final row = found.rows.first.assoc();
+    // The database takes names for the same that aren't, such as with accents.
+    if (dbString(row['UserName']).toLowerCase() != who.username.toLowerCase()) {
+      return;
+    }
+    final old = dbString(row['ID']);
+    if (dbInt(row['AccountLevel']) & USER_LEVEL_BANNED != 0) {
+      print("[WARN] The old account $old of $id is banned, so it stays there");
+      return;
+    }
+    final ids = {"old": old, "id": id};
+
+    // Everyone has these fields once. The old ones stay, as the old alters use
+    // them, and any new alters are changed to use those too.
+    final fields = await conn.execute(
+      "SELECT n.`ID` AS `new`, MIN(o.`ID`) AS `old` FROM `Fields` n "
+      "JOIN `Fields` o ON o.`User` = :old AND o.`FieldType` = n.`FieldType` "
+      "WHERE n.`User` = :id AND n.`FieldType` < 0 GROUP BY n.`ID`;",
+      ids,
+    );
+    for (final f in fields.rows) {
+      final field = {
+        "new": dbString(f.colByName('new')),
+        "old": dbString(f.colByName('old')),
+        "id": id,
+      };
+      await conn.execute(
+        "UPDATE `Alters` SET `Fields` = REPLACE(`Fields`, :new, :old) WHERE `User` = :id;",
+        field,
+      );
+      await conn.execute("DELETE FROM `Fields` WHERE `ID` = :new;", {
+        "new": field["new"],
+      });
+    }
+
+    final tables = await conn.execute(
+      "SELECT k.`TABLE_NAME` AS t, k.`COLUMN_NAME` AS c "
+      "FROM `information_schema`.`KEY_COLUMN_USAGE` k "
+      "WHERE k.`TABLE_SCHEMA` = DATABASE() AND k.`REFERENCED_TABLE_SCHEMA` = DATABASE() "
+      "AND k.`REFERENCED_TABLE_NAME` = 'users' AND k.`REFERENCED_COLUMN_NAME` = 'ID' "
+      // These copies refer to nothing.
+      "UNION SELECT c.`TABLE_NAME`, c.`COLUMN_NAME` FROM `information_schema`.`COLUMNS` c "
+      "WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'UserID' "
+      "AND c.`TABLE_NAME` IN ('FoldersBefore0009', 'FolderEntriesBefore0009');",
+    );
+    for (final t in tables.rows) {
+      final table = dbString(t.colByName('t')), column = dbString(t.colByName('c'));
+      // There is one row of these for each person, and the newer one stays.
+      final ignore = table == "PushSettings" ? "IGNORE " : "";
+      await conn.execute(
+        "UPDATE $ignore`$table` SET `$column` = :id WHERE `$column` = :old;",
+        ids,
+      );
+    }
+    await conn.execute("DELETE FROM `users` WHERE `ID` = :old;", {"old": old});
+    // For the images on the CDN, see ImageMigration.
+    await conn.execute(
+      "UPDATE `MovedAccounts` SET `NewID` = :id WHERE `NewID` = :old;",
+      ids,
+    );
+    await conn.execute(
+      "REPLACE INTO `MovedAccounts` (`OldID`, `NewID`, `MovedAt`) VALUES (:old, :id, :now);",
+      {...ids, "now": TimeUtils.getUnixTimestamp()},
+    );
+    await conn.execute(
+      "UPDATE `users` SET `UserName` = :name, `DisplayName` = :display, "
+      "`AccountLevel` = `AccountLevel` | :level, `FrontChanged` = :now WHERE `ID` = :id;",
+      {
+        "id": id,
+        "name": who.username,
+        "display": dbStringOrNull(row['DisplayName']) ?? who.username,
+        "level": dbInt(row['AccountLevel']),
+        "now": TimeUtils.getUnixTimestamp(),
+      },
+    );
+    print("[OK]  Moved the old account $old to $id, its ID in Atlantis");
+  });
 }

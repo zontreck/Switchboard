@@ -7,6 +7,7 @@
 - `/discord` for the proxy bot
 - Whoever deletes their Atlantis account is erased here too, within about ten minutes. `--list-deleted` shows who that would be
 - `/wipe` only takes `DELETE`
+- Whoever has another ID in Atlantis than here gets their old account when they sign in, if they are an admin or in `MOVE_ACCOUNTS`. `--migrate-images` moves their images on the CDN too
 - Added tests
 
 # 0.0.23
