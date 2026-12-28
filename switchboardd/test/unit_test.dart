@@ -76,7 +76,9 @@ void main() {
       expect(asked, 2);
     });
     test("many at once ask once", () async {
-      await Future.wait([for (var i = 0; i < 5; i++) atlantis.identify("a.b.c")]);
+      await Future.wait([
+        for (var i = 0; i < 5; i++) atlantis.identify("a.b.c"),
+      ]);
       expect(asked, 1);
     });
     test("being away isn't a bad token, and isn't remembered", () async {
@@ -115,7 +117,7 @@ void main() {
   });
 
   test("only staff can migrate images, which shows at once", () async {
-    var staff = false;
+    var staff = false, broken = false;
     final asked = <String>[];
     final server = await HttpServer.bind("127.0.0.1", 0);
     addTearDown(() => server.close(force: true));
@@ -123,13 +125,22 @@ void main() {
       await r.drain<void>();
       final login = r.uri.path == "/auth/login";
       if (!login) asked.add(r.uri.path);
-      r.response.statusCode = login || staff ? 200 : 403;
+      final upload = r.method == "PUT";
+      r.response.statusCode = upload && broken
+          ? 500
+          : login || staff
+          ? 200
+          : 403;
       r.response.write(
         json.encode(
           login
               ? {"access_token": "a", "refresh_token": "r"}
+              : upload && broken
+              ? {
+                  "error": {"message": "Something went wrong."},
+                }
               : staff
-              ? {"files": [], "next": null}
+              ? {"files": [], "next": null, "sha256": "x"}
               : {
                   "error": {"message": "Only staff see everyone's files."},
                 },
@@ -138,7 +149,13 @@ void main() {
       await r.response.close();
     });
     final url = "http://127.0.0.1:${server.port}";
-    final store = CdnImageStore(atlantis: Uri.parse(url), cdnUrl: url);
+    final said = <String>[];
+    final store = CdnImageStore(
+      atlantis: Uri.parse(url),
+      cdnUrl: url,
+      log: said.add,
+      waits: const [Duration.zero],
+    );
     await store.signIn("river", "secret");
     await expectLater(
       store.checkAccess(),
@@ -153,7 +170,30 @@ void main() {
     staff = true;
     asked.clear();
     await store.checkAccess();
-    expect(asked, ["/files/avatars", "/files/images"]);
+    const test = "00000000-0000-4000-8000-000000000000/test";
+    expect(asked, [
+      "/files/avatars",
+      "/files/avatars/$test",
+      "/files/avatars/$test",
+      "/files/images",
+      "/files/images/$test",
+      "/files/images/$test",
+    ]);
+    expect(said, isEmpty);
+
+    // A CDN that can't store anything.
+    broken = true;
+    await expectLater(
+      store.checkAccess(),
+      throwsA(
+        isA<HttpException>().having(
+          (e) => e.message,
+          "message",
+          allOf(contains("answered 500"), contains("65532")),
+        ),
+      ),
+    );
+    expect(said, hasLength(1));
   });
 
   test("old image addresses, and only those, are rewritten", () {
@@ -171,17 +211,18 @@ void main() {
       "$cdn/files/images/own/$id",
     );
     expect(
-      rewriteImageUrls(
-        "https://api.systemswitchboard.com/avatar/$id",
-        {id: "avatars/own"},
-        cdn,
-      ),
+      rewriteImageUrls("https://api.systemswitchboard.com/avatar/$id", {
+        id: "avatars/own",
+      }, cdn),
       "$cdn/files/avatars/own/$id",
     );
     const unknown =
         "https://api.systemswitchboard.com/images/22222222-2222-4222-8222-222222222222";
     expect(go(unknown), unknown);
-    expect(go("https://evil.example/images/$id"), "https://evil.example/images/$id");
+    expect(
+      go("https://evil.example/images/$id"),
+      "https://evil.example/images/$id",
+    );
     expect(go(5), 5);
   });
 }

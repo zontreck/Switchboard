@@ -266,12 +266,21 @@ Future<bool> _images(
       print(missing.isEmpty ? "[OK]  Deleted" : "[ERR] Nothing was deleted");
       return missing.isEmpty;
     }
-    final r = await ImageMigration(
-      pool: pool,
-      store: store,
-      cdnUrl: cdnUrl,
-      apply: apply,
-    ).run();
+    print("[OK]  The CDN takes uploads");
+    final ImageMigrationReport r;
+    try {
+      r = await ImageMigration(
+        pool: pool,
+        store: store,
+        cdnUrl: cdnUrl,
+        apply: apply,
+      ).run();
+    } on StateError catch (e) {
+      print(
+        "[ERR] ${e.message} No alter was changed. Run this again once it works.",
+      );
+      return false;
+    }
     print("""
 
 Images found:          ${r.found}
@@ -281,7 +290,6 @@ Converted to PNG:      ${r.converted}
 Alters updated:        ${r.altersChanged}
 Folders updated:       ${r.foldersChanged}
 Problems:              ${r.problems.length}""");
-    r.problems.forEach(print);
     if (!apply) print("\nNothing was changed. Add --apply to do it.");
     return r.complete;
   } finally {

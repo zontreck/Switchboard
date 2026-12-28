@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -41,7 +42,8 @@ const Map<String, List<int>> KEPT_FORMATS = {
 ({Uint8List bytes, String type, bool converted}) forCdn(Uint8List bytes) {
   for (final MapEntry(key: type, value: start) in KEPT_FORMATS.entries) {
     if (bytes.length > start.length &&
-        Iterable<int>.generate(start.length).every((i) => bytes[i] == start[i])) {
+        Iterable<int>.generate(start.length)
+            .every((i) => bytes[i] == start[i])) {
       return (bytes: bytes, type: type, converted: false);
     }
   }
@@ -124,6 +126,10 @@ class ImageMigration {
     /// Those that didn't get to the CDN. Whoever has one is left alone.
     final failed = <String>{};
 
+    /// So many at once aren't about the images any more.
+    const most = 5;
+    var inARow = 0;
+
     for (final (table, key, owner, collection) in const [
       ("Avatars", "AlterId", "User", AVATAR_COLLECTION),
       ("Images", "ImageID", "OwnerID", IMAGE_COLLECTION),
@@ -143,9 +149,16 @@ class ImageMigration {
             places[id] = place;
             if (table == "Avatars") avatars.add(id);
           }
+          inARow = 0;
         } catch (e) {
           failed.add(id);
-          report.problems.add("$table $id of $user: $e");
+          final problem = "$table $id of $user: $e";
+          report.problems.add(problem);
+          log("  $problem");
+          // Before any alter is changed, as the others weren't tried.
+          if (++inARow == most) {
+            throw StateError("Stopped, because $most images in a row failed.");
+          }
         }
       }
     }
@@ -194,7 +207,9 @@ class ImageMigration {
       there[id] = hash;
     }
     report.copied++;
-    if (report.copied % 100 == 0) log("  ${report.copied} copied");
+    if (report.copied % (apply ? 25 : 100) == 0) {
+      log("  ${report.copied} ${apply ? "copied" : "would be copied"}");
+    }
     return true;
   }
 
@@ -217,9 +232,7 @@ class ImageMigration {
         final oldAvatar = dbStringOrNull(res.rows.first.colByName('Avatar'));
         final oldFields = dbBytes(res.rows.first.colByName('Fields'));
 
-        final user = dbString(
-          res.rows.first.colByName('User'),
-        ).toLowerCase();
+        final user = dbString(res.rows.first.colByName('User')).toLowerCase();
         final alter = id.toLowerCase();
         if (failed.contains(alter) ||
             failed.contains(oldAvatar?.toLowerCase())) {
@@ -368,7 +381,25 @@ class CdnImageStore implements ImageStore {
   late String _refresh;
   late DateTime _renewAt;
 
-  CdnImageStore({required this.atlantis, required this.cdnUrl});
+  final void Function(String line) log;
+
+  /// How long to wait before each further attempt, when the CDN has trouble.
+  final List<Duration> waits;
+
+  /// How long one request may take.
+  final Duration timeout;
+
+  CdnImageStore({
+    required this.atlantis,
+    required this.cdnUrl,
+    this.log = print,
+    this.waits = const [
+      Duration(seconds: 2),
+      Duration(seconds: 5),
+      Duration(seconds: 10),
+    ],
+    this.timeout = const Duration(minutes: 2),
+  });
 
   /// Throws [SecondFactorRequired] if [code] is needed.
   Future<void> signIn(String username, String password, {String? code}) =>
@@ -379,7 +410,9 @@ class CdnImageStore implements ImageStore {
       });
 
   /// Throws if whoever signed in can't change everyone's files, or a collection
-  /// is missing. Otherwise that would only turn out once files are copied.
+  /// is missing, or the CDN can't store anything. Otherwise that would only turn
+  /// out once files are copied. Uploads a tiny image to each collection, for an
+  /// account that doesn't exist, and deletes it again.
   Future<void> checkAccess() async {
     for (final collection in const [AVATAR_COLLECTION, IMAGE_COLLECTION]) {
       try {
@@ -389,6 +422,18 @@ class CdnImageStore implements ImageStore {
         throw HttpException(
           "The collection \"$collection\" on the CDN: ${e.message} This needs "
           "an account with the role developer or admin in Atlantis.",
+        );
+      }
+      const owner = "00000000-0000-4000-8000-000000000000", name = "test";
+      final image = img.encodePng(img.Image(width: 1, height: 1));
+      try {
+        await put(collection, owner, name, "image/png", image);
+        await _files("DELETE", collection, "$owner/$name");
+      } on HttpException catch (e) {
+        throw HttpException(
+          "A test upload to the collection \"$collection\" failed: ${e.message} "
+          "If the CDN had an internal error, its log says why. Often its data "
+          "folder doesn't belong to the user that it runs as, 65532.",
         );
       }
     }
@@ -405,7 +450,8 @@ class CdnImageStore implements ImageStore {
     final (status, js) = await _json("POST", atlantis.resolve(path), body);
     if (status != 200) {
       final error = js['error'] as Map<String, dynamic>? ?? const {};
-      if (error['code'] == "second_factor_required") throw SecondFactorRequired();
+      if (error['code'] == "second_factor_required")
+        throw SecondFactorRequired();
       throw HttpException("${error['message'] ?? 'Atlantis answered $status'}");
     }
     _access = js['access_token'] as String;
@@ -443,30 +489,51 @@ class CdnImageStore implements ImageStore {
     if (DateTime.now().isAfter(_renewAt)) {
       await _tokens("/auth/refresh", {"refresh_token": _refresh});
     }
-    for (var attempt = 1; ; attempt++) {
-      final request = await _client.openUrl(
-        method,
-        Uri.parse(
-          "$cdnUrl/files/$collection${path.isEmpty ? "" : "/$path"}",
-        ),
-      );
-      request.headers.set(HttpHeaders.authorizationHeader, "Bearer $_access");
-      if (bytes != null) {
-        request.headers.set(HttpHeaders.contentTypeHeader, type!);
-        request.contentLength = bytes.length;
-        request.add(bytes);
+    for (var attempt = 0; ; attempt++) {
+      String problem;
+      var again = true;
+      try {
+        final (status, js) = await _once(
+          method,
+          collection,
+          path,
+          type,
+          bytes,
+        ).timeout(timeout);
+        if (status >= 200 && status < 300) return js;
+        again = status == 429 || status >= 500;
+        final error = js['error'];
+        problem = error is Map ? "${error['message']}" : "No reason given.";
+        problem = "$problem (The CDN answered $status.)";
+      } on TimeoutException {
+        problem = "The CDN didn't answer within ${timeout.inSeconds} seconds.";
+      } on SocketException catch (e) {
+        problem = "The CDN can't be reached: ${e.message}.";
       }
-      final (status, js) = await _answer(await request.close());
-      if (status == 200 || status == 201) return js;
-      if ((status == 429 || status >= 500) && attempt < 5) {
-        await Future<void>.delayed(Duration(seconds: 2 << attempt));
-        continue;
-      }
-      final error = js['error'];
-      throw HttpException(
-        error is Map ? "${error['message']}" : "the CDN answered $status",
-      );
+      if (!again || attempt == waits.length) throw HttpException(problem);
+      log("  $problem Trying again in ${waits[attempt].inSeconds} seconds.");
+      await Future<void>.delayed(waits[attempt]);
     }
+  }
+
+  Future<(int, Map<String, dynamic>)> _once(
+    String method,
+    String collection,
+    String path,
+    String? type,
+    Uint8List? bytes,
+  ) async {
+    final request = await _client.openUrl(
+      method,
+      Uri.parse("$cdnUrl/files/$collection${path.isEmpty ? "" : "/$path"}"),
+    );
+    request.headers.set(HttpHeaders.authorizationHeader, "Bearer $_access");
+    if (bytes != null) {
+      request.headers.set(HttpHeaders.contentTypeHeader, type!);
+      request.contentLength = bytes.length;
+      request.add(bytes);
+    }
+    return _answer(await request.close());
   }
 
   @override
