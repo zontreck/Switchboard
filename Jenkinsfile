@@ -8,14 +8,19 @@
 //   switchboard-macos-installer.pkg    the same app, put into Applications
 //   switchboard-macos-app-store.pkg    to upload with Transporter
 //
+//   switchboardbot-macos-*.pkg         the Discord bot, signed and notarized
+//
 // Atlantis: when every stage worked, the Linux app and both installers are
-// uploaded as the product "switchboard", which has to exist there.
+// uploaded as the product "switchboard", and the Discord bot's as the product
+// "switchboardbot". Both have to exist there. Installed bots update themselves
+// from what is published, for which "switchboardbot" has to be one of the
+// CDN_OPEN_PRODUCTS of Atlantis. Those in Docker use the image instead.
 //   master   the version in pubspec.yaml, in the channel "release", published.
 //            What is published can't be replaced: raise the version for new files
 //   develop  that version with "-dev", in the channel "dev", for staff only.
 //            Every build replaces the one before
 // This uses the "Secret text" credential "atlantis-cdn-token", the same as the
-// other projects. Its access token needs "Upload builds" for this product.
+// other projects. Its access token needs "Upload builds" for both products.
 
 pipeline {
     agent none
@@ -322,6 +327,93 @@ pipeline {
                         }
                     }
                 }
+
+                stage("Bot") {
+                    // One program for each system, all built on Linux. Only the installers need the system itself.
+                    stages {
+                        stage("Build Bot") {
+                            agent {
+                                label "linux"
+                            }
+
+                            steps {
+                                sh '''
+                                    git checkout "$BRANCH_NAME"
+                                    flutter pub get
+                                    dart run cli/generate_build_inf.dart
+                                    bash tools/bot-build.sh
+                                '''
+                                // pubspec.yaml has the build number now.
+                                stash name: "bot", includes: "outputs/bot/**, pubspec.yaml"
+                                stash name: "bot-linux", includes: "outputs/bot/*.tar.gz"
+                                archiveArtifacts artifacts: "outputs/bot/*.tar.gz"
+                            }
+
+                            post {
+                                always {
+                                    cleanWs()
+                                }
+                            }
+                        }
+
+                        stage("Bot for MacOS") {
+                            agent {
+                                label "mac"
+                            }
+
+                            environment {
+                                MACOS_SIGNING = "required"
+                                MACOS_NOTARIZE = "true"
+                            }
+
+                            steps {
+                                unstash "bot"
+                                sh "bash tools/bot-macos.sh"
+                                script {
+                                    // The script goes on without Apple's ticket when Apple is too slow.
+                                    if (sh(returnStatus: true, script: '''
+                                            xcrun stapler validate outputs/bot/switchboardbot-macos-arm64.pkg &&
+                                            xcrun stapler validate outputs/bot/switchboardbot-macos-x64.pkg
+                                            ''') != 0) {
+                                        unstable("The bot for Macs is signed, but Apple had not finished notarizing it, so nothing is uploaded to Atlantis.")
+                                    }
+                                }
+                                stash name: "bot-macos", includes: "outputs/bot/*.pkg"
+                            }
+
+                            post {
+                                always {
+                                    archiveArtifacts artifacts: "outputs/bot/*.pkg", allowEmptyArchive: true
+                                    cleanWs()
+                                }
+                            }
+                        }
+
+                        stage("Bot for Windows") {
+                            when {
+                                beforeAgent true
+                                expression { !params.SKIP_WINDOWS }
+                            }
+                            agent {
+                                label "windows"
+                            }
+
+                            steps {
+                                unstash "bot"
+                                bat "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\windows-installer.ps1 -Bot"
+                                bat "move /y build\\windows-installer\\switchboardbot-windows-setup.exe ."
+                                archiveArtifacts artifacts: "switchboardbot-windows-setup.exe"
+                                stash name: "bot-windows", includes: "switchboardbot-windows-setup.exe"
+                            }
+
+                            post {
+                                always {
+                                    cleanWs()
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -348,8 +440,11 @@ pipeline {
             steps {
                 unstash "linux"
                 unstash "macos"
+                unstash "bot-linux"
+                unstash "bot-macos"
                 script {
                     if (env.WINDOWS_PLATFORM) { unstash "windows" }
+                    if (!params.SKIP_WINDOWS) { unstash "bot-windows" }
                 }
                 sh '''
                     set -eu
@@ -368,6 +463,14 @@ pipeline {
                         set -- "$@" "$WINDOWS_PLATFORM=switchboard-windows-setup.exe"
                     fi
                     bash tools/upload-to-atlantis.sh switchboard "$version" "$@"
+
+                    set -- linux-x64=outputs/bot/switchboardbot-linux.tar.gz \\
+                        macos-arm64=outputs/bot/switchboardbot-macos-arm64.pkg \\
+                        macos-x64=outputs/bot/switchboardbot-macos-x64.pkg
+                    if [ -f switchboardbot-windows-setup.exe ]; then
+                        set -- "$@" windows-x64=switchboardbot-windows-setup.exe
+                    fi
+                    bash tools/upload-to-atlantis.sh switchboardbot "$version" "$@"
                 '''
             }
 

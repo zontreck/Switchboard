@@ -51,6 +51,11 @@ class MemoryState
     public int HttpPort = 8080;
 
     /// <summary>
+    /// Whether the bot installs newer versions of itself. (AUTO_UPDATE)
+    /// </summary>
+    public bool AutoUpdate = true;
+
+    /// <summary>
     /// Used to indicate where we find the persistent data files
     /// </summary>
     public bool DockerEnv;
@@ -71,5 +76,6 @@ class MemoryState
         ClientSecret = Get("DISCORD_CLIENT_SECRET");
         PublicUrl = Get("PUBLIC_URL");
         HttpPort = int.TryParse(Get("HTTP_PORT"), out int port) && port is > 0 and < 65536 ? port : 8080;
+        AutoUpdate = Get("AUTO_UPDATE")?.ToLowerInvariant() is not ("false" or "0" or "no" or "off");
     }
 }

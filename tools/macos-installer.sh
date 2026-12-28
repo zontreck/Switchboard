@@ -7,7 +7,9 @@
 #
 #   flutter build macos --release
 #   tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
-#   tools/macos-installer.sh [switchboard.app]
+#   tools/macos-installer.sh [switchboard.app [package.pkg [title]]]
+#
+# tools/bot-macos.sh makes that of the Discord bot with it.
 #
 # The app in it is taken as it is, so sign (and notarize) it first.
 #
@@ -27,13 +29,12 @@ cd "$(dirname "$0")/.."
 
 app="${1:-build/macos/Build/Products/Release/switchboard.app}"
 identity_name="${MACOS_INSTALLER_IDENTITY:-Developer ID Installer}"
-out=build/macos-installer
-package="$out/switchboard-macos-installer.pkg"
-id=com.zontreck.switchboard
+package="${2:-build/macos-installer/switchboard-macos-installer.pkg}"
+title="${3:-Switchboard}"
 [ -d "$app" ] || { echo "ERROR: there is no $app. Run flutter build macos --release first." >&2; exit 1; }
 
 # An old package must not be left to be mistaken for a new one.
-rm -rf "$out"
+rm -f "$package"
 
 if [ -n "${MACOS_KEYCHAIN_PASSWORD:-}" ]; then
   security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/login.keychain-db"
@@ -51,13 +52,14 @@ elif [ "$(echo "$matches" | awk '{print $2}' | sort -u | wc -l | tr -d ' ')" != 
 fi
 
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
+id="$(info CFBundleIdentifier)"
 version="$(info CFBundleShortVersionString)"
 archs="$(lipo -archs "$app/Contents/MacOS/$(info CFBundleExecutable)" | tr ' ' ',')"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/root" "$out"
-ditto "$app" "$work/root/switchboard.app"
+mkdir -p "$work/root" "$(dirname "$package")"
+ditto "$app" "$work/root/$(basename "$app")"
 
 # Always into Applications. Otherwise macOS would rather replace a copy it
 # knows of somewhere else, such as one in Downloads.
@@ -68,18 +70,18 @@ pkgbuild --analyze --root "$work/root" "$work/components.plist" >/dev/null
 pkgbuild --root "$work/root" --component-plist "$work/components.plist" \
   --identifier "$id" --version "$version" --install-location /Applications "$work/switchboard.pkg" >/dev/null
 
-# must-close: the installer asks to quit Switchboard when it is running.
+# must-close: the installer asks to quit the app when it is running.
 cat > "$work/distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>Switchboard</title>
+    <title>$title</title>
     <options customize="never" require-scripts="false" hostArchitectures="$archs"/>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <volume-check>
         <allowed-os-versions><os-version min="$(info LSMinimumSystemVersion)"/></allowed-os-versions>
     </volume-check>
     <choices-outline><line choice="switchboard"/></choices-outline>
-    <choice id="switchboard" title="Switchboard"><pkg-ref id="$id"/></choice>
+    <choice id="switchboard" title="$title"><pkg-ref id="$id"/></choice>
     <pkg-ref id="$id" version="$version">switchboard.pkg</pkg-ref>
     <pkg-ref id="$id"><must-close><app id="$id"/></must-close></pkg-ref>
 </installer-gui-script>

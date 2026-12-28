@@ -8,6 +8,7 @@ using NetCord.Rest;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
 using NetCord.Services.ComponentInteractions;
+using switchboard.Updating;
 
 namespace switchboard;
 
@@ -19,6 +20,22 @@ class Program
   }
   static async Task<int> Main(string[] args)
   {
+    Arguments user = ArgumentParser.Parse(args);
+    if (user.HasArg("version"))
+    {
+      // Only this: the updater reads it.
+      print(GlobalConsts.Version);
+      return 0;
+    }
+    if (SettingsFile.OpenTerminal()) return 0;
+
+    MemoryState ms = MemoryState.Instance;
+    if (user.HasArg("docker")) ms.DockerEnv = true;
+    ms.LoadFromEnvironment(ms.DockerEnv ? Environment.GetEnvironmentVariable : SettingsFile.Read());
+    if (user.HasArg("token") && user.GetArgument("token")?.GetValue() is string { Length: > 0 } token) ms.DiscordToken = token;
+    var updates = new InstalledUpdates(Path.Combine(DataStore.GetDataPath(), "updates"), ms.DockerEnv ? "switchboard.dll" : AtlantisReleases.Program);
+    // Without a token no version gets online, which says nothing about whether it works.
+    if (AutoUpdate(ms) && ms.DiscordToken != null && !user.HasArg("help")) Launcher.HandOver(updates, args);
 
     print("  ██████  █     █░ ██▓▄▄▄█████▓ ▄████▄   ██░ ██  ▄▄▄▄    ▒█████   ▄▄▄       ██▀███  ▓█████▄ ");
     print("▒██    ▒ ▓█░ █ ░█░▓██▒▓  ██▒ ▓▒▒██▀ ▀█  ▓██░ ██▒▓█████▄ ▒██▒  ██▒▒████▄    ▓██ ▒ ██▒▒██▀ ██▌");
@@ -43,22 +60,21 @@ class Program
     ArgumentBuilder bldr = new ArgumentBuilder();
     bldr.withStringArgument("token", required: false, value: "Discord Token, instead of the environment variable BOT_TOKEN");
     bldr.withBooleanArgument("docker", required: false, value: false);
+    bldr.withBooleanArgument("version", required: false, value: false);
     bldr.withBooleanArgument("help", required: false, value: false);
 
     Arguments defaults = bldr.Build();
 
-
-    Arguments user = ArgumentParser.Parse(args);
-    MemoryState ms = MemoryState.Instance;
-    ms.LoadFromEnvironment(Environment.GetEnvironmentVariable);
-    if (user.HasArg("token") && user.GetArgument("token")?.GetValue() is string { Length: > 0 } token) ms.DiscordToken = token;
     if (user.HasArg("help") || ms.DiscordToken == null)
     {
       print(ArgumentHelpers.GenerateHelpMessage(new List<IArgument>(defaults.GetAllArguments()), "switchboard  (OPTIONAL PARAMETERS)"));
-      if (ms.DiscordToken == null) print("Set BOT_TOKEN to the token of the Discord bot. README.md lists the other settings.");
+      if (ms.DiscordToken == null)
+      {
+        print("Set BOT_TOKEN to the token of the Discord bot. README.md lists the other settings.");
+        if (!ms.DockerEnv) SettingsFile.Explain();
+      }
       return 1;
     }
-    if (user.HasArg("docker")) ms.DockerEnv = true;
 
     print("Loaded provided values...");
     print($"Data Directory: {DataStore.GetDataPath()}");
@@ -113,13 +129,90 @@ class Program
       print("Linked connections are off. They need DISCORD_CLIENT_SECRET and PUBLIC_URL.");
     }
 
+    client.Ready += _ =>
+    {
+      // It works, so there is no need to go back to the version before.
+      if (AutoUpdate(ms) && InstalledUpdates.BuildNumber(GlobalConsts.Version) is { } build) updates.MarkWorking(build);
+      return ValueTask.CompletedTask;
+    };
+
     await client.StartAsync(new PresenceProperties(UserStatusType.Online)
     {
       Activities = [new UserActivityProperties($"v{GlobalConsts.Version}", UserActivityType.Playing)]
     });
 
+    var updateHttp = new HttpClient() { Timeout = TimeSpan.FromMinutes(5) };
+    IUpdateSource? source = ms.DockerEnv ? new ImageRegistry(updateHttp) : AtlantisReleases.Platform is { } platform ? new AtlantisReleases(updateHttp, platform) : null;
+    if (AutoUpdate(ms) && source != null)
+    {
+      var updater = new Updater(source, updates, GlobalConsts.Version, Launcher.AskVersion,
+        announce: () => ShowUpdating(client).AsTask().WaitAsync(TimeSpan.FromSeconds(10)),
+        restart: async () =>
+        {
+          await FinishWork(client);
+          try
+          {
+            Launcher.Restart(updates, args);
+          }
+          catch (Exception e)
+          {
+            Log.Problem("Could not restart", e);
+          }
+          // Whatever started the bot, such as Docker, may start it again.
+          Environment.Exit(1);
+        });
+      _ = KeepRunning("Updating", updater.Run);
+      print("Updates are installed automatically. Set AUTO_UPDATE to false to turn that off.");
+    }
+
     await Task.Delay(-1);
     return 0;
+  }
+
+  /// <summary>Not for builds that somebody is working on.</summary>
+  static bool AutoUpdate(MemoryState settings)
+  {
+#if DEBUG
+    return false;
+#else
+    return settings.AutoUpdate;
+#endif
+  }
+
+  internal static ValueTask ShowUpdating(GatewayClient client) => client.UpdatePresenceAsync(new PresenceProperties(UserStatusType.Online)
+  {
+    Activities = [new UserActivityProperties("Installing an update", UserActivityType.Playing)]
+  });
+
+  private static int _messages;
+
+  /// <summary>
+  /// Takes no more events, and lets messages that are being proxied arrive.
+  /// </summary>
+  static async Task FinishWork(GatewayClient client)
+  {
+    try
+    {
+      await client.CloseAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+    catch (Exception e)
+    {
+      Log.Problem("Could not say goodbye to Discord", e);
+    }
+    for (int i = 0; i < 100 && Volatile.Read(ref _messages) > 0; i++) await Task.Delay(100);
+  }
+
+  static async Task Handle(Message message)
+  {
+    Interlocked.Increment(ref _messages);
+    try
+    {
+      await BotServices.Current.Proxy.HandleMessage(message);
+    }
+    finally
+    {
+      Interlocked.Decrement(ref _messages);
+    }
   }
 
   static async Task PrintServerVersion(string label, string server)
@@ -174,7 +267,7 @@ class Program
     client.MessageCreate += message =>
     {
       // Not awaited, so that a slow API doesn't hold up other events.
-      _ = BotServices.Current.Proxy.HandleMessage(message);
+      _ = Handle(message);
       return ValueTask.CompletedTask;
     };
 

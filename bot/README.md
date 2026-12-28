@@ -34,16 +34,42 @@ This token can read every account, so keep it secret, and revoke it in the app i
 | `DISCORD_CLIENT_SECRET` | Optional, for linked connections. Also the key that encrypts `connections.json` |
 | `PUBLIC_URL` | Optional, for linked connections. The https address where browsers reach the bot's web server |
 | `HTTP_PORT` | The port of that web server, `8080` if not set |
+| `AUTO_UPDATE` | `false` turns automatic updates off, see below |
 
 The web server only speaks http, so put a reverse proxy with https in front of it. If `DISCORD_CLIENT_SECRET` changes, people have to use `/connect` again.
 
 ### 4. Run
 
 ```sh
-docker run -d --env-file bot.env -p 127.0.0.1:8080:8080 -v switchboard-bot:/app/data <image>
+docker run -d --restart unless-stopped --env-file bot.env -p 127.0.0.1:8080:8080 -v switchboard-bot:/app/data <image>
 ```
 
-Or without docker: `dotnet build -c Release`, and then run `Main/bin/Release/net10.0/switchboard`. It keeps its data in `Data` in the current directory. Keep that directory private.
+Without Docker there are installers for Windows and Macs, and a program for Linux, which need nothing else. They are the product `switchboardbot` in Atlantis. The Windows and Mac ones put "Switchboard Bot" among the apps, which runs in a window of its own. The first start makes the file `bot.env` for the settings above, says where it is, and ends: fill it in, and start the bot again. Environment variables win over that file.
+
+Or build it: `dotnet build -c Release`, and then run `Main/bin/Release/net10.0/switchboard`.
+
+Without Docker, the bot keeps its data in `Data` in the current directory if there is such a directory, and otherwise in `Switchboard Bot` in `~/Library/Application Support` (Mac), `%LOCALAPPDATA%` (Windows) or `~/.local/share` (Linux). Keep it private.
+
+### Automatic updates
+
+Every ten minutes the bot looks for a newer version. It downloads that, checks that it starts, shows "Installing an update" as its activity, and restarts 30 seconds later.
+
+| | Where from | What counts as newer |
+|---|---|---|
+| In Docker | The image `git.zontreck.com/packages/switchboard:latest` | A higher build number, so every build of `develop` |
+| Otherwise | The newest published release of `switchboardbot` in Atlantis | A higher version, such as 0.4.2 after 0.4.1 |
+
+- Downloaded versions are in `updates` in the data directory. So a container goes on with the newest one when it is restarted or made anew. Docker isn't involved, and the bot needs no access to it.
+- A version that was started three times without getting online isn't used any more. For that, something has to start the bot again when it ends, such as Docker's restart policy above.
+- To stay on a version, set `AUTO_UPDATE` to `false`. Builds made with `-c Debug`, and those without a build number, never update.
+- In Docker, only the bot itself is updated this way. For updates of .NET and the system, pull the image now and then.
+- Downloads are checked against the hash that the registry or Atlantis gives, and on Macs they have to be signed by Astara Studios. Whoever can push that image, or publish that product, decides what the bots run.
+
+For releases to reach them, `switchboardbot` has to be a product in Atlantis, and one of the `CDN_OPEN_PRODUCTS` there, as the bots don't sign in.
+
+### Building the installers
+
+`tools/bot-build.sh` builds the programs for all systems, on any of them. Then `tools/bot-macos.sh` makes the Mac installers, on a Mac, and `tools/windows-installer.ps1 -Bot` the Windows one, on Windows. Jenkins does all that. The icon is in `Icon`; the other files there are made from the `.svg`.
 
 ## Commands
 

@@ -33,6 +33,7 @@ EXPOSE 8080
 #   SWITCHBOARD_TOKENS     Optional. Tokens for other servers: {"https://api.example.com": "atp_..."}
 #   DISCORD_CLIENT_SECRET  Optional, for linked connections. The OAuth2 client secret of the Discord application.
 #   PUBLIC_URL             Optional, for linked connections. Not a secret: where browsers reach the web server, such as https://bot.example.com
+#   AUTO_UPDATE            Optional. "false" keeps the version of this image. Otherwise the bot downloads newer ones to /app/data/updates.
 # See bot/README.md.
 
 # The bot reads its settings from the environment by itself. Secrets are not passed as arguments, because every process can see those.

@@ -33,7 +33,10 @@ public class DataStore
         }
         else
         {
-            return Path.Combine(Directory.GetCurrentDirectory(), "Data");
+            // An installed bot can be started from anywhere, so it only uses the current directory if there is one already.
+            string here = Path.Combine(Directory.GetCurrentDirectory(), "Data");
+            string own = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            return Directory.Exists(here) || own.Length == 0 ? here : Path.Combine(own, "Switchboard Bot");
         }
     }
 

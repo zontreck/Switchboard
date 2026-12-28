@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The frame of Switchboard's own icon, and a robot made of its sockets and cords. -->
+  <rect x="6" y="6" width="1012" height="1012" rx="50" fill="#999588"/>
+  <rect x="50" y="42" width="924" height="940" fill="#7c766a"/>
+  <rect x="74" y="70" width="876" height="886" fill="#14141f"/>
+  <!-- Antennae -->
+  <circle cx="288" cy="190" r="70" fill="#51626a"/>
+  <circle cx="736" cy="190" r="70" fill="#51626a"/>
+  <path d="M288 190 L404 356 M736 190 L620 356" stroke="#7199a2" stroke-width="54" stroke-linecap="round"/>
+  <!-- Ears -->
+  <rect x="140" y="506" width="120" height="180" rx="44" fill="#51626a"/>
+  <rect x="764" y="506" width="120" height="180" rx="44" fill="#51626a"/>
+  <!-- Head -->
+  <rect x="200" y="334" width="624" height="530" rx="128" fill="#7199a2"/>
+  <rect x="238" y="372" width="548" height="454" rx="94" fill="#23233a"/>
+  <!-- Eyes -->
+  <circle cx="386" cy="524" r="88" fill="#4f4594"/>
+  <circle cx="638" cy="524" r="88" fill="#4f4594"/>
+  <circle cx="386" cy="524" r="44" fill="#7375fa"/>
+  <circle cx="638" cy="524" r="44" fill="#7375fa"/>
+  <!-- Mouth -->
+  <circle cx="400" cy="716" r="64" fill="#794e67"/>
+  <circle cx="624" cy="716" r="64" fill="#794e67"/>
+  <path d="M400 716 H624" stroke="#b06480" stroke-width="54" stroke-linecap="round"/>
+</svg>
