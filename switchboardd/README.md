@@ -25,7 +25,7 @@ Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. Th
 
 | Environment | |
 |---|---|
-| `SB_MSQL_HOST`, `SB_MSQL_USER`, `SB_MSQL_PASS`, `SB_MSQL_NAME` | The database (MariaDB) |
+| `SB_MSQL_HOST`, `SB_MSQL_USER`, `SB_MSQL_PASS`, `SB_MSQL_NAME` | **Needed.** The database (MariaDB). `--dbhost`, `--dbuser`, `--dbpass` and `--dbname` do the same, but other processes can see arguments |
 | `ATLANTIS_TOKEN` | **Needed.** An access token made in Atlantis with "Check who is signed in", for the product `switchboard`. Keep it secret |
 | `ATLANTIS_URL` | `https://atlantis.zontreck.com` unless set |
 | `ATLANTIS_PRODUCT` | `switchboard` unless set |
@@ -50,11 +50,13 @@ The `.p8` file and the private key are secrets. The server says at its start whe
 
 # Moving the images to the CDN
 
-Images used to be in the database, in `Avatars` and `Images`. To move them, back up the database, start this version once so that it updates the tables, and then run, with the same settings (in Docker: `docker exec -it`):
+Images used to be in the database, in `Avatars` and `Images`. To move them, back up the database, start this version once so that it updates the tables, and then run this with the same settings in the environment:
 
 ```bash
-switchboardd --dbhost=... --dbuser=... --dbpass=... --dbname=... --migrate-images
+switchboardd --migrate-images
 ```
+
+In Docker, that is `docker compose exec switchboardd switchboardd --migrate-images`. The image has no shell.
 
 It asks for the Atlantis sign-in of a developer or admin, checks that the CDN lets them, and only says what it would do. With `--apply` it copies everything, converting the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. `Avatars` go to the collection `avatars`, and `Images` to `images`. It can be run again at any time, and leaves the old tables alone.
 

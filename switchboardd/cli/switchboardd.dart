@@ -31,7 +31,20 @@ Future<void> main(List<String> arguments) async {
       .withArgument(BoolArgument(name: "help", rawValue: "false"))
       .build();
 
-  if (args.hasArg("help") || args.count < 4) {
+  // Better from the environment: every process can see arguments.
+  final env = Platform.environment;
+  String? setting(String name, String variable) =>
+      args.getArg(name)?.getValue() ?? env[variable];
+  final dbhost = setting("dbhost", "SB_MSQL_HOST");
+  final dbuser = setting("dbuser", "SB_MSQL_USER");
+  final dbpass = setting("dbpass", "SB_MSQL_PASS");
+  final dbname = setting("dbname", "SB_MSQL_NAME");
+
+  if (args.hasArg("help") ||
+      dbhost == null ||
+      dbuser == null ||
+      dbpass == null ||
+      dbname == null) {
     final hlp = ArgumentHelpers.generateHelpMessage(
       defaults.getArgumentsList(),
       "switchboardd",
@@ -39,11 +52,6 @@ Future<void> main(List<String> arguments) async {
     print(hlp);
     exit(0);
   }
-
-  String dbhost = args.getArg("dbhost")?.getValue() ?? "127.0.0.1";
-  String dbuser = args.getArg("dbuser")?.getValue() ?? "user";
-  String dbpass = args.getArg("dbpass")?.getValue() ?? "changeMe123";
-  String dbname = args.getArg("dbname")?.getValue() ?? "switchboard";
 
   print(
     "  ██████  █     █░ ██▓▄▄▄█████▓ ▄████▄   ██░ ██  ▄▄▄▄    ▒█████   ▄▄▄       ██▀███  ▓█████▄ ",
@@ -82,7 +90,6 @@ Future<void> main(List<String> arguments) async {
     "Switchboard Backend Server ${SBProject.PUBSPEC_VERSION}, "
     "API ${SBProject.BACKEND_VERSION}",
   );
-  final env = Platform.environment;
   final atlantisUrl = _address(
     env['ATLANTIS_URL'],
     "https://atlantis.zontreck.com",

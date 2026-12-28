@@ -18,7 +18,7 @@
 // other projects. Its access token needs "Upload builds" for this product.
 
 pipeline {
-    agent any
+    agent none
 
     options {
         buildDiscarder(logRotator(numToKeepStr: '5'))
@@ -32,275 +32,295 @@ pipeline {
     }
 
     stages {
-        stage("Clean") {
-            agent {
-                label 'linux'
-            }
-
-            steps {
-                script {
-                    sh '''
-                    '''
-                }
-            }
-
-            post {
-                always {
-                    cleanWs()
-                }
-            }
-        }
-
-        stage ("Generate Build Information") {
-            agent {
-                label "flutter"
-            }
-
-            steps {
-                script {
-                    sh '''
-                    #!/bin/bash
-                    
-                    git checkout "$BRANCH_NAME"
-                    dart run cli/generate_build_inf.dart
-                    '''
-                }
-            }
-            post {
-                always {
-                    stash(includes: "**/lib/dart/sbproj.dart", name: "sbproj")
-
-                    cleanWs()
-                }
-            }
-        }
-
-        stage ("Build Docker") {
-            when {
-                branch "develop" // The switchboard bot will always be built from the develop branch. This is to ensure that the bot can communicate with both databases. 
-            }
-            agent {
-                label "dockermain"
-            }
-
-            steps {
-                unstash "sbproj"
-                script {
-                    sh '''
-                    #!/bin/bash
-                    
-                    git checkout "$BRANCH_NAME"
-
-                    docker system prune -a -f
-
-                    docker build -t git.zontreck.com/packages/switchboard:builder docker/build-helper
-                    docker push git.zontreck.com/packages/switchboard:builder
-
-                    docker build -t git.zontreck.com/packages/switchboard:latest "$(pwd)"
-                    docker push git.zontreck.com/packages/switchboard:latest
-
-                    docker build -t git.zontreck.com/packages/switchboard:server switchboardd/
-                    docker push git.zontreck.com/packages/switchboard:server
-
-                    '''
-                }
-            }
-
-            post {
-                always {
-                    cleanWs()
-                }
-            }
-        }
-        
-        stage ("Build Linux") {
-            agent {
-                label 'linux'
-            }
-
-            tools {
-                // Android's lint needs Java 21
-                jdk 'jdk21'
-            }
-
-            steps {
-                script {
-                    sh '''
-                    #!/bin/bash
-                    
-                    git checkout "$BRANCH_NAME"
-
-                    flutter pub get
-                    dart run cli/generate_build_inf.dart
-
-                    cd switchboardd
-                    dart pub get
-                    dart pub publish -f || true
-                    cd ..
-
-                    chmod +x localbuild.sh
-                    RELEASE=1 ./localbuild.sh
-                    '''
-                }
-                stash name: "linux", includes: "outputs/linux.tgz"
-            }
-
-            post {
-                always {
-                    archiveArtifacts artifacts: "outputs/*"
-                    cleanWs()
-                }
-            }
-        }
-
-
-        stage("Build MacOS") {
-            agent {
-                label "mac"
-            }
-
-            environment {
-                MACOS_SIGNING = "required"
-                MACOS_NOTARIZE = "true"
-            }
-
-            steps {
-                script {
-                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
-                    sh '''#!/bin/zsh
-                    source ~/.zshrc
-                    set -ex
-
-                    git checkout "$BRANCH_NAME"
-
-                    flutter clean
-
-                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
-
-                    while ! flutter pub get; do sleep 1; done
-                    
-
-                    flutter doctor
-                    dart run cli/generate_build_inf.dart
-                    flutter build macos
-
-                    tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
-                    tools/macos-dmg.sh
-                    tools/macos-installer.sh
-                    mv build/macos-installer/switchboard-macos-installer.pkg .
-                    '''
-
-                    // Flutter can be set to build only for Apple silicon, and
-                    // Intel Macs can't run that.
-                    def archs = sh(returnStdout: true, script:
-                        'lipo -archs build/macos/Build/Products/Release/switchboard.app/Contents/MacOS/switchboard').trim()
-                    stash name: "macos", includes: "switchboard-macos-installer.pkg"
-                    env.MACOS_PLATFORMS = archs.contains("x86_64") ? "macos-arm64,macos-x64" : "macos-arm64"
-
-                    // The scripts go on without Apple's ticket when Apple is too slow.
-                    if (sh(returnStatus: true, script: '''
-                            xcrun stapler validate build/macos/Build/Products/Release/switchboard.app &&
-                            xcrun stapler validate Switchboard.dmg &&
-                            xcrun stapler validate switchboard-macos-installer.pkg
-                            ''') != 0) {
-                        unstable("The Mac app is signed, but Apple had not finished notarizing it, so nothing is uploaded to Atlantis.")
+        // All at once. What comes after each other within a branch has to.
+        stage("Build") {
+            parallel {
+                stage("Docker") {
+                    when {
+                        branch "develop" // The switchboard bot will always be built from the develop branch. This is to ensure that the bot can communicate with both databases. 
                     }
 
-                    // Last, because it builds the app again.
-                    sh '''#!/bin/zsh
-                    source ~/.zshrc
-                    set -ex
+                    stages {
+                        stage ("Generate Build Information") {
+                            agent {
+                                label "flutter"
+                            }
 
-                    tools/macos-app-store.sh
-                    mv build/macos-store/Switchboard.pkg switchboard-macos-app-store.pkg
-                    '''
-                }
-            }
-
-            post {
-                always {
-                    archiveArtifacts artifacts: "*.dmg, *.pkg", allowEmptyArchive: true
-
-                    cleanWs()
-                }
-            }
-        }
-
-
-        stage("Build iOS") {
-            agent {
-                label "mac"
-            }
-
-            steps {
-                script {
-                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
-                    sh '''#!/bin/zsh
-                    source ~/.zshrc
-                    set -ex
-
-                    git checkout "$BRANCH_NAME"
-
-                    flutter clean
-
-                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
+                            steps {
+                                script {
+                                    sh '''
+                                    #!/bin/bash
                     
-                    while ! flutter pub get; do sleep 1; done
+                                    git checkout "$BRANCH_NAME"
+                                    dart run cli/generate_build_inf.dart
+                                    '''
+                                }
+                            }
+                            post {
+                                always {
+                                    stash(includes: "**/lib/dart/sbproj.dart", name: "sbproj")
 
-                    flutter doctor
-                    dart run cli/generate_build_inf.dart
-                    flutter build ios
-                    flutter build ipa
+                                    cleanWs()
+                                }
+                            }
+                        }
 
-                    cd build/ios/iphoneos
-                    tar -cvf ../../../switchboard-ios.app.tgz Runner.app
-                    cd ../../../
-                    mv build/ios/ipa/switchboard.ipa .
-                    '''
+                        stage ("Build Docker") {
+                            agent {
+                                label "dockermain"
+                            }
+
+                            steps {
+                                unstash "sbproj"
+                                script {
+                                    sh '''
+                                    #!/bin/bash
+                    
+                                    git checkout "$BRANCH_NAME"
+
+                                    docker build --pull -t git.zontreck.com/packages/switchboard:builder docker/build-helper
+                                    docker push git.zontreck.com/packages/switchboard:builder
+
+                                    docker build --pull -t git.zontreck.com/packages/switchboard:latest "$(pwd)"
+                                    docker push git.zontreck.com/packages/switchboard:latest
+
+                                    docker build --pull -t git.zontreck.com/packages/switchboard:server switchboardd/
+                                    docker push git.zontreck.com/packages/switchboard:server
+
+                                    # Only what is old, so that the next build can reuse this one's layers.
+                                    docker system prune -f --filter until=168h
+                                    '''
+                                }
+                            }
+
+                            post {
+                                always {
+                                    cleanWs()
+                                }
+                            }
+                        }
+                    }
                 }
-            }
 
-            post {
-                always {
-                    archiveArtifacts artifacts: "*.tgz"
-                    archiveArtifacts artifacts: "*.ipa"
+                stage ("Build Linux") {
+                    agent {
+                        label 'linux'
+                    }
 
-                    cleanWs()
+                    steps {
+                        script {
+                            sh '''
+                            #!/bin/bash
+                    
+                            git checkout "$BRANCH_NAME"
+
+                            flutter pub get
+                            dart run cli/generate_build_inf.dart
+
+                            cd switchboardd
+                            dart pub get
+                            dart pub publish -f || true
+                            cd ..
+
+                            chmod +x localbuild.sh
+                            ./localbuild.sh tools linux web
+                            '''
+                        }
+                        stash name: "linux", includes: "outputs/linux.tgz"
+                    }
+
+                    post {
+                        always {
+                            archiveArtifacts artifacts: "outputs/*"
+                            cleanWs()
+                        }
+                    }
                 }
-            }
-        }
 
-        stage("Build Windows") {
-            // Checked before an agent is requested, so the build doesn't wait
-            // for an offline windows node.
-            when {
-                beforeAgent true
-                expression { !params.SKIP_WINDOWS }
-            }
-            agent {
-                label "windows"
-            }
+                stage ("Build Android") {
+                    agent {
+                        label 'linux'
+                    }
 
-            steps {
-                bat "git checkout %BRANCH_NAME%"
-                bat "flutter pub get"
-                bat "dart run cli/generate_build_inf.dart"
-                bat "flutter build windows"
-                // Not the powershell step, which takes anything written to
-                // stderr for a failure.
-                bat "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\windows-installer.ps1"
-                bat "move /y build\\windows-installer\\switchboard-windows-setup.exe ."
-                archiveArtifacts artifacts: "switchboard-windows-setup.exe"
-                stash name: "windows", includes: "switchboard-windows-setup.exe"
-                script {
-                    // As tools/windows-installer.ps1 chooses.
-                    env.WINDOWS_PLATFORM = fileExists("build/windows/x64/runner/Release") ? "windows-x64" : "windows-arm64"
+                    tools {
+                        // Android's lint needs Java 21
+                        jdk 'jdk21'
+                    }
+
+                    steps {
+                        script {
+                            sh '''
+                            #!/bin/bash
+                    
+                            git checkout "$BRANCH_NAME"
+
+                            chmod +x localbuild.sh
+                            RELEASE=1 ./localbuild.sh android
+                            '''
+                        }
+                    }
+
+                    post {
+                        always {
+                            archiveArtifacts artifacts: "outputs/*"
+                            cleanWs()
+                        }
+                    }
                 }
-            }
 
-            post {
-                always {
-                    cleanWs()
+                stage("Apple") {
+                    // Both clear Xcode's DerivedData on the same Mac.
+                    stages {
+                        stage("Build MacOS") {
+                            agent {
+                                label "mac"
+                            }
+
+                            environment {
+                                MACOS_SIGNING = "required"
+                                MACOS_NOTARIZE = "true"
+                            }
+
+                            steps {
+                                script {
+                                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
+                                    sh '''#!/bin/zsh
+                                    source ~/.zshrc
+                                    set -ex
+
+                                    git checkout "$BRANCH_NAME"
+
+                                    flutter clean
+
+                                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
+
+                                    while ! flutter pub get; do sleep 1; done
+                    
+
+                                    flutter doctor
+                                    dart run cli/generate_build_inf.dart
+                                    flutter build macos
+
+                                    tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
+                                    tools/macos-dmg.sh
+                                    tools/macos-installer.sh
+                                    mv build/macos-installer/switchboard-macos-installer.pkg .
+                                    '''
+
+                                    // Flutter can be set to build only for Apple silicon, and
+                                    // Intel Macs can't run that.
+                                    def archs = sh(returnStdout: true, script:
+                                        'lipo -archs build/macos/Build/Products/Release/switchboard.app/Contents/MacOS/switchboard').trim()
+                                    stash name: "macos", includes: "switchboard-macos-installer.pkg"
+                                    env.MACOS_PLATFORMS = archs.contains("x86_64") ? "macos-arm64,macos-x64" : "macos-arm64"
+
+                                    // The scripts go on without Apple's ticket when Apple is too slow.
+                                    if (sh(returnStatus: true, script: '''
+                                            xcrun stapler validate build/macos/Build/Products/Release/switchboard.app &&
+                                            xcrun stapler validate Switchboard.dmg &&
+                                            xcrun stapler validate switchboard-macos-installer.pkg
+                                            ''') != 0) {
+                                        unstable("The Mac app is signed, but Apple had not finished notarizing it, so nothing is uploaded to Atlantis.")
+                                    }
+
+                                    // Last, because it builds the app again.
+                                    sh '''#!/bin/zsh
+                                    source ~/.zshrc
+                                    set -ex
+
+                                    tools/macos-app-store.sh
+                                    mv build/macos-store/Switchboard.pkg switchboard-macos-app-store.pkg
+                                    '''
+                                }
+                            }
+
+                            post {
+                                always {
+                                    archiveArtifacts artifacts: "*.dmg, *.pkg", allowEmptyArchive: true
+
+                                    cleanWs()
+                                }
+                            }
+                        }
+
+                        stage("Build iOS") {
+                            agent {
+                                label "mac"
+                            }
+
+                            steps {
+                                script {
+                                    // "#!" only counts on the very first line; otherwise Jenkins runs this with sh, which can't read .zshrc.
+                                    sh '''#!/bin/zsh
+                                    source ~/.zshrc
+                                    set -ex
+
+                                    git checkout "$BRANCH_NAME"
+
+                                    flutter clean
+
+                                    rm -rf ~/Library/Developer/Xcode/DerivedData/*(N)
+                    
+                                    while ! flutter pub get; do sleep 1; done
+
+                                    flutter doctor
+                                    dart run cli/generate_build_inf.dart
+                                    flutter build ios
+                                    flutter build ipa
+
+                                    cd build/ios/iphoneos
+                                    tar -cvf ../../../switchboard-ios.app.tgz Runner.app
+                                    cd ../../../
+                                    mv build/ios/ipa/switchboard.ipa .
+                                    '''
+                                }
+                            }
+
+                            post {
+                                always {
+                                    archiveArtifacts artifacts: "*.tgz"
+                                    archiveArtifacts artifacts: "*.ipa"
+
+                                    cleanWs()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                stage("Build Windows") {
+                    // Checked before an agent is requested, so the build doesn't wait
+                    // for an offline windows node.
+                    when {
+                        beforeAgent true
+                        expression { !params.SKIP_WINDOWS }
+                    }
+                    agent {
+                        label "windows"
+                    }
+
+                    steps {
+                        bat "git checkout %BRANCH_NAME%"
+                        bat "flutter pub get"
+                        bat "dart run cli/generate_build_inf.dart"
+                        bat "flutter build windows"
+                        // Not the powershell step, which takes anything written to
+                        // stderr for a failure.
+                        bat "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\windows-installer.ps1"
+                        bat "move /y build\\windows-installer\\switchboard-windows-setup.exe ."
+                        archiveArtifacts artifacts: "switchboard-windows-setup.exe"
+                        stash name: "windows", includes: "switchboard-windows-setup.exe"
+                        script {
+                            // As tools/windows-installer.ps1 chooses.
+                            env.WINDOWS_PLATFORM = fileExists("build/windows/x64/runner/Release") ? "windows-x64" : "windows-arm64"
+                        }
+                    }
+
+                    post {
+                        always {
+                            cleanWs()
+                        }
+                    }
                 }
             }
         }

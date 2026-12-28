@@ -1,18 +1,23 @@
-FROM git.zontreck.com/packages/flutter:arch as builder
+# The API server: one program, and the few system files it needs.
+FROM dart:3.14 AS builder
 
-COPY . /app
 WORKDIR /app
 
+# The packages first, so that they are only downloaded again when they change.
+COPY pubspec.yaml ./
 RUN dart pub get
-RUN dart compile exe -o switchboardd cli/switchboardd.dart
+
+COPY . .
+RUN dart pub get --offline && dart compile exe -o /switchboardd cli/switchboardd.dart
 
 
-FROM archlinux:latest
+# Nothing else is in it, not even a shell.
+FROM scratch
 
-COPY --from=builder /app/switchboardd /bin/switchboardd
-ADD ./entry.sh /bin/entrypoint
-RUN chmod +x /bin/entrypoint
+COPY --from=builder /runtime/ /
+COPY --from=builder /switchboardd /bin/switchboardd
 
+EXPOSE 80
 
-WORKDIR /
-ENTRYPOINT [ "/bin/entrypoint" ]
+# It reads its settings from the environment. See README.md.
+ENTRYPOINT ["/bin/switchboardd"]

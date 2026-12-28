@@ -1,0 +1,8 @@
+# The root Dockerfile only builds the bot. .git is for the build number.
+*
+!.git
+!bot
+!pubspec.yaml
+**/bin
+**/obj
+bot/Tests

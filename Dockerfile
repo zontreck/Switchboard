@@ -1,22 +1,23 @@
-FROM git.zontreck.com/packages/arch:build as builder
+# The Discord bot. Only what it needs to run ends up in the image.
+FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS builder
 
-WORKDIR /app/Switchboard
+# The build number is the number of commits.
+RUN command -v git >/dev/null || apk add --no-cache git
+
+WORKDIR /src
+
+# The packages first, so that they are only downloaded again when they change.
+COPY bot/LibSB/LibSwitchboard.csproj bot/LibSB/
+COPY bot/Main/switchboard.csproj bot/Main/
+RUN dotnet restore bot/Main/switchboard.csproj
+
 COPY . .
-
-RUN git clean -xfd && git reset --hard && mkdir outputs
-# This allows any branch to be built
-
-WORKDIR /app/Switchboard/bot
-RUN dotnet build -c Release
-WORKDIR /app/Switchboard/bot/Main/bin/Release/net10.0
-RUN tar -cvf /app/Switchboard/outputs/proxybot-x86_64-linux.tgz .
+RUN dotnet publish bot/Main/switchboard.csproj -c Release --no-restore -p:UseAppHost=false -o /out
 
 
-FROM git.zontreck.com/packages/arch:build
+FROM mcr.microsoft.com/dotnet/runtime:10.0-alpine
 
-WORKDIR /app/bin
-COPY --from=builder /app/Switchboard/outputs/proxybot-x86_64-linux.tgz /tmp/
-RUN tar -xvf /tmp/proxybot-x86_64-linux.tgz && rm /tmp/*.tgz
+COPY --from=builder /out /app/bin
 
 WORKDIR /app/data
 
@@ -34,6 +35,5 @@ EXPOSE 8080
 #   PUBLIC_URL             Optional, for linked connections. Not a secret: where browsers reach the web server, such as https://bot.example.com
 # See bot/README.md.
 
-ADD ./entrypoint.sh /bin/entrypoint
-RUN chmod +x /bin/entrypoint
-ENTRYPOINT ["/bin/entrypoint"]
+# The bot reads its settings from the environment by itself. Secrets are not passed as arguments, because every process can see those.
+ENTRYPOINT ["dotnet", "/app/bin/switchboard.dll", "--docker"]
