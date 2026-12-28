@@ -3,6 +3,7 @@
 # Builds everything into outputs, or only the parts that are named:
 #   ./localbuild.sh [tools] [linux] [web] [android]
 # RELEASE=1 also builds the Android bundle for Google Play.
+# The Discord bot, switchboardbot, has tools/bot-build.sh.
 
 rel="$RELEASE"
 failed=""
@@ -42,12 +43,6 @@ then
 	dart pub get
 	dart compile exe -o ../outputs/switchboardd-linux-x64 cli/switchboardd.dart
 	cd ..
-
-	cd bot
-	dotnet build -c Release
-	cd Main/bin/Release/net10.0
-	tar -czvf ../../../../../outputs/proxybot-linux-x64.tgz .
-	cd ../../../../../
 fi
 
 if wanted linux
