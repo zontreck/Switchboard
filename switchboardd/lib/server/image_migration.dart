@@ -378,6 +378,22 @@ class CdnImageStore implements ImageStore {
         "code": ?code,
       });
 
+  /// Throws if whoever signed in can't change everyone's files, or a collection
+  /// is missing. Otherwise that would only turn out once files are copied.
+  Future<void> checkAccess() async {
+    for (final collection in const [AVATAR_COLLECTION, IMAGE_COLLECTION]) {
+      try {
+        // Everyone's files, which only staff may see.
+        await _files("GET", collection, "");
+      } on HttpException catch (e) {
+        throw HttpException(
+          "The collection \"$collection\" on the CDN: ${e.message} This needs "
+          "an account with the role developer or admin in Atlantis.",
+        );
+      }
+    }
+  }
+
   Future<void> signOut() async {
     await _json("POST", atlantis.resolve("/auth/logout"), {
       "refresh_token": _refresh,
@@ -430,7 +446,9 @@ class CdnImageStore implements ImageStore {
     for (var attempt = 1; ; attempt++) {
       final request = await _client.openUrl(
         method,
-        Uri.parse("$cdnUrl/files/$collection/$path"),
+        Uri.parse(
+          "$cdnUrl/files/$collection${path.isEmpty ? "" : "/$path"}",
+        ),
       );
       request.headers.set(HttpHeaders.authorizationHeader, "Bearer $_access");
       if (bytes != null) {

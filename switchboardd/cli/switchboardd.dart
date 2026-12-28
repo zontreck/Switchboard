@@ -78,7 +78,10 @@ Future<void> main(List<String> arguments) async {
 
   print("\n\n");
 
-  print("Switchboard Backend Server vAPI::${SBProject.BACKEND_VERSION}");
+  print(
+    "Switchboard Backend Server ${SBProject.PUBSPEC_VERSION}, "
+    "API ${SBProject.BACKEND_VERSION}",
+  );
   final env = Platform.environment;
   final atlantisUrl = _address(
     env['ATLANTIS_URL'],
@@ -226,7 +229,7 @@ Future<bool> _images(
   required bool apply,
   required bool delete,
 }) async {
-  print("\nSign in to Atlantis as somebody who is staff.");
+  print("\nSign in to Atlantis as a developer or admin.");
   final store = CdnImageStore(atlantis: Uri.parse(atlantisUrl), cdnUrl: cdnUrl);
   final username = _ask("Username: ");
   final password = _ask("Password: ", secret: true);
@@ -241,6 +244,12 @@ Future<bool> _images(
     return false;
   }
   try {
+    try {
+      await store.checkAccess();
+    } catch (e) {
+      print("[ERR] Nothing was changed. $e");
+      return false;
+    }
     if (delete) {
       print("Checking that every image is on $cdnUrl...");
       print("This can't be undone. Have a backup of the database.");

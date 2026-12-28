@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -111,6 +112,48 @@ void main() {
     expect(folderColor("[255, 1, 2, 171]"), "FF0102AB");
     expect(folderColor("ff00aa00"), "FF00AA00");
     expect(folderColor("red"), "");
+  });
+
+  test("only staff can migrate images, which shows at once", () async {
+    var staff = false;
+    final asked = <String>[];
+    final server = await HttpServer.bind("127.0.0.1", 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) async {
+      await r.drain<void>();
+      final login = r.uri.path == "/auth/login";
+      if (!login) asked.add(r.uri.path);
+      r.response.statusCode = login || staff ? 200 : 403;
+      r.response.write(
+        json.encode(
+          login
+              ? {"access_token": "a", "refresh_token": "r"}
+              : staff
+              ? {"files": [], "next": null}
+              : {
+                  "error": {"message": "Only staff see everyone's files."},
+                },
+        ),
+      );
+      await r.response.close();
+    });
+    final url = "http://127.0.0.1:${server.port}";
+    final store = CdnImageStore(atlantis: Uri.parse(url), cdnUrl: url);
+    await store.signIn("river", "secret");
+    await expectLater(
+      store.checkAccess(),
+      throwsA(
+        isA<HttpException>().having(
+          (e) => e.message,
+          "message",
+          allOf(contains("Only staff"), contains("developer or admin")),
+        ),
+      ),
+    );
+    staff = true;
+    asked.clear();
+    await store.checkAccess();
+    expect(asked, ["/files/avatars", "/files/images"]);
   });
 
   test("old image addresses, and only those, are rewritten", () {

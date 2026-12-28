@@ -56,7 +56,7 @@ Images used to be in the database, in `Avatars` and `Images`. To move them, back
 switchboardd --dbhost=... --dbuser=... --dbpass=... --dbname=... --migrate-images
 ```
 
-It asks for the Atlantis sign-in of somebody who is staff, and only says what it would do. With `--apply` it copies everything, converting the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. `Avatars` go to the collection `avatars`, and `Images` to `images`. It can be run again at any time, and leaves the old tables alone.
+It asks for the Atlantis sign-in of a developer or admin, checks that the CDN lets them, and only says what it would do. With `--apply` it copies everything, converting the old WebP images to PNG, checks that each image arrived whole, and points alters, descriptions and folders to the CDN. `Avatars` go to the collection `avatars`, and `Images` to `images`. It can be run again at any time, and leaves the old tables alone.
 
 Once all is well, `--delete-old-images` empties the old tables. It refuses if anything isn't on the CDN.
 
