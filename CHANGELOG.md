@@ -11,6 +11,7 @@
 - [x] Fonts can be chosen again. The app asked for access to all files, which phones don't give. The system's file dialog needs no permission, so the app no longer asks for any, and Android's `MANAGE_EXTERNAL_STORAGE` is gone
 - [x] Fonts can be loaded from a web address again, and a file that isn't a font is refused
 - [x] The folders and tags of an alter are at the very bottom of their profile
+- [x] The website always shows the links to the privacy policy and the terms, and has them at the end of every page
 
 # 0.4.1
 

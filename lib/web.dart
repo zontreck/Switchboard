@@ -7,6 +7,7 @@ import 'package:switchboard/pages/website/faq.dart';
 import 'package:switchboard/pages/website/features.dart';
 import 'package:switchboard/pages/website/home.dart';
 import 'package:switchboard/pages/website/support.dart';
+import 'package:switchboard/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,8 @@ class _sbweb extends State<SwitchboardWeb> {
     return MaterialApp(
       theme: ThemeData.dark(), // hardcoded only for the main website
       title: "Switchboard",
+      // The Markdown on the pages needs it.
+      localizationsDelegates: widgetPackages,
       routes: {
         "/": (ctx) => SBWebHome(),
         "/features": (ctx) => SBWebFeatures(),

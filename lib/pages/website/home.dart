@@ -13,30 +13,12 @@ class SBWebHome extends StatefulWidget {
 }
 
 class _sbhome extends State<SBWebHome> {
-  static const double sidebarWidth = 280;
-
   void openFeatures() {
     Navigator.pushNamed(context, "/features");
   }
 
   @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    final mobile = width < 800;
-
-    return Scaffold(
-      drawer: mobile ? Drawer(child: SBWebBar()) : null,
-      appBar: mobile ? AppBar(title: const Text("Switchboard")) : null,
-      body: mobile
-          ? SingleChildScrollView(child: _buildContent())
-          : Row(
-              children: [
-                SizedBox(width: sidebarWidth, child: SBWebBar()),
-                Expanded(child: SingleChildScrollView(child: _buildContent())),
-              ],
-            ),
-    );
-  }
+  Widget build(BuildContext context) => SBWebPage(child: _buildContent());
 
   Widget _buildContent() {
     final width = MediaQuery.of(context).size.width;
@@ -246,14 +228,7 @@ class _sbhome extends State<SBWebHome> {
               ),
             ),
             SizedBox(height: 50),
-            Text(
-              "©️ Copyright Astara Studios 2026",
-              style: TextStyle(
-                fontFamily: "unitblock",
-                fontSize: 28,
-                color: Color(0xff00a9a9),
-              ),
-            ),
+            const SBWebFooter(),
             SizedBox(height: 100),
           ],
         ),
