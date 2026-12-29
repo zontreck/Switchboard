@@ -30,7 +30,6 @@ Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. Th
 | `ATLANTIS_URL` | `https://atlantis.zontreck.com` unless set |
 | `ATLANTIS_PRODUCT` | `switchboard` unless set |
 | `CDN_URL` | `https://cdn.systemswitchboard.com` unless set |
-| `MOVE_ACCOUNTS` | Usernames, with commas between them, whose old accounts get the ID they have in Atlantis, see below |
 | `APNS_KEY`, `APNS_KEY_ID` | For notifications on iPhones, see below |
 | `APNS_TEAM_ID` | `74RFEKP7R5` unless set |
 | `FCM_ACCOUNT`, `FCM_APP` | For notifications on Android, see below |
@@ -67,7 +66,7 @@ Once all is well, `--delete-old-images` empties the old tables. It refuses if an
 
 Accounts that were imported into Atlantis kept their ID. Whoever was in Atlantis before, with the same username, has another one there, and would find nothing in Switchboard. When they sign in, the server moves everything of the old account to the ID that they have in Atlantis, and removes the old account. What they made since stays. It says so in its log.
 
-Only the username tells that the two are the same person, and somebody else could take the name of an old account that was never imported. So this happens by itself only for admins of Atlantis, who may see everyone's data anyway. For anybody else, make sure that it is them, add their username to `MOVE_ACCOUNTS`, and start the server again. The log names whoever signs in and isn't moved. It never happens with a personal access token, or if the old account is banned.
+Only the username tells that the two are the same person. Nobody can change theirs in Atlantis, and accounts that were deleted there are erased here before anybody is moved, so a name can't be taken over that way. But whoever registers the name of an old account that was never imported gets that account, so **import all of them before opening the server to others**. The log names whoever signs in and isn't moved. It never happens with a personal access token, or if the old account is banned.
 
 Images that are on the CDN already are still shown, but belong to the old ID there. `--migrate-images --apply`, see above, moves them to the new one, whether or not they are still in the old tables: it copies them, checks that they arrived whole, points alters and folders there, and then deletes them under the old ID. The server remembers which IDs those are in `MovedAccounts`, and nobody else's files are touched. A backup of the database from before that points to the deleted ones, so run it again after restoring one.
 

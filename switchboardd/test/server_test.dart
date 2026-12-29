@@ -15,6 +15,7 @@ import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/audit.dart';
 import 'package:switchboardd/migrations.dart';
+import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
@@ -88,6 +89,7 @@ void main() {
   late MySQLConnectionPool pool;
   late HttpServer server;
   late bool atlantisAway;
+  Future<void> Function() beforeMove = () async {};
   final client = HttpClient();
   final who = {
     "ann": (ann, "user", null),
@@ -269,7 +271,7 @@ void main() {
           "role": w.$2,
           "access": ?w.$3,
         };
-      }, onSeen: (w) => syncAccount(pool, w, vouched: {"cat"})),
+      }, onSeen: (w) => syncAccount(pool, w, beforeMove: () => beforeMove())),
     );
     server = await HttpServer.bind("127.0.0.1", 0);
     server.listen((r) => handleRequest(r, state, Auditor(pool: pool)));
@@ -397,8 +399,9 @@ void main() {
   });
 
   test("a name that somebody else still has is left to them", () async {
+    // Banned, so it isn't moved.
     who["amy"] = (uuid(5), "user", null);
-    await sql("INSERT INTO users (ID, UserName) VALUES (:id, 'amy');", {
+    await sql("INSERT INTO users (ID, UserName, AccountLevel) VALUES (:id, 'amy', 9);", {
       "id": uuid(6),
     });
     expect((await ok("amy", "GET", "/user"))['id'], uuid(5));
@@ -438,12 +441,14 @@ void main() {
     Future<List> alters(String token) async =>
         (await ok(token, "GET", "/alters"))['alters'];
 
-    test("moves for an admin, along with what is new", () async {
+    test("moves, along with what is new", () async {
       await old("dan", 100, level: 129);
       final now = uuid(110);
       // Signed in before, when it wasn't moved yet, and made something.
       who["dan"] = (now, "user", null);
+      beforeMove = () async => throw const HttpException("away");
       expect(await alters("dan"), isEmpty);
+      beforeMove = () async {};
       final made = await ok("dan", "PUT", "/alter/new", {
         "alter": {"name": "New", "parent": "00000000-0000-0000-0000-000000000000", "subid": 0},
       });
@@ -547,16 +552,26 @@ void main() {
       expect(store.files, isNot(contains("images/$now/late")));
     });
 
-    test("moves for a name that was vouched for", () async {
+    test("moves for anybody with the same name", () async {
       await old("Cat", 120);
       who["cat"] = (uuid(130), "user", null);
       expect(await alters("cat"), hasLength(1));
     });
 
     test("stays when it may be somebody else's", () async {
+      // Nobody is moved while it isn't known who was deleted, but they can
+      // sign in.
       await old("fay", 140);
       who["fay"] = (uuid(150), "user", null);
+      beforeMove = () async => throw const HttpException("away");
       expect(await alters("fay"), isEmpty);
+      // The name was free as its owner had deleted their account.
+      await old("eva", 220);
+      who["eva"] = (uuid(230), "user", null);
+      beforeMove = () => eraseAccount(pool, UUID.parse(uuid(220)));
+      expect(await alters("eva"), isEmpty);
+      expect((await ok("eva", "GET", "/user"))['id'], uuid(230));
+      beforeMove = () async {};
       // Tokens for programs, whatever they may do.
       await old("gus", 160);
       who["gus"] = (uuid(170), "admin", "admin");

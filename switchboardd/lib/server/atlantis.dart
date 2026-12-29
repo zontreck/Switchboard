@@ -204,15 +204,14 @@ class Atlantis {
 ///
 /// Accounts imported into Atlantis kept their ID, so their data is found again.
 /// Whoever had an account of that name there before the import has another ID,
-/// and gets their data by [_adopt]. That goes by the name alone, and somebody
-/// else could take the name of an account that was never imported. So it is only
-/// for admins of Atlantis, who may see everyone's data anyway, and for the names
-/// in [vouched], in lower case, which whoever runs the server says are the same
-/// person in both.
+/// and gets their data by [_adopt]. That goes by the name alone: nobody can
+/// change theirs in Atlantis, so somebody else can only have it after the account
+/// was deleted. [beforeMove] has to erase those here first. If it fails, nobody
+/// is moved, and it is tried again later.
 Future<void> syncAccount(
   MySQLConnectionPool pool,
   Identity who, {
-  Set<String> vouched = const {},
+  Future<void> Function()? beforeMove,
 }) async {
   // One at a time for each account, as an app can sign in with several tokens
   // at once.
@@ -223,7 +222,7 @@ Future<void> syncAccount(
   final done = Completer<void>();
   _syncing[id] = done.future;
   try {
-    await _syncAccount(pool, who, vouched);
+    await _syncAccount(pool, who, beforeMove);
   } finally {
     _syncing.remove(id);
     done.complete();
@@ -235,7 +234,7 @@ final _syncing = <String, Future<void>>{};
 Future<void> _syncAccount(
   MySQLConnectionPool pool,
   Identity who,
-  Set<String> vouched,
+  Future<void> Function()? beforeMove,
 ) async {
   final id = who.id.toString();
   final res = await pool.execute(
@@ -255,18 +254,21 @@ Future<void> _syncAccount(
     final current = res.rows.first.colByName('UserName');
     if (current?.toString() == who.username) return;
   }
+  final others = await pool.execute(
+    "SELECT 1 FROM `users` WHERE `UserName` = :name AND `ID` <> :id LIMIT 1;",
+    {"id": id, "name": who.username},
+  );
   // Not for personal tokens, which may be in the hands of a program.
-  if (!who.personal &&
-      (who.isAdmin || vouched.contains(who.username.toLowerCase()))) {
+  if (others.rows.isNotEmpty && !who.personal) {
     try {
+      await beforeMove?.call();
       if (await _adopt(pool, who)) return;
     } catch (e) {
       // Nothing was changed. They can still sign in, and it is tried again.
       print("[ERR] The old account of $id could not be moved: $e");
     }
   }
-  // Somebody else may still have the name here: an old account that wasn't
-  // imported into Atlantis. That one keeps it, and nothing is mixed up, since
+  // An account that wasn't moved keeps the name, and nothing is mixed up, since
   // everything goes by ID.
   final named = await pool.execute(
     "UPDATE IGNORE `users` SET `UserName` = :name WHERE `ID` = :id;",
@@ -275,8 +277,8 @@ Future<void> _syncAccount(
   if (named.affectedRows == BigInt.zero && _toldAbout.add(id)) {
     print(
       "[WARN] ${who.username} is $id in Atlantis, but another account here has "
-      "that name, and was not moved. If both are the same person, add the name "
-      "to MOVE_ACCOUNTS, start the server again, and let them sign in.",
+      "that name, and was not moved. "
+      "${who.personal ? "That happens once they sign in to the app." : "See above for why, or README.md."}",
     );
   }
 }
@@ -342,7 +344,8 @@ Future<bool> _adopt(MySQLConnectionPool pool, Identity who) async {
       "AND c.`TABLE_NAME` IN ('FoldersBefore0009', 'FolderEntriesBefore0009');",
     );
     for (final t in tables.rows) {
-      final table = dbString(t.colByName('t')), column = dbString(t.colByName('c'));
+      final table = dbString(t.colByName('t')),
+          column = dbString(t.colByName('c'));
       // There is one row of these for each person, and the newer one stays.
       final ignore = table == "PushSettings" ? "IGNORE " : "";
       await conn.execute(

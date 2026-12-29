@@ -142,18 +142,21 @@ Future<void> main(List<String> arguments) async {
 
   final product = _orElse(env['ATLANTIS_PRODUCT'], "switchboard");
   final push = PushConfig.fromEnvironment(env);
-  final vouched = {
-    for (final name in (env['MOVE_ACCOUNTS'] ?? "").split(","))
-      if (name.trim().isNotEmpty) name.trim().toLowerCase(),
-  };
+  late final Atlantis atlantis;
+  atlantis = Atlantis.http(
+    url: Uri.parse(atlantisUrl),
+    serverToken: atlantisToken,
+    product: product,
+    onSeen: (who) => syncAccount(
+      conn,
+      who,
+      // So that nobody gets what belonged to a deleted account of that name.
+      beforeMove: () => eraseDeletedAccounts(conn, atlantis),
+    ),
+  );
   final state = ServerState(
     pool: conn,
-    atlantis: Atlantis.http(
-      url: Uri.parse(atlantisUrl),
-      serverToken: atlantisToken,
-      product: product,
-      onSeen: (who) => syncAccount(conn, who, vouched: vouched),
-    ),
+    atlantis: atlantis,
     cdnUrl: cdnUrl,
     push: push,
   );
