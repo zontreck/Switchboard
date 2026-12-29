@@ -72,6 +72,10 @@ class _AccountPageState extends State<AccountPage> {
   /// The folder or tag that is shown.
   String? _group;
 
+  /// Where the last move between folders went: 1 is into one, -1 out of one,
+  /// and 0 to somewhere else.
+  int _step = 0;
+
   /// The alter next to the grid.
   String? _selected;
 
@@ -111,7 +115,7 @@ class _AccountPageState extends State<AccountPage> {
         _singlet = singlet;
         _system = system;
         _error = null;
-        if (system.organization.find(_group) == null) _group = null;
+        if (system.organization.find(_group) == null) _moveTo(null);
         if (singlet) _tab = _Tab.alters;
       });
     } catch (e) {
@@ -204,9 +208,61 @@ class _AccountPageState extends State<AccountPage> {
 
   ListOptions get _options => ListOptions.chosen();
 
+  /// Changes the folder, and remembers which way that was, for [_slide].
+  void _moveTo(String? group) {
+    if (group == _group) return;
+    bool above(String? top, String? id) =>
+        top == null ||
+        (_system?.organization.path(id).any((g) => g.id == top) ?? false);
+    _step = above(_group, group)
+        ? 1
+        : above(group, _group)
+        ? -1
+        : 0;
+    _group = group;
+  }
+
+  /// Slides what is in one folder away while that of the next comes in: from
+  /// the right on the way in, and from the left on the way out.
+  Widget _slide(Widget child) {
+    final here = ValueKey(_group);
+    final step = _step.toDouble();
+    return ClipRect(
+      // Other tabs come right away.
+      key: ValueKey(_tab),
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final p in previous) IgnorePointer(child: p),
+            ?current,
+          ],
+        ),
+        transitionBuilder: (child, animation) => FadeTransition(
+          // The old one is nearly gone when the new one shows, or their texts
+          // would be on top of each other.
+          opacity: animation.drive(CurveTween(curve: const Interval(.4, 1))),
+          child: SlideTransition(
+            position: Tween(
+              begin: Offset((child.key == here ? step : -step) * .35, 0),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        ),
+        child: KeyedSubtree(key: here, child: child),
+      ),
+    );
+  }
+
   /// Goes into a folder or tag, or to the top.
   void _enter(String? group) => setState(() {
-    _group = group;
+    _moveTo(group);
     _arranging = false;
     // What was searched for is found now.
     _search.clear();
@@ -216,13 +272,32 @@ class _AccountPageState extends State<AccountPage> {
   bool get _inFolder =>
       _tab == _Tab.alters && _group != null && _options.folders;
 
-  void _up() {
+  /// The folder that this one is in, or null at the top.
+  AlterGroup? get _above {
     final path = _system?.organization.path(_group) ?? const [];
-    _enter(path.length > 1 ? path[path.length - 2].id : null);
+    return path.length > 1 ? path[path.length - 2] : null;
   }
 
-  /// Where in the folders this is, to go back to any of them.
-  Widget _path() {
+  void _up() => _enter(_above?.id);
+
+  /// Out of this folder, near the thumb.
+  Widget _upButton() => FloatingActionButton.extended(
+    key: ValueKey(_group),
+    // Two of these are there while one replaces the other.
+    heroTag: null,
+    tooltip: "Up a level",
+    onPressed: _up,
+    icon: const Icon(Icons.arrow_back),
+    label: Text(
+      _above?.name ?? "Everyone",
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+
+  /// Where in the folders this is, to go back to any of them. Phones have
+  /// [_upButton] instead of [arrow].
+  Widget _path({bool arrow = false}) {
     final all = _system!.organization;
     if (all.folders.isEmpty && all.tags.isEmpty) return const SizedBox();
     final path = all.path(_group);
@@ -249,22 +324,34 @@ class _AccountPageState extends State<AccountPage> {
       explicitChildNodes: true,
       child: SizedBox(
         height: 44,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: SingleChildScrollView(
-            // The end of a long path is what matters.
+        child: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          child: Align(
             key: ValueKey(_group),
-            scrollDirection: Axis.horizontal,
-            reverse: true,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                step(Icons.home, null, "Everyone", null),
-                for (final g in path) ...[
-                  const Icon(Icons.chevron_right, size: 18),
-                  step(groupIcon(g), groupColor(g), g.name, g.id),
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              // The end of a long path is what matters.
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  if (arrow && path.isNotEmpty)
+                    IconButton(
+                      tooltip: "Up a level",
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _up,
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  step(Icons.home, null, "Everyone", null),
+                  for (final g in path) ...[
+                    const Icon(Icons.chevron_right, size: 18),
+                    step(groupIcon(g), groupColor(g), g.name, g.id),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -711,16 +798,39 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ),
         ),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         floatingActionButton:
             _tab == _Tab.alters &&
                 !_arranging &&
                 notReady == null &&
-                shown.isNotEmpty &&
+                (shown.isNotEmpty || _inFolder) &&
                 !_singlet
-            ? FloatingActionButton(
-                tooltip: "Add an alter",
-                onPressed: _add,
-                child: const Icon(Icons.add),
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        heightFactor: 1,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          layoutBuilder: (current, previous) => Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [...previous, ?current],
+                          ),
+                          child: _inFolder ? _upButton() : const SizedBox(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    FloatingActionButton(
+                      tooltip: "Add an alter",
+                      onPressed: _add,
+                      child: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
               )
             : null,
         bottomNavigationBar: _singlet ? null : _bottomBar(),
@@ -736,7 +846,7 @@ class _AccountPageState extends State<AccountPage> {
                   Expanded(
                     child: _arranging && _canArrange
                         ? _arrangeList(_inOrder)
-                        : _swipeList(shown),
+                        : _slide(_swipeList(shown)),
                   ),
                 ],
               ),
@@ -795,7 +905,7 @@ class _AccountPageState extends State<AccountPage> {
                 showCheckmark: false,
                 label: Text(g?.name ?? "Everyone"),
                 selected: _group == g?.id,
-                onSelected: (_) => setState(() => _group = g?.id),
+                onSelected: (_) => setState(() => _moveTo(g?.id)),
               ),
             ),
         ],
@@ -808,6 +918,8 @@ class _AccountPageState extends State<AccountPage> {
     child: shown.isEmpty
         ? ListView(children: [const SizedBox(height: 80), _nobody()])
         : ListView.builder(
+            // Where it was scrolled to is still there on the way back.
+            key: PageStorageKey("$_tab $_group"),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
             itemCount: shown.length,
@@ -981,14 +1093,14 @@ class _AccountPageState extends State<AccountPage> {
                       if (notReady == null &&
                           _tab == _Tab.alters &&
                           _options.folders)
-                        _path(),
+                        _path(arrow: true),
                       Expanded(
                         child:
                             notReady ??
                             switch (_tab) {
                               _Tab.history => _history(),
                               _Tab.journal => _journal,
-                              _ => _grid(shown),
+                              _ => _slide(_grid(shown)),
                             },
                       ),
                     ],
@@ -1087,7 +1199,7 @@ class _AccountPageState extends State<AccountPage> {
         selected: over || _tab == _Tab.alters && _group == g.id,
         onTap: () {
           _goTo(_Tab.alters);
-          setState(() => _group = g.id);
+          setState(() => _moveTo(g.id));
         },
       ),
     );
@@ -1117,7 +1229,7 @@ class _AccountPageState extends State<AccountPage> {
                           _tab == t && (t != _Tab.alters || _group == null),
                       onTap: () {
                         _goTo(t);
-                        setState(() => _group = null);
+                        setState(() => _moveTo(null));
                       },
                     ),
                   title("FOLDERS"),
@@ -1171,6 +1283,7 @@ class _AccountPageState extends State<AccountPage> {
     if (shown.isEmpty) return _nobody();
     final arrange = _canArrange;
     return GridView.builder(
+      key: PageStorageKey("$_tab $_group"),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 380,

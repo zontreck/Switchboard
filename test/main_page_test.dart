@@ -163,6 +163,54 @@ void main() {
     expect(step("Garden house"), findsNothing);
   });
 
+  testWidgets("a button goes up a level, and the list slides", (tester) async {
+    await open(tester, phone);
+    final up = find.byTooltip("Up a level");
+    double x(String text) => tester.getCenter(find.text(text)).dx;
+    expect(up, findsNothing);
+    final still = x("Wren");
+    await tester.tap(find.text("Garden house"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // The next one comes from the right, while the old one leaves.
+    final wren = find.text("Wren");
+    expect(wren, findsNWidgets(2));
+    expect(tester.getCenter(wren.first).dx, lessThan(still));
+    expect(tester.getCenter(wren.last).dx, greaterThan(still));
+    await tester.pumpAndSettle();
+    expect(x("Wren"), still);
+    final add = tester.getRect(find.byTooltip("Add an alter"));
+    expect(add.top, greaterThan(phone.height * .75));
+    expect(tester.getRect(up).center.dy, closeTo(add.center.dy, 1));
+
+    await tester.tap(find.text("Greenhouse"));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: up, matching: find.text("Garden house")),
+      findsOneWidget,
+    );
+    await tester.tap(up);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(x("Juniper"), lessThan(still));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: up, matching: find.text("Everyone")),
+      findsOneWidget,
+    );
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(up, findsNothing);
+
+    // Also out of an empty one.
+    await tester.tap(find.text("little"));
+    await tester.pumpAndSettle();
+    expect(find.text("Nobody is in here."), findsOneWidget);
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(find.text("Garden house"), findsOneWidget);
+  });
+
   testWidgets("folders and tags can be buttons as before", (tester) async {
     await open(tester, phone);
     expect(find.byType(ChoiceChip), findsNothing);
