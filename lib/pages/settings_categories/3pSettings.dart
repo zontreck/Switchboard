@@ -5,6 +5,7 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/backup.dart';
 import 'package:switchboard/dart/codecs/any_format.dart';
 import 'package:switchboard/dart/codecs/switchboard_format.dart';
+import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/file_picker.dart';
 import 'package:switchboard/globalHelpers.dart';
@@ -26,35 +27,49 @@ class ThirdPartyImport extends StatefulWidget {
 class _3p extends State<ThirdPartyImport> {
   ImportFile? _file;
 
-  /// While something is going on: what, and how far along it is.
-  (String, double?)? _busy;
+  /// While something is going on.
+  Job? _busy;
 
-  void _progress(String text, [double? done]) {
-    if (mounted) setState(() => _busy = (text, done));
-  }
-
-  /// Shows what [job] answers, or what went wrong.
-  Future<void> _run(Future<String?> Function() job) async {
+  /// Shows what [work] answers, or what went wrong.
+  Future<void> _run(
+    List<String> plan,
+    Future<String?> Function(Job job) work,
+  ) async {
     if (_busy != null) return;
+    final job = Job(plan);
+    setState(() => _busy = job);
     String? message;
     try {
-      message = await job();
+      message = await work(job);
     } catch (e) {
       message = e is FormatException ? e.message : explain(e);
     }
+    job.dispose();
     if (!mounted) return;
     setState(() => _busy = null);
     if (message != null) showMessage(context, message);
   }
 
-  Future<void> _choose() => _run(() async {
-    final bytes = await widget.open();
-    if (bytes == null) return null;
-    _progress("Reading the file");
-    _file = null;
-    _file = await Backup.decode(bytes);
-    return null;
-  });
+  Future<void> _choose() async {
+    final Uint8List? bytes;
+    try {
+      bytes = await widget.open();
+    } catch (_) {
+      if (mounted) showMessage(context, "This file can't be opened.");
+      return;
+    }
+    if (bytes == null || !mounted) return;
+    await _run(["Reading the file"], (job) async {
+      _file = null;
+      _file = await job.step("Reading the file", (step) {
+        step.update(
+          "${fileSize(bytes!.length)}, finding out which app it is from",
+        );
+        return Backup.decode(bytes);
+      });
+      return null;
+    });
+  }
 
   Future<void> _import({required bool replace}) async {
     final file = _file!;
@@ -77,23 +92,26 @@ class _3p extends State<ThirdPartyImport> {
         )) {
       return;
     }
-    await _run(
-      () => switch (file) {
-        SwitchboardImport(:final data) => _switchboard(data, replace),
-        OtherImport(:final data) => _other(
-          OctoconMigrationArguments(data: data),
-          replace,
-        ),
-      },
-    );
+    switch (file) {
+      case SwitchboardImport(:final data):
+        await _run(
+          Backup.writeSteps(data),
+          (job) => _switchboard(data, replace, job),
+        );
+      case OtherImport(:final data):
+        await _run(
+          [if (replace) "Deleting what is there"],
+          (job) => _other(OctoconMigrationArguments(data: data), replace, job),
+        );
+    }
   }
 
-  Future<String?> _switchboard(SwitchboardFormat file, bool replace) async {
-    final result = await Backup.write(
-      file,
-      replace: replace,
-      progress: _progress,
-    );
+  Future<String?> _switchboard(
+    SwitchboardFormat file,
+    bool replace,
+    Job job,
+  ) async {
+    final result = await Backup.write(file, job, replace: replace);
     _file = null;
     final added = [
       for (final (kind, one) in const [
@@ -113,10 +131,16 @@ class _3p extends State<ThirdPartyImport> {
         : "$text ${howMany(result.badImages, "image")} couldn't be read.";
   }
 
-  Future<String?> _other(OctoconMigrationArguments file, bool replace) async {
+  Future<String?> _other(
+    OctoconMigrationArguments file,
+    bool replace,
+    Job job,
+  ) async {
     if (replace) {
-      _progress("Deleting what is there");
-      final reply = await NetworkInterface.wipeAccount();
+      final reply = await job.step(
+        "Deleting what is there",
+        (_) => NetworkInterface.wipeAccount(),
+      );
       if (!reply.success) {
         throw Exception("Nothing was imported (${reply.reason}).");
       }
@@ -147,7 +171,9 @@ class _3p extends State<ThirdPartyImport> {
       ),
       howMany(data.count("folders"), "folder"),
       howMany(data.count("tags"), "tag"),
-      howMany(data.images.length, "image"),
+      howMany(data.embedded.length, "image"),
+      if (data.images.length - data.embedded.length case final n when n > 0)
+        howMany(n, "link to an image", "links to images"),
     ].join(", "),
     OtherImport(:final data) => [
       howMany(data.alters.length, "alter"),
@@ -159,10 +185,12 @@ class _3p extends State<ThirdPartyImport> {
 
   String? _warning(ImportFile file) => switch (file) {
     SwitchboardImport(:final data)
-        when data.images.isEmpty &&
-            data.userID != MemoryState.A.currentUser.ID.toString() =>
-      "This is from another account, and its images aren't in the file. They "
-          "are only shown for as long as that account keeps them.",
+        when data.userID != MemoryState.A.currentUser.ID.toString() &&
+            (data.images.isEmpty ||
+                data.images.length > data.embedded.length) =>
+      "This is from another account, and not all of its images are in the "
+          "file. Those are only shown for as long as that account keeps them. "
+          "To copy them, export again with the avatars and images in the file.",
     SwitchboardImport() => null,
     OtherImport(app: "Octocon") =>
       "Only a full export has the front history. Importing the same file "
@@ -180,6 +208,27 @@ class _3p extends State<ThirdPartyImport> {
       children: [
         Text(_contents(file)),
         if (_warning(file) case final text?) Text(text),
+        if (file case OtherImport(
+          :final app,
+          :final lostAvatars,
+        ) when app == "Octocon" || lostAvatars > 0)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Icon(
+                Icons.warning_amber,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              Expanded(
+                child: Text(
+                  "Avatars from Octocon can't be imported, as the server they "
+                  "were on is permanently offline."
+                  "${lostAvatars == 0 ? "" : " ${howMany(lostAvatars, "alter")} will have none until you upload one."}",
+                ),
+              ),
+            ],
+          ),
         Wrap(
           spacing: 8,
           runSpacing: 8,

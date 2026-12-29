@@ -19,13 +19,15 @@ import 'package:libac_dart/nbt/impl/StringTag.dart';
 import 'package:libac_dart/utils/uuid/NbtUUID.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 
-/// An image within an export.
+/// An image within an export, or only where it is.
 class ExportImage {
   /// `avatars` or `images`, as on the CDN.
   final String collection;
   final String name;
-  final Uint8List bytes;
-  ExportImage(this.collection, this.name, this.bytes);
+
+  /// Null if only its address is in the file.
+  final Uint8List? bytes;
+  ExportImage(this.collection, this.name, [this.bytes]);
 
   static const collections = ["avatars", "images"];
   static final _name = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
@@ -56,7 +58,11 @@ class ExportImage {
 ///     fronting  [{alter, start, end}], where an end of 0 is still in front
 ///     folders   [{id, name, color, desc, parent, alters}]
 ///     tags      [{id, name, color, alters}]
-///     images    [{collection, name, data}], in base64
+///     images    [{collection, name, url, data}], where data is base64, and is
+///               only there if the person wanted the images in the file
+///
+/// An avatar or banner is an address, or empty. In early files, it can also be
+/// the name of one of the images.
 ///
 /// Lists are in the order that the person gave them. Add to this, but don't
 /// change what is there: old files have to stay readable.
@@ -67,6 +73,8 @@ class SwitchboardFormat {
   static const int _mostUnpacked = 1 << 30;
 
   final Map<String, dynamic> data;
+
+  /// All that the person had, whether anything uses them or not.
   final List<ExportImage> images;
 
   SwitchboardFormat(this.data, [this.images = const []]);
@@ -76,6 +84,7 @@ class SwitchboardFormat {
   String get userID => data['user']['id'] as String;
   String get userName => data['user']['name'] as String;
   String get cdn => data['cdn'] as String;
+  Iterable<ExportImage> get embedded => images.where((i) => i.bytes != null);
   int count(String kind) => (data[kind] as List).length;
 
   /// Reads either kind of file. Throws a [FormatException] that can be shown to
@@ -109,7 +118,11 @@ class SwitchboardFormat {
     final images = js.remove('images') as List? ?? const [];
     return SwitchboardFormat(js, [
       for (final i in images)
-        ExportImage(i['collection'], i['name'], base64.decode(i['data'])),
+        ExportImage(
+          i['collection'],
+          i['name'],
+          i['data'] == null ? null : base64.decode(i['data']),
+        ),
     ]);
   }
 
@@ -141,7 +154,8 @@ class SwitchboardFormat {
         {
           "collection": i.collection,
           "name": i.name,
-          "data": base64.encode(i.bytes),
+          "url": "$cdn/files/${i.collection}/$userID/${i.name}",
+          if (i.bytes case final bytes?) "data": base64.encode(bytes),
         },
     ],
   }).asBytes;
@@ -263,15 +277,19 @@ class _NbtWriter {
         final n => IntTag.valueOf(n),
       };
 
-  /// One's own images are five numbers: the collection, and the ID.
+  /// One's own images are five numbers, and the last four are the ID. The first
+  /// is 0 for an avatar, 2 for another image, and 1 for only the name of that.
   Tag? _image(String image) {
     if (_uuid.hasMatch(image)) {
       return IntArrayTag.valueOf([1, ..._ints(image)]);
     }
-    final start = "${format.cdn}/files/avatars/${format.userID}/";
-    if (image.startsWith(start) &&
-        _uuid.hasMatch(image.substring(start.length))) {
-      return IntArrayTag.valueOf([0, ..._ints(image.substring(start.length))]);
+    for (final (kind, collection) in const [(0, "avatars"), (2, "images")]) {
+      final start = "${format.cdn}/files/$collection/${format.userID}/";
+      if (!image.startsWith(start)) continue;
+      final name = image.substring(start.length);
+      if (_uuid.hasMatch(name)) {
+        return IntArrayTag.valueOf([kind, ..._ints(name)]);
+      }
     }
     return _textOrNone(image);
   }
@@ -358,7 +376,7 @@ class _NbtWriter {
           _compound({
             "Collection": StringTag.valueOf(i.collection),
             "Name": StringTag.valueOf(i.name),
-            "Data": _Bytes(i.bytes),
+            "Data": i.bytes == null ? null : _Bytes(i.bytes!),
           }),
       ]),
     })..setKey("Switchboard");
@@ -406,7 +424,12 @@ class _NbtReader {
   static String _image(Tag? tag, String cdn, String user) {
     if (tag is! IntArrayTag) return _text(tag);
     final id = _idOf(tag.value.sublist(1));
-    return tag.value[0] == 1 ? id : "$cdn/files/avatars/$user/$id";
+    return switch (tag.value[0]) {
+      0 => "$cdn/files/avatars/$user/$id",
+      1 => id,
+      2 => "$cdn/files/images/$user/$id",
+      _ => throw const FormatException(),
+    };
   }
 
   /// Images are read straight from the file. As tags, they would take eight
@@ -426,7 +449,7 @@ class _NbtReader {
         return true;
       });
       images.add(
-        ExportImage(_text(rest["Collection"]), _text(rest["Name"]), bytes!),
+        ExportImage(_text(rest["Collection"]), _text(rest["Name"]), bytes),
       );
     }
     return images;

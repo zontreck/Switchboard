@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:markdown_widget/markdown_widget.dart';
+import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/elements.dart';
@@ -213,7 +214,10 @@ class AlterProfile extends StatelessWidget {
       case ServerFieldType.Markdown:
       case ServerFieldType.Description:
         if (value is List) return null;
-        return MarkdownBlock(data: "$value", config: MarkdownConfig.darkConfig);
+        return MarkdownBlock(
+          data: withoutOctoconImages("$value"),
+          config: MarkdownConfig.darkConfig,
+        );
       case ServerFieldType.Color:
         if (value is! List || value.length != 4) return null;
         return CircleAvatar(

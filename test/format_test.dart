@@ -123,8 +123,22 @@ SwitchboardFormat example({int alters = 40, int fronts = 3000}) {
 void same(SwitchboardFormat a, SwitchboardFormat b) {
   expect(a.data, b.data);
   expect(
-    [for (final i in a.images) (i.collection, i.name, base64.encode(i.bytes))],
-    [for (final i in b.images) (i.collection, i.name, base64.encode(i.bytes))],
+    [
+      for (final i in a.images)
+        (
+          i.collection,
+          i.name,
+          i.bytes == null ? null : base64.encode(i.bytes!),
+        ),
+    ],
+    [
+      for (final i in b.images)
+        (
+          i.collection,
+          i.name,
+          i.bytes == null ? null : base64.encode(i.bytes!),
+        ),
+    ],
   );
 }
 
@@ -139,6 +153,21 @@ void main() {
     expect(SwitchboardFormat.decode(nbt).toJson(), js);
     printOnFailure("JSON ${js.length}, NBT ${nbt.length}");
     expect(nbt.length * 8, lessThan(js.length));
+  });
+
+  test("links to images take little space", () {
+    final file = example();
+    final id = UUID.v5(UUID.ZERO, "x").toString();
+    final linked = SwitchboardFormat(file.data, [
+      ExportImage("avatars", id),
+      ExportImage("images", id, Uint8List.fromList([1])),
+    ]);
+    // A banner as a link, as an ID, and somebody else's.
+    file.data["alters"][1]["banner"] = "$cdn/files/images/${file.userID}/$id";
+    file.data["alters"][2]["banner"] = id;
+    file.data["alters"][3]["banner"] = "$cdn/files/images/$id/$id";
+    same(SwitchboardFormat.decode(linked.toNbt()), linked);
+    same(SwitchboardFormat.decode(linked.toJson()), linked);
   });
 
   test("an empty system", () {

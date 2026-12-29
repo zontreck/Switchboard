@@ -8,6 +8,7 @@ import 'package:switchboard/dart/api.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/exceptions.dart';
 import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboardd/errors.dart';
@@ -53,6 +54,10 @@ class PushInfo {
   };
 }
 
+/// How many bytes of a request or its answer have gone through, and of how
+/// many, which is -1 if that isn't known.
+typedef Transferred = void Function(int bytes, int all);
+
 /// Talks to the Switchboard server. Accounts are with [Atlantis], and images
 /// with [Images].
 class NetworkInterface {
@@ -76,10 +81,13 @@ class NetworkInterface {
     Object? data,
     String? token, [
     Duration patience = const Duration(seconds: 60),
+    Transferred? onTransfer,
   ]) async {
     final reply = await dio.request<dynamic>(
       "$apiServerURL$path",
       data: data,
+      onSendProgress: data == null ? null : onTransfer,
+      onReceiveProgress: data == null ? onTransfer : null,
       options: Options(
         method: method,
         contentType: Headers.jsonContentType,
@@ -103,14 +111,15 @@ class NetworkInterface {
     String path, {
     Object? data,
     Duration patience = const Duration(seconds: 60),
+    Transferred? onTransfer,
   }) async {
     final token = await Atlantis.A.accessToken();
-    var js = await _once(method, path, data, token, patience);
+    var js = await _once(method, path, data, token, patience, onTransfer);
     // Refused before its time, such as after the server's clock was set.
     if (js['reason'] == ServerErrorCodes.error_authentication_failed &&
         token != null) {
       final other = await Atlantis.A.accessToken(not: token);
-      js = await _once(method, path, data, other, patience);
+      js = await _once(method, path, data, other, patience, onTransfer);
     }
     if (js['success'] == true) {
       MemoryState.A.lastErrorRay = "";
@@ -124,13 +133,16 @@ class NetworkInterface {
   }
 
   /// Reads something, or answers with what it was if that isn't long ago.
-  static Future<Map<String, dynamic>> _get(String path) {
+  static Future<Map<String, dynamic>> _get(
+    String path, [
+    Transferred? onTransfer,
+  ]) {
     return _locks.putIfAbsent(path, Lock.new).synchronized(() async {
       final cached = NetworkCaches.registry[path];
       if (cached != null && !cached.isStale()) {
         return cached.responseData as Map<String, dynamic>;
       }
-      final js = await _call("GET", path);
+      final js = await _call("GET", path, onTransfer: onTransfer);
       if (js['success'] == true) {
         NetworkCaches.registry[path] = NetworkCache(
           path: path,
@@ -185,10 +197,12 @@ class NetworkInterface {
   static Future<Map<String, int>> importSystem(
     Map<String, dynamic> data, {
     required bool replace,
+    Transferred? onTransfer,
   }) async {
     final js = await _call(
       "POST",
       "/import",
+      onTransfer: onTransfer,
       data: {"mode": replace ? "replace" : "merge", "data": data},
       patience: const Duration(minutes: 10),
     );
@@ -238,9 +252,13 @@ class NetworkInterface {
 
   // ----------------------------------------------------------------- alters
 
-  /// [user] is for administrators, to see somebody else's.
-  static Future<S2CAltersResponse> requestAltersList(String? user) async {
-    const count = 200;
+  /// [user] is for administrators, to see somebody else's. [onPage] is told
+  /// how many there are so far, and how many there will be.
+  static Future<S2CAltersResponse> requestAltersList(
+    String? user, {
+    void Function(int n, int all)? onPage,
+  }) async {
+    final count = onPage == null ? 200 : 50;
     final path = "/alters${user == null ? "" : "/$user"}";
     final alters = <Alter>[];
     while (true) {
@@ -250,6 +268,7 @@ class NetworkInterface {
       for (final entry in page) {
         alters.add(Alter.decode(entry));
       }
+      onPage?.call(alters.length, js['data']['total'] as int);
       if (js['data']['done'] == true || page.isEmpty) break;
     }
     return S2CAltersResponse(alters: alters);
@@ -284,6 +303,7 @@ class NetworkInterface {
   ) async {
     final uri = Uri.tryParse(url.trim());
     if (uri == null ||
+        isOctoconAddress(url) ||
         !uri.isScheme("https") && !uri.isScheme("http") && uri.data == null) {
       return null;
     }
@@ -355,10 +375,12 @@ class NetworkInterface {
   /// Retrieve all fronters from the database.
   ///
   /// [history] Whether to obtain all history or only current fronters
-  static Future<S2CFrontHistoryResponse> getFronters(bool history) async =>
-      S2CFrontHistoryResponse.fromJson(
-        await _get("/fronting?history=$history"),
-      );
+  static Future<S2CFrontHistoryResponse> getFronters(
+    bool history, {
+    Transferred? onTransfer,
+  }) async => S2CFrontHistoryResponse.fromJson(
+    await _get("/fronting?history=$history", onTransfer),
+  );
 
   static Future<S2CFrontResponse> setFronting(String alterID) async =>
       S2CFrontResponse.fromJson(

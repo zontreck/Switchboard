@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
+import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/support.dart';
 
 /// What the CDN keeps apart. Each has its own limit, see [Images.limits].
@@ -157,7 +158,10 @@ class Images {
   /// the name of one in [ImageCollection.images], or nothing. Null for
   /// nothing.
   static String? resolve(String owner, String image) {
-    if (image.isEmpty || image == "null" || image == UUID.ZERO.toString()) {
+    if (image.isEmpty ||
+        image == "null" ||
+        image == UUID.ZERO.toString() ||
+        isOctoconAddress(image)) {
       return null;
     }
     return image.startsWith("http")

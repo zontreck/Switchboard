@@ -2,6 +2,20 @@ import 'dart:convert';
 
 import 'package:switchboard/dart/globalHelpers.dart';
 
+/// Whether something was kept by Octocon. Its CDN is offline for good, so such
+/// addresses are never asked for anything.
+bool isOctoconAddress(String address) =>
+    Uri.tryParse(
+      address.trim(),
+    )?.host.split(".").any((part) => part.toLowerCase().contains("octocon")) ??
+    false;
+
+/// Markdown without the images that were kept by Octocon.
+String withoutOctoconImages(String markdown) => markdown.replaceAllMapped(
+  RegExp(r'!\[([^\]]*)\]\(\s*<?([^\s)>]+)[^)]*\)'),
+  (m) => isOctoconAddress(m[2]!) ? m[1]! : m[0]!,
+);
+
 class OctoconData {
   /// Alter List
   List<OctoconAlter> alters = [];
@@ -218,7 +232,7 @@ class OctoconAlter {
   final String description;
   final List<OctoField> fields;
   final String color;
-  final String avatarURL;
+  String avatarURL;
   final List<String> discordProxies;
   final String pronouns;
   final String proxyName;

@@ -40,9 +40,18 @@ sealed class ImportFile {
   }
 
   /// Some codecs also accept what isn't theirs, and then find nothing in it.
-  static ImportFile _other(String app, OctoconData data) => data.alters.isEmpty
-      ? throw const FormatException()
-      : OtherImport(app, data);
+  static ImportFile _other(String app, OctoconData data) {
+    if (data.alters.isEmpty) throw const FormatException();
+    // Nothing may even try to get these.
+    var lost = 0;
+    for (final alter in data.alters) {
+      if (alter.avatarURL.isEmpty) continue;
+      if (app != "Octocon" && !isOctoconAddress(alter.avatarURL)) continue;
+      alter.avatarURL = "";
+      lost++;
+    }
+    return OtherImport(app, data, lostAvatars: lost);
+  }
 }
 
 class SwitchboardImport extends ImportFile {
@@ -54,5 +63,9 @@ class SwitchboardImport extends ImportFile {
 class OtherImport extends ImportFile {
   final String app;
   final OctoconData data;
-  const OtherImport(this.app, this.data);
+
+  /// How many avatars were on Octocon's CDN, which is offline for good. They
+  /// aren't in [data].
+  final int lostAvatars;
+  const OtherImport(this.app, this.data, {this.lostAvatars = 0});
 }

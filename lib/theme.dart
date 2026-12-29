@@ -3,6 +3,7 @@ import 'package:flutter/material.dart'
     show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 
 /// Packages such as `markdown_widget` still use Flutter's own Material widgets,
@@ -349,21 +350,73 @@ String howMany(int n, String one, [String? more]) =>
 String isoDate(DateTime d) =>
     "${d.year}-${"${d.month}".padLeft(2, "0")}-${"${d.day}".padLeft(2, "0")}";
 
-/// In place of a page's content while something takes a while: what, and how
-/// far along it is, from 0 to 1, if that is known.
+/// In place of a page's content while something takes a while: every step of
+/// it, with what is going on in each.
 class Working extends StatelessWidget {
-  final (String, double?) state;
-  const Working(this.state, {super.key});
+  final Job job;
+  const Working(this.job, {super.key});
+
+  Widget _step(BuildContext context, JobStep step) {
+    final theme = Theme.of(context);
+    final faded = theme.colorScheme.onSurfaceVariant;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        switch (step.state) {
+          JobState.waiting => Icon(Icons.circle_outlined, color: faded),
+          JobState.running => Icon(
+            Icons.arrow_circle_right,
+            color: theme.colorScheme.primary,
+          ),
+          JobState.done => Icon(
+            Icons.check_circle,
+            color: theme.colorScheme.primary,
+          ),
+        },
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              Text(
+                step.title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: step.state == JobState.waiting ? faded : null,
+                ),
+              ),
+              if (step.detail.isNotEmpty)
+                Text(
+                  step.detail,
+                  style: theme.textTheme.bodySmall?.copyWith(color: faded),
+                ),
+              if (step.state == JobState.running)
+                LinearProgressIndicator(value: step.done),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Panel(
     padding: const EdgeInsets.all(24),
-    child: Column(
-      spacing: 16,
-      children: [
-        Text(state.$1, textAlign: TextAlign.center),
-        LinearProgressIndicator(value: state.$2),
-      ],
+    child: ListenableBuilder(
+      listenable: job,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          Text(
+            "${job.finished} of ${job.steps.length} steps done, "
+            "${(job.done * 100).floor()}%",
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          LinearProgressIndicator(value: job.done),
+          for (final step in job.steps) _step(context, step),
+        ],
+      ),
     ),
   );
 }

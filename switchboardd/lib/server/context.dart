@@ -109,10 +109,13 @@ class RequestContext {
 
   void sendJson(BasicResponse response, {int status = HttpStatus.ok}) {
     _markReplied();
+    final body = utf8.encode(json.encode(response.encode()));
     request.response
       ..statusCode = status
       ..headers.contentType = ContentType.json
-      ..write(json.encode(response.encode()));
+      // So that the app can show how much of it has arrived.
+      ..contentLength = body.length
+      ..add(body);
   }
 
   /// Replies with the standard envelope and an arbitrary `data` member.

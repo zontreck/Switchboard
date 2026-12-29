@@ -60,7 +60,8 @@ class SecureSessionStore implements SessionStore {
   @override
   Future<String?> read() async {
     try {
-      return await _storage.read(key: _key);
+      final token = await _storage.read(key: _key);
+      return token == null || token.isEmpty ? null : token;
     } catch (_) {
       // Unreadable, such as after restoring a backup: sign in again.
       return null;
@@ -68,9 +69,18 @@ class SecureSessionStore implements SessionStore {
   }
 
   @override
-  Future<void> write(String? refreshToken) => refreshToken == null
-      ? _storage.delete(key: _key)
-      : _storage.write(key: _key, value: refreshToken);
+  Future<void> write(String? refreshToken) async {
+    if (refreshToken != null) {
+      return _storage.write(key: _key, value: refreshToken);
+    }
+    try {
+      await _storage.delete(key: _key);
+    } catch (_) {
+      // On a Mac, only the build that made it may delete it, such as one that
+      // was signed in another way. Any may empty it.
+      await _storage.write(key: _key, value: "");
+    }
+  }
 }
 
 /// A token somebody made for a script or a bot. The secret is only there right
@@ -153,13 +163,18 @@ class Atlantis {
     },
   );
 
+  /// Forgets the session here. Atlantis is told too, but nobody has to wait for
+  /// that, or have a connection.
   Future<void> signOut() async {
     final token = _refresh;
     await _forget();
-    if (token == null) return;
+    if (token != null) unawaited(_revoke(token));
+  }
+
+  Future<void> _revoke(String token) async {
     try {
       await call("POST", "/auth/logout", body: {"refresh_token": token});
-    } on AtlantisException {
+    } catch (_) {
       // It is forgotten here, which is what matters to the person.
     }
   }
@@ -178,16 +193,22 @@ class Atlantis {
           return _access;
         }
         if (!await restore()) return null;
+        final used = _refresh;
         try {
-          await _take(
-            await call(
-              "POST",
-              "/auth/refresh",
-              body: {"refresh_token": _refresh},
-            ),
+          final tokens = await call(
+            "POST",
+            "/auth/refresh",
+            body: {"refresh_token": used},
           );
+          if (_refresh != used) {
+            // Somebody signed out meanwhile, which this must not undo.
+            unawaited(_revoke(tokens['refresh_token'] as String));
+            return _access;
+          }
+          await _take(tokens);
         } on AtlantisException catch (e) {
           if (e.status != 401 && e.status != 403) rethrow;
+          if (_refresh != used) return _access;
           await _forget();
           onSignedOut();
           return null;
@@ -207,7 +228,12 @@ class Atlantis {
     _access = null;
     _accessUntil = null;
     _refresh = null;
-    await _store.write(null);
+    try {
+      await _store.write(null);
+    } catch (e) {
+      // Atlantis is told that it is over, so what is left there is of no use.
+      print("The session couldn't be removed from this device: $e");
+    }
   }
 
   static DateTime? _expiry(String jwt) {

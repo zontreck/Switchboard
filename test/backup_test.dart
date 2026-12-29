@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,8 +10,10 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/backup.dart';
 import 'package:switchboard/dart/codecs/any_format.dart';
+import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/dart/codecs/switchboard_format.dart';
 import 'package:switchboard/dart/images.dart';
+import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/settings_categories/3pSettings.dart';
 import 'package:switchboard/pages/settings_categories/exportPage.dart';
@@ -94,42 +97,166 @@ void main() {
   });
   tearDown(() => MemoryState.A.reset());
 
-  void nothing(String _, [double? _]) {}
+  final all = {...ImageCollection.values};
   Map<String, dynamic> sent() =>
       server.calls.lastWhere((c) => c.uri.path == "/import").body
           as Map<String, dynamic>;
 
-  test("an export has everything, and an ID for each thing", () async {
-    final images = await Backup.allImages();
-    cdn.remove("images/$river/$two");
-    final (file, missing) = await Backup.read(images, nothing);
-    expect(missing, 1);
-    expect(file.images.single.bytes, gif);
+  test("an export has everything, and links to the images", () async {
+    final job = Job(Backup.readSteps({}));
+    final heard = <String>{};
+    job.addListener(() => heard.addAll([for (final s in job.steps) s.detail]));
+    final (file, missing) = await Backup.read(job);
+    expect(missing, 0);
     expect(file.userName, "river");
     expect(file.count("alters"), greaterThan(2));
     expect(file.count("folders"), greaterThan(0));
     expect(file.count("fronting"), greaterThan(0));
+    expect(server.calls.where((c) => c.uri.path.contains("/files/")), isEmpty);
+
+    // What the server has as a name only is a link too.
+    final [juniper, wren, ...] = file.data["alters"] as List;
+    expect(
+      juniper["banner"],
+      Images.urlOf(ImageCollection.images, river, "seed-banner"),
+    );
+    expect(
+      juniper["avatar"],
+      Images.urlOf(ImageCollection.images, river, "seed-av-0"),
+    );
+    expect(wren["banner"], "");
+    final js = json.decode(utf8.decode(file.toJson()));
+    expect(js["images"], [
+      {
+        "collection": "avatars",
+        "name": one,
+        "url": Images.urlOf(ImageCollection.avatars, river, one),
+      },
+      {
+        "collection": "images",
+        "name": two,
+        "url": Images.urlOf(ImageCollection.images, river, two),
+      },
+    ]);
     for (final kind in ExportKind.values) {
       final bytes = await Backup.encode(file, kind);
       final back = (await Backup.decode(bytes) as SwitchboardImport).data;
       expect(back.data, json.decode(json.encode(file.data)));
-      expect(back.images.single.bytes, gif);
+      expect(back.images, hasLength(2));
+      expect(back.embedded, isEmpty);
     }
     // Nothing that gives access to anything.
     expect(utf8.decode(file.toJson()), isNot(contains("token")));
+
+    expect(job.steps.map((s) => s.title), Backup.readSteps({}));
+    expect(job.done, 1);
+    expect(job.steps.last.detail, "1 avatar, 1 image");
+    final alters = file.count("alters");
+    expect(heard, containsAll(["$alters of $alters", "$alters alters"]));
+    expect(heard, contains(contains("bytes")), reason: "of the front history");
+  });
+
+  test(
+    "avatars and images are in the file if wanted, each by itself",
+    () async {
+      for (final c in ImageCollection.values) {
+        final job = Job();
+        final (file, missing) = await Backup.read(job, embed: {c});
+        expect(missing, 0);
+        expect(job.steps.last.title, c.title);
+        expect(job.steps.last.detail, "1 downloaded, ${gif.length} bytes");
+        for (final kind in ExportKind.values) {
+          final bytes = await Backup.encode(file, kind);
+          final back = (await Backup.decode(bytes) as SwitchboardImport).data;
+          expect(back.images, hasLength(2));
+          expect(back.embedded.single.collection, c.name);
+          expect(back.embedded.single.bytes, gif);
+        }
+      }
+    },
+  );
+
+  test("ZIP files have every image, named after whose it is", () async {
+    cdn.clear();
+    cdn["images/$river/seed-banner"] = gif;
+    cdn["images/$river/$two"] = png;
+    final system = server.answer;
+    server.answer = (c) {
+      final reply = system(c);
+      if (c.uri.path == "/alters") {
+        (reply.$2 as Map)["data"]["alters"][0]["name"] = "Zoë/🦊: x";
+      }
+      return reply;
+    };
+    final files = <String, Uint8List>{};
+    Future<bool> save(String name, Uint8List bytes, String type) async {
+      files[name] = bytes;
+      return true;
+    }
+
+    Set<String> inside() => {
+      for (final bytes in files.values)
+        for (final f in ZipDecoder().decodeBytes(bytes, verify: true).files)
+          f.name,
+    };
+    const names = {"Zoë_🦊_ x (seed-banner).gif", "$two.png"};
+
+    final result = await Backup.saveImages(
+      ImageCollection.images,
+      Job(),
+      save: save,
+    );
+    expect(result, (images: 2, files: 1, missing: 0));
+    expect(files.keys.single, matches(r"^switchboard-images-[-\d]+\.zip$"));
+    expect(inside(), names);
+
+    // Too much for one file, so there are two.
+    files.clear();
+    final job = Job(Backup.zipSteps(ImageCollection.images));
+    await Backup.saveImages(ImageCollection.images, job, save: save, most: 20);
+    expect(files.keys.map((n) => n.substring(n.length - 11)), [
+      "-1-of-2.zip",
+      "-2-of-2.zip",
+    ]);
+    expect(inside(), names);
+    expect(job.done, 1, reason: "no step of the plan is left over");
+
+    files.clear();
+    final none = await Backup.saveImages(
+      ImageCollection.avatars,
+      Job(),
+      save: save,
+    );
+    expect(none?.images, 0);
+    expect(files, isEmpty);
+  });
+
+  test("early files, where a banner was only a name, still work", () async {
+    final (file, _) = await Backup.read(Job());
+    file.data["alters"][0]["banner"] = two;
+    await Backup.write(file, Job(), replace: false);
+    expect(sent()["data"]["alters"][0]["banner"], two);
+    MemoryState.A.currentUser.ID = UUID.parse(other);
+    await Backup.write(file, Job(), replace: false);
+    expect(
+      sent()["data"]["alters"][0]["banner"],
+      Images.urlOf(ImageCollection.images, river, two),
+    );
   });
 
   test("into the same account, only lost images are uploaded", () async {
-    final (file, _) = await Backup.read(await Backup.allImages(), nothing);
+    final (file, _) = await Backup.read(Job(), embed: all);
     cdn.remove("avatars/$river/$one");
-    await Backup.write(file, replace: false, progress: nothing);
+    await Backup.write(file, Job(), replace: false);
     expect(cdn.keys, {"images/$river/$two", "avatars/$river/$one"});
     expect(sent()["mode"], "merge");
-    expect(sent()["data"], file.data);
+    // Back to names, as the server had them.
+    expect(sent()["data"]["alters"][0]["banner"], "seed-banner");
+    expect(sent()["data"]["fronting"], file.data["fronting"]);
   });
 
   test("into another account, everything refers to its own images", () async {
-    final (file, _) = await Backup.read(await Backup.allImages(), nothing);
+    final (file, _) = await Backup.read(Job(), embed: all);
     final gone = Images.urlOf(ImageCollection.images, river, "gone");
     final field = file.data["fields"][0]["id"];
     file.data["alters"][0]
@@ -148,7 +275,7 @@ void main() {
     MemoryState.A.currentUser.ID = UUID.parse(other);
 
     for (var i = 0; i < 2; i++) {
-      await Backup.write(file, replace: true, progress: nothing);
+      await Backup.write(file, Job(), replace: true);
       expect(cdn, hasLength(4), reason: "the second time finds the first");
     }
     String moved(String collection) => cdn.keys
@@ -172,20 +299,20 @@ void main() {
   });
 
   test("a broken image is left out, and the rest goes on", () async {
-    final (file, _) = await Backup.read([], nothing);
+    final (file, _) = await Backup.read(Job());
     final result = await Backup.write(
       SwitchboardFormat(file.data, [
         ExportImage("images", "broken", Uint8List.fromList([1, 2, 3])),
       ]),
+      Job(),
       replace: false,
-      progress: nothing,
     );
     expect(result.badImages, 1);
     expect(result.added, added);
   });
 
   test("nothing is sent if an image can't be uploaded", () async {
-    final (file, _) = await Backup.read(await Backup.allImages(), nothing);
+    final (file, _) = await Backup.read(Job(), embed: all);
     MemoryState.A.currentUser.ID = UUID.parse(other);
     Atlantis.A = Atlantis(
       dio: FakeServer(
@@ -198,10 +325,46 @@ void main() {
       store: MemoryStore("r"),
     );
     await expectLater(
-      Backup.write(file, replace: true, progress: nothing),
+      Backup.write(file, Job(), replace: true),
       throwsA(isA<AtlantisException>()),
     );
     expect(server.calls.where((c) => c.uri.path == "/import"), isEmpty);
+  });
+
+  test("nothing is ever asked of Octocon", () async {
+    const gone = "https://cdn.octocon.app/avatars/a.png";
+    final file =
+        await ImportFile.decode(
+              utf8.encode(
+                json.encode({
+                  "format": "ourcana",
+                  "members": [
+                    {"id": "a", "name": "Ann", "avatarUrl": gone},
+                    {
+                      "id": "b",
+                      "name": "Bo",
+                      "avatarUrl": "https://x.test/octocon.png",
+                    },
+                  ],
+                }),
+              ),
+            )
+            as OtherImport;
+    expect(file.lostAvatars, 1);
+    expect(
+      [for (final a in file.data.alters) a.avatarURL],
+      ["", "https://x.test/octocon.png"],
+    );
+    expect(
+      await NetworkInterface.migrateImage(ImageCollection.avatars, gone),
+      isNull,
+    );
+    expect(server.calls, isEmpty);
+    expect(Images.resolve(river, gone), isNull);
+    expect(
+      withoutOctoconImages('a ![me]($gone "x") ![b](https://x.test/b.png)'),
+      "a me ![b](https://x.test/b.png)",
+    );
   });
 
   group("the page", () {
@@ -258,8 +421,14 @@ void main() {
 
     testWidgets("exports, and imports that again", (tester) async {
       await open(tester, export: true);
-      expect(find.textContaining("2 images"), findsOneWidget);
+      expect(find.text("Off: the file has links to them"), findsNWidgets(2));
       await tap(tester, "Export as JSON");
+      expect(utf8.decode(saved.values.single), isNot(contains('"data":"R0lG')));
+      saved.clear();
+      await tester.tap(find.text("Put avatars into the file"));
+      await tester.pumpAndSettle();
+      await tap(tester, "Export as JSON");
+      expect(utf8.decode(saved.values.single), contains('"data":"R0lG'));
       await tap(tester, "Export for Switchboard");
       expect(saved.keys.map((n) => n.split(".").last), ["json", "nbt"]);
       expect(find.textContaining("Exported, "), findsWidgets);
@@ -268,6 +437,10 @@ void main() {
       await open(tester);
       await tap(tester, "Choose a file");
       expect(find.textContaining("river, "), findsOneWidget);
+      expect(
+        find.textContaining("1 image, 1 link to an image"),
+        findsOneWidget,
+      );
       await tap(tester, "Add what's missing");
       expect(sent()["mode"], "merge");
       expect(find.text("Add what's missing"), findsNothing);
@@ -275,6 +448,13 @@ void main() {
         find.text("Imported 3 alters, 1 front, 2 folders."),
         findsOneWidget,
       );
+    });
+
+    testWidgets("saves all avatars as a ZIP file", (tester) async {
+      await open(tester, export: true);
+      await tap(tester, "Save all avatars as ZIP");
+      expect(saved.keys.single, endsWith(".zip"));
+      expect(find.text("Saved 1 avatar."), findsOneWidget);
     });
 
     testWidgets("asks before it replaces", (tester) async {
@@ -322,7 +502,7 @@ void main() {
           "avatar_url": "",
         },
         "alters": [
-          {"id": 1, "name": "Ann"},
+          {"id": 1, "name": "Ann", "avatar_url": "https://x.test/a.png"},
         ],
         "fronts": [],
         "tags": [],
@@ -331,6 +511,11 @@ void main() {
       await open(tester);
       await tap(tester, "Choose a file");
       expect(find.text("Octocon"), findsOneWidget);
+      expect(
+        find.textContaining("Avatars from Octocon can't be imported"),
+        findsOneWidget,
+      );
+      expect(find.textContaining("1 alter will have none"), findsOneWidget);
       await tap(tester, "Add to my system");
       await tester.pumpAndSettle();
       expect(find.text("Migrating 1"), findsOneWidget);

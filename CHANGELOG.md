@@ -18,10 +18,14 @@
 - [x] Settings for the list of alters: only show alters in their folders, folders at the top, folders by name, and whoever is fronting at the top, also above the folders
 - [x] Saving an alter shows their profile, not the list
 - [x] A new page for fields: drag them into order, and choose the type when making one. It says when what is filled in won't fit a new type
-- [x] Everything can be exported as one file, with or without images: as JSON, or as compressed NBT for Switchboard itself. See `lib/dart/codecs/switchboard_format.dart` for what is in it
+- [x] Everything can be exported as one file: as JSON, or as compressed NBT for Switchboard itself. Avatars, banners and images are links to the CDN in it, or, if wanted, avatars and images can each be put into the file. See `lib/dart/codecs/switchboard_format.dart` for what is in it
+- [x] All avatars, and all other images, can be saved as ZIP files, named after the alters that use them
+- [x] Exports and imports show every step, and how far along each is
 - [x] One import for every format. It finds out by itself whether a file is from Switchboard, Octocon, Ourcana or PluralKit, and shows what is in it before anything changes. Importing a Switchboard file again only adds what is missing. Needs the server of this version
 - [x] Ourcana imports work with the newer formats too: graphs, and ZIP files with pictures. They bring custom fields and nested tags along, and something missing no longer stops them
 - [x] Long profiles can be saved: up to 1 MiB for each alter instead of 64 KiB
+- [x] Signing out works on Macs too after changing to a build that was signed in another way, and doesn't wait for Atlantis
+- [x] Avatars on Octocon's CDN, which is permanently offline, are never asked for. An import says beforehand that they can't come along
 - [x] Imports from other apps no longer get stuck without front history or tags, and no longer do some things twice
 - [x] Search by name, text, folder or `#tag`
 - [x] The app icon fills its whole shape on every system, and the desktop app is called “Switchboard” with a capital S
