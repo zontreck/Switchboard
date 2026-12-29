@@ -49,6 +49,12 @@ class _SettingsPageState extends State<SettingsPage> {
             "Liquid Glass, glow, fonts and long names",
             "/settings/appearance",
           ),
+          _link(
+            Icons.view_list,
+            "Alters list",
+            "Folders and tags, and who comes first",
+            "/settings/list",
+          ),
           if (Push.isPhone)
             _link(
               Icons.notifications,

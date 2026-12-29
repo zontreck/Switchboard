@@ -36,6 +36,16 @@ class MemoryState {
   /// How the alters are sorted: a name of [AlterSort].
   String alterSort = "custom";
 
+  /// Folders and tags as buttons above the alters, instead of among them.
+  bool groupsAsButtons = false;
+
+  /// Alters in a folder or tag are only shown in there.
+  bool hideGrouped = false;
+  bool foldersFirst = true;
+  bool foldersByName = false;
+  bool frontingFirst = false;
+  bool frontingAboveFolders = false;
+
   bool useCustomFont = false;
   String customFontFamily = "";
 
@@ -153,6 +163,15 @@ class MemoryState {
 
     if (!theme) {
       alterSort = "${js['sort'] ?? _defaults.alterSort}";
+      final list = js['list'] is Map ? js['list'] as Map : const {};
+      bool on(String name, bool usual) =>
+          list[name] is bool ? list[name] as bool : usual;
+      groupsAsButtons = on('buttons', _defaults.groupsAsButtons);
+      hideGrouped = on('hide', _defaults.hideGrouped);
+      foldersFirst = on('folders_first', _defaults.foldersFirst);
+      foldersByName = on('folders_by_name', _defaults.foldersByName);
+      frontingFirst = on('fronting_first', _defaults.frontingFirst);
+      frontingAboveFolders = on('fronting_top', _defaults.frontingAboveFolders);
     }
 
     if (js.containsKey("prideGlow")) {
@@ -365,6 +384,14 @@ class MemoryState {
 
     if (!theme) {
       js['sort'] = alterSort;
+      js['list'] = {
+        'buttons': groupsAsButtons,
+        'hide': hideGrouped,
+        'folders_first': foldersFirst,
+        'folders_by_name': foldersByName,
+        'fronting_first': frontingFirst,
+        'fronting_top': frontingAboveFolders,
+      };
     }
 
     int prideGlows = 0;

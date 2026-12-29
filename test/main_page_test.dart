@@ -8,7 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
+import 'package:switchboard/dart/organize.dart';
+import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/mainPage.dart';
+import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/pages/settings_categories/alterList.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/network.dart';
 
@@ -16,6 +20,8 @@ import 'support.dart';
 
 void main() {
   late FakeServer server;
+
+  tearDown(() => MemoryState.A.reset());
 
   Future<void> open(
     WidgetTester tester,
@@ -113,10 +119,110 @@ void main() {
 
   testWidgets("dropping a card on a tag puts it there", (tester) async {
     await open(tester, desktop);
-    await drag(tester, find.text("Echo"), find.text("little"));
-    final change = changes().single;
-    expect(change.method, "PUT");
-    expect(change.uri.path, startsWith("/tag/"));
-    expect(change.body["alters"], hasLength(1));
+    // In the sidebar, and in the list.
+    for (final place in [find.byType(ListTile), find.byType(GroupTile)]) {
+      server.calls.clear();
+      await drag(
+        tester,
+        find.text("Echo"),
+        find.descendant(of: place, matching: find.text("little")),
+      );
+      final change = changes().single;
+      expect(change.method, "PUT");
+      expect(change.uri.path, startsWith("/tag/"));
+      expect(change.body["alters"], hasLength(1));
+    }
   }, variant: onDesktop);
+
+  testWidgets("folders open, and the path and back button leave them", (
+    tester,
+  ) async {
+    await open(tester, phone);
+    final path = find.bySemanticsLabel("Where you are");
+    Finder step(String text) =>
+        find.descendant(of: path, matching: find.text(text));
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    expect(step("Everyone"), findsOneWidget);
+    await tap(find.text("Garden house"));
+    await tap(find.text("Greenhouse"));
+    expect(find.text("Pip"), findsOneWidget);
+    expect(find.text("Juniper"), findsNothing);
+    expect(step("Garden house"), findsOneWidget);
+    expect(step("Greenhouse"), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(step("Greenhouse"), findsNothing);
+    expect(find.text("Juniper"), findsOneWidget);
+    await tap(step("Everyone"));
+    expect(find.byType(GroupTile), findsWidgets);
+    expect(step("Garden house"), findsNothing);
+  });
+
+  testWidgets("folders and tags can be buttons as before", (tester) async {
+    await open(tester, phone);
+    expect(find.byType(ChoiceChip), findsNothing);
+    MemoryState.A.groupsAsButtons = true;
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, phone);
+    expect(find.byType(GroupTile), findsNothing);
+    expect(find.bySemanticsLabel("Where you are"), findsNothing);
+    expect(find.byType(ChoiceChip), findsWidgets);
+  });
+
+  testWidgets("dragging sorts everyone, also if some are hidden", (
+    tester,
+  ) async {
+    MemoryState.A.hideGrouped = true;
+    await open(tester, desktop);
+    expect(find.text("Juniper"), findsNothing);
+    // Everyone: Juniper, Wren, Atlas, Pip, Marigold, Echo, Sable, Lark
+    await drag(tester, find.text("Echo"), find.text("Marigold"));
+    final ids = changes().single.body["ids"] as List;
+    expect(ids, hasLength(8));
+    expect([ids[4], ids[5]].map((id) => "$id".substring(0, 8)), [
+      "64800d4b", "56031702", //
+    ]);
+  }, variant: onDesktop);
+
+  testWidgets("the settings are kept", (tester) async {
+    tester.view.physicalSize = phone * 2;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: getApplicationTheme(),
+        home: const AlterListSettings(),
+      ),
+    );
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    // Does nothing until they are at the top at all.
+    await tap("Also above the folders");
+    expect(MemoryState.A.frontingAboveFolders, false);
+    await tap("Whoever is fronting at the top");
+    await tap("Also above the folders");
+    await tap("Only show alters in their folders");
+    await tap("Sort folders by name");
+    MemoryState.A.reset();
+    expect(ListOptions.chosen().frontingFirst, false);
+    await getAppSettings();
+    final o = ListOptions.chosen();
+    expect([
+      o.folders,
+      o.hideGrouped,
+      o.foldersFirst,
+      o.foldersByName,
+    ], everyElement(true));
+    expect([o.frontingFirst, o.frontingAboveFolders], [true, true]);
+  });
 }

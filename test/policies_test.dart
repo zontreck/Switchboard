@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/policyPages.dart';
+import 'package:switchboard/theme.dart';
 
 void main() {
   testWidgets("the app shows its own policies", (tester) async {
@@ -13,7 +14,13 @@ void main() {
       (const PrivacyPolicyPage(), privacy),
     ]) {
       expect(text, contains("privacy@systemswitchboard.com"));
-      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: page));
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          localizationsDelegates: widgetPackages,
+          home: page,
+        ),
+      );
       // Reading the file takes real time.
       await tester.runAsync(
         () => Future.delayed(const Duration(milliseconds: 200)),

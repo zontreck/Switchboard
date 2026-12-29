@@ -1,6 +1,13 @@
+import 'package:flutter/material.dart'
+    as flutter
+    show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/MemoryState.dart';
+
+/// Packages such as `markdown_widget` still use Flutter's own Material widgets,
+/// which don't find the texts of `material_ui`.
+const widgetPackages = [flutter.DefaultMaterialLocalizations.delegate];
 
 /// Everything rounded in the app uses this.
 const double RADIUS = 16;

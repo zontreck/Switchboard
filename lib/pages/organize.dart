@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/elements.dart';
@@ -14,6 +15,82 @@ Color? groupColor(AlterGroup group) {
 
 IconData groupIcon(AlterGroup group) =>
     group.kind == GroupKind.folder ? Icons.folder : Icons.label;
+
+/// A folder or tag to go into, in the list of alters.
+class GroupTile extends StatelessWidget {
+  final AlterGroup group;
+
+  /// How many folders are right inside of it.
+  final int folders;
+
+  /// Something is dragged over it.
+  final bool over;
+  final void Function() onTap;
+  const GroupTile({
+    super.key,
+    required this.group,
+    required this.onTap,
+    this.folders = 0,
+    this.over = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = MemoryState.A.roundedBorder ? RADIUS : 0.0;
+    String count(int n, String what) => "$n $what${n == 1 ? "" : "s"}";
+    return Panel(
+      radius: radius,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: over
+                ? Border.all(color: theme.colorScheme.primary, width: 2)
+                : null,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            child: Row(
+              spacing: 20,
+              children: [
+                Icon(groupIcon(group), size: 40, color: groupColor(group)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      Text(
+                        [
+                          if (folders > 0) count(folders, "folder"),
+                          count(group.alters.length, "alter"),
+                        ].join(", "),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 String kindName(GroupKind kind) => kind == GroupKind.folder ? "folder" : "tag";
 

@@ -5,6 +5,7 @@ import 'package:switchboard/pages/FirstRunPage.dart';
 import 'package:switchboard/pages/aboutPage.dart';
 import 'package:switchboard/pages/mainPage.dart';
 import 'package:switchboard/pages/editAlter.dart';
+import 'package:switchboard/pages/settings_categories/alterList.dart';
 import 'package:switchboard/pages/settings_categories/appearance.dart';
 import 'package:switchboard/pages/settings_categories/development.dart';
 import 'package:switchboard/pages/settings_categories/editFields.dart';
@@ -68,6 +69,7 @@ class _switchboard extends State<Switchboard> {
           title: "Switchboard",
           navigatorKey: navigatorKey,
           theme: getApplicationTheme(),
+          localizationsDelegates: widgetPackages,
           initialRoute: "/onboarding/0",
           routes: {
             "/onboarding/0": (ctx) => FirstRunPage(),
@@ -83,6 +85,7 @@ class _switchboard extends State<Switchboard> {
             "/settings": (ctx) => SettingsPage(),
             "/settings/font": (ctx) => FontPage(),
             "/settings/appearance": (ctx) => AppearanceSettings(),
+            "/settings/list": (ctx) => AlterListSettings(),
             "/settings/notifications": (ctx) => NotificationSettings(),
             "/settings/developer": (ctx) => DevelopmentSettings(),
             "/settings/appearance/overflow": (ctx) => TextOverflowSettings(),

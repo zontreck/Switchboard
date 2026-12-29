@@ -200,24 +200,129 @@ class _AccountPageState extends State<AccountPage> {
     _load();
   }
 
+  // --------------------------------------------------------------- browsing
+
+  ListOptions get _options => ListOptions.chosen();
+
+  /// Goes into a folder or tag, or to the top.
+  void _enter(String? group) => setState(() {
+    _group = group;
+    _arranging = false;
+    // What was searched for is found now.
+    _search.clear();
+  });
+
+  /// Whether there is somewhere to go back to from here.
+  bool get _inFolder =>
+      _tab == _Tab.alters && _group != null && _options.folders;
+
+  void _up() {
+    final path = _system?.organization.path(_group) ?? const [];
+    _enter(path.length > 1 ? path[path.length - 2].id : null);
+  }
+
+  /// Where in the folders this is, to go back to any of them.
+  Widget _path() {
+    final all = _system!.organization;
+    if (all.folders.isEmpty && all.tags.isEmpty) return const SizedBox();
+    final path = all.path(_group);
+    Widget step(IconData icon, Color? color, String text, String? id) {
+      final here = id == _group;
+      return TextButton.icon(
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+          disabledForegroundColor: Theme.of(context).colorScheme.onSurface,
+        ),
+        onPressed: here ? null : () => _enter(id),
+        icon: Icon(icon, size: 18, color: color),
+        label: Text(
+          text,
+          style: here ? const TextStyle(fontWeight: FontWeight.bold) : null,
+        ),
+      );
+    }
+
+    return Semantics(
+      label: "Where you are",
+      container: true,
+      explicitChildNodes: true,
+      child: SizedBox(
+        height: 44,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            // The end of a long path is what matters.
+            key: ValueKey(_group),
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                step(Icons.home, null, "Everyone", null),
+                for (final g in path) ...[
+                  const Icon(Icons.chevron_right, size: 18),
+                  step(groupIcon(g), groupColor(g), g.name, g.id),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A folder or tag in the list. Alters can be dropped on it.
+  Widget _groupTile(AlterGroup g) => _dropOn(
+    g,
+    (over) => GroupTile(
+      group: g,
+      folders: g.kind == GroupKind.tag
+          ? 0
+          : _system!.organization.inside(g.id).length,
+      over: over,
+      onTap: () => _enter(g.id),
+    ),
+  );
+
+  Widget _dropOn(AlterGroup g, Widget Function(bool over) child) =>
+      DragTarget<Alter>(
+        onWillAcceptWithDetails: (d) =>
+            !g.alters.contains(d.data.id.toString()),
+        onAcceptWithDetails: (d) async {
+          try {
+            await setInGroup(g, d.data.id.toString(), true);
+            if (mounted) showMessage(context, "${d.data.name} is in ${g.name}");
+          } catch (e) {
+            if (mounted) showMessage(context, explain(e));
+          }
+        },
+        builder: (_, over, _) => child(over.isNotEmpty),
+      );
+
   // ---------------------------------------------------------------- sorting
 
-  /// Whether what is shown is all there is in this place, in its own order.
-  /// Only then does it make sense to change that order.
-  bool _canArrange(List<Alter> shown) {
+  /// Everyone in this place in its own order, whatever the list shows.
+  List<Alter> get _inOrder =>
+      _system!.show(group: _group, below: !_options.folders);
+
+  /// Whether the order of this place can be changed: only if it is what is
+  /// shown, and nobody is from a folder below.
+  bool get _canArrange {
     if (_singlet ||
+        _tab != _Tab.alters ||
         _sort != AlterSort.custom ||
         _search.text.trim().isNotEmpty) {
       return false;
     }
     final group = _system!.organization.find(_group);
-    return shown.length ==
+    return _inOrder.length ==
         (group == null ? _system!.alters.length : group.alters.length);
   }
 
-  Future<void> _arrange(List<Alter> shown, int from, int to) async {
+  Future<void> _arrange(int from, int to) async {
     if (from == to) return;
-    final ids = [for (final a in shown) a.id.toString()];
+    final ids = [for (final a in _inOrder) a.id.toString()];
     ids.insert(to, ids.removeAt(from));
     final group = _system!.organization.find(_group);
     // Shown right away, and again once the server has it.
@@ -238,14 +343,22 @@ class _AccountPageState extends State<AccountPage> {
 
   // ----------------------------------------------------------------- shared
 
-  List<Alter> get _shown {
-    final all = _system!.show(
-      group: _tab == _Tab.fronting ? null : _group,
+  /// Alters, and folders and tags to go into.
+  List<Object> get _shown {
+    if (_singlet) return _system!.show().take(1).toList();
+    if (_tab == _Tab.fronting) {
+      return _system!.show(
+        query: _search.text,
+        sort: _sort,
+        frontingOnly: true,
+      );
+    }
+    return _system!.browse(
+      group: _group,
       query: _search.text,
       sort: _sort,
-      frontingOnly: _tab == _Tab.fronting,
+      options: _options,
     );
-    return _singlet ? all.take(1).toList() : all;
   }
 
   Color? _color(Alter alter) {
@@ -371,31 +484,36 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _sortButton(List<Alter> shown, {required bool phone}) =>
-      PopupMenuButton<void Function()>(
-        tooltip: "Sort",
-        icon: const Icon(Icons.sort),
-        onSelected: (action) => action(),
-        itemBuilder: (_) => [
-          for (final sort in AlterSort.values)
-            CheckedPopupMenuItem(
-              value: () => _setSort(sort),
-              checked: sort == _sort,
-              child: Text(sort.label),
-            ),
-          if (phone) ...[
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: () => setState(() => _arranging = true),
-              enabled: _canArrange(shown) && _tab == _Tab.alters,
-              child: const ListTile(
-                leading: Icon(Icons.swap_vert),
-                title: Text("Rearrange"),
-              ),
-            ),
-          ],
-        ],
-      );
+  Widget _sortButton({required bool phone}) => PopupMenuButton<void Function()>(
+    tooltip: "Sort",
+    icon: const Icon(Icons.sort),
+    onSelected: (action) => action(),
+    itemBuilder: (_) => [
+      for (final sort in AlterSort.values)
+        CheckedPopupMenuItem(
+          value: () => _setSort(sort),
+          checked: sort == _sort,
+          child: Text(sort.label),
+        ),
+      const PopupMenuDivider(),
+      if (phone)
+        PopupMenuItem(
+          value: () => setState(() => _arranging = true),
+          enabled: _canArrange,
+          child: const ListTile(
+            leading: Icon(Icons.swap_vert),
+            title: Text("Rearrange"),
+          ),
+        ),
+      PopupMenuItem(
+        value: () => _open("/settings/list"),
+        child: const ListTile(
+          leading: Icon(Icons.view_list),
+          title: Text("List settings"),
+        ),
+      ),
+    ],
+  );
 
   Widget _searchField({bool short = false}) => TextField(
     controller: _search,
@@ -547,12 +665,13 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _phone() {
     final notReady = _notReady();
-    final shown = notReady == null ? _shown : const <Alter>[];
+    final shown = notReady == null ? _shown : const <Object>[];
     final list = _tab == _Tab.alters || _tab == _Tab.fronting;
     return PopScope(
-      canPop: !_arranging,
+      canPop: !_arranging && !_inFolder,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) setState(() => _arranging = false);
+        if (popped) return;
+        _arranging ? setState(() => _arranging = false) : _up();
       },
       child: Scaffold(
         extendBody: isGlass,
@@ -569,7 +688,7 @@ class _AccountPageState extends State<AccountPage> {
                 child: const Text("Done"),
               )
             else if (_tab == _Tab.alters && !_singlet && notReady == null)
-              _sortButton(shown, phone: true),
+              _sortButton(phone: true),
           ],
         ),
         drawer: Drawer(
@@ -613,10 +732,10 @@ class _AccountPageState extends State<AccountPage> {
               _ => Column(
                 children: [
                   if (list && _tab == _Tab.alters && !_singlet && !_arranging)
-                    _chips(),
+                    _options.folders ? _path() : _chips(),
                   Expanded(
-                    child: _arranging && _canArrange(shown)
-                        ? _arrangeList(shown)
+                    child: _arranging && _canArrange
+                        ? _arrangeList(_inOrder)
                         : _swipeList(shown),
                   ),
                 ],
@@ -684,7 +803,7 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _swipeList(List<Alter> shown) => RefreshIndicator(
+  Widget _swipeList(List<Object> shown) => RefreshIndicator(
     onRefresh: _refresh,
     child: shown.isEmpty
         ? ListView(children: [const SizedBox(height: 80), _nobody()])
@@ -693,7 +812,15 @@ class _AccountPageState extends State<AccountPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
             itemCount: shown.length,
             itemBuilder: (context, i) {
-              final alter = shown[i];
+              final item = shown[i];
+              if (item is AlterGroup) {
+                return Padding(
+                  key: ValueKey(item.id),
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: _groupTile(item),
+                );
+              }
+              final alter = item as Alter;
               final fronts = _fronts(alter);
               Widget hint(Alignment side, IconData icon, String text) => Align(
                 alignment: side,
@@ -734,7 +861,7 @@ class _AccountPageState extends State<AccountPage> {
     buildDefaultDragHandles: false,
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
     itemCount: shown.length,
-    onReorderItem: (from, to) => _arrange(shown, from, to),
+    onReorderItem: _arrange,
     itemBuilder: (_, i) => ReorderableDragStartListener(
       key: ValueKey(shown[i].id.toString()),
       index: i,
@@ -808,7 +935,7 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _desktop(double width) {
     final notReady = _notReady();
-    final shown = notReady == null ? _shown : const <Alter>[];
+    final shown = notReady == null ? _shown : const <Object>[];
     final selected = notReady != null || _tab == _Tab.history
         ? null
         : _system!.alters
@@ -835,7 +962,9 @@ class _AccountPageState extends State<AccountPage> {
           key(k): () => _goTo(_Tab.values[i]),
         if (_selected != null)
           const SingleActivator(LogicalKeyboardKey.escape): () =>
-              setState(() => _selected = null),
+              setState(() => _selected = null)
+        else if (_inFolder)
+          const SingleActivator(LogicalKeyboardKey.escape): _up,
       },
       child: Focus(
         autofocus: true,
@@ -848,7 +977,11 @@ class _AccountPageState extends State<AccountPage> {
                 Expanded(
                   child: Column(
                     children: [
-                      _toolbar(shown, notReady == null),
+                      _toolbar(notReady == null),
+                      if (notReady == null &&
+                          _tab == _Tab.alters &&
+                          _options.folders)
+                        _path(),
                       Expanded(
                         child:
                             notReady ??
@@ -874,7 +1007,7 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _toolbar(List<Alter> shown, bool ready) => Padding(
+  Widget _toolbar(bool ready) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
     child: Row(
       spacing: 8,
@@ -885,7 +1018,7 @@ class _AccountPageState extends State<AccountPage> {
               : Text(_tab.label, style: Theme.of(context).textTheme.titleLarge),
         ),
         if (_tab == _Tab.alters && ready) ...[
-          _sortButton(shown, phone: false),
+          _sortButton(phone: false),
           FilledButton.icon(
             onPressed: _add,
             icon: const Icon(Icons.add),
@@ -943,23 +1076,15 @@ class _AccountPageState extends State<AccountPage> {
       ),
     );
     // Alters can be dropped on a folder or tag to put them there.
-    Widget group(AlterGroup g, [int depth = 0]) => DragTarget<Alter>(
-      onWillAcceptWithDetails: (d) => !g.alters.contains(d.data.id.toString()),
-      onAcceptWithDetails: (d) async {
-        try {
-          await setInGroup(g, d.data.id.toString(), true);
-          if (mounted) showMessage(context, "${d.data.name} is in ${g.name}");
-        } catch (e) {
-          if (mounted) showMessage(context, explain(e));
-        }
-      },
-      builder: (_, over, _) => item(
+    Widget group(AlterGroup g, [int depth = 0]) => _dropOn(
+      g,
+      (over) => item(
         icon: groupIcon(g),
         color: groupColor(g),
         text: g.name,
         indent: 14.0 * depth,
         count: "${g.alters.length}",
-        selected: over.isNotEmpty || _tab == _Tab.alters && _group == g.id,
+        selected: over || _tab == _Tab.alters && _group == g.id,
         onTap: () {
           _goTo(_Tab.alters);
           setState(() => _group = g.id);
@@ -1042,9 +1167,9 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _grid(List<Alter> shown) {
+  Widget _grid(List<Object> shown) {
     if (shown.isEmpty) return _nobody();
-    final arrange = _tab == _Tab.alters && _canArrange(shown);
+    final arrange = _canArrange;
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -1055,7 +1180,9 @@ class _AccountPageState extends State<AccountPage> {
       ),
       itemCount: shown.length,
       itemBuilder: (context, i) {
-        final alter = shown[i];
+        final item = shown[i];
+        if (item is AlterGroup) return _groupTile(item);
+        final alter = item as Alter;
         final id = alter.id.toString();
         final card = _card(
           alter,
@@ -1088,11 +1215,12 @@ class _AccountPageState extends State<AccountPage> {
               );
         return DragTarget<Alter>(
           onWillAcceptWithDetails: (d) => arrange && d.data.id.toString() != id,
-          onAcceptWithDetails: (d) => _arrange(
-            shown,
-            shown.indexWhere((a) => a.id.toString() == d.data.id.toString()),
-            i,
-          ),
+          onAcceptWithDetails: (d) {
+            final all = [for (final a in _inOrder) a.id.toString()];
+            final from = all.indexOf(d.data.id.toString());
+            final to = all.indexOf(id);
+            if (from >= 0 && to >= 0) _arrange(from, to);
+          },
           builder: (_, over, _) => AnimatedScale(
             scale: over.isEmpty ? 1 : .94,
             duration: const Duration(milliseconds: 120),

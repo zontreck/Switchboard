@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboardd/payloads.dart';
 
@@ -88,6 +89,30 @@ class Organization {
     return result;
   }
 
+  /// What is right inside of [group], or at the top: folders, and there the
+  /// tags too.
+  List<AlterGroup> inside(String? group) => group == null
+      ? [
+          for (final (f, depth) in tree())
+            if (depth == 0) f,
+          ...tags,
+        ]
+      : [
+          for (final f in folders)
+            if (f.parent == group) f,
+        ];
+
+  /// The way from the top to [group], which is the last one.
+  List<AlterGroup> path(String? group) {
+    final result = <AlterGroup>[];
+    var g = find(group);
+    while (g != null && !result.contains(g)) {
+      result.insert(0, g);
+      g = find(g.parent);
+    }
+    return result;
+  }
+
   /// [folder] and everything below it.
   Set<String> below(String folder) {
     final ids = {folder};
@@ -118,6 +143,42 @@ enum AlterSort {
 
   static AlterSort of(String? name) =>
       values.where((v) => v.name == name).firstOrNull ?? custom;
+}
+
+/// What goes where in the list of alters. The person chooses it.
+class ListOptions {
+  /// Whether folders and tags are in the list, to go into.
+  final bool folders;
+
+  /// Whether alters that are in a folder or tag are only shown in there.
+  final bool hideGrouped;
+  final bool foldersFirst;
+  final bool foldersByName;
+  final bool frontingFirst;
+
+  /// If both are first, whether whoever fronts comes before the folders.
+  final bool frontingAboveFolders;
+
+  const ListOptions({
+    this.folders = true,
+    this.hideGrouped = false,
+    this.foldersFirst = true,
+    this.foldersByName = false,
+    this.frontingFirst = false,
+    this.frontingAboveFolders = false,
+  });
+
+  factory ListOptions.chosen() {
+    final ms = MemoryState.A;
+    return ListOptions(
+      folders: !ms.groupsAsButtons,
+      hideGrouped: ms.hideGrouped,
+      foldersFirst: ms.foldersFirst,
+      foldersByName: ms.foldersByName,
+      frontingFirst: ms.frontingFirst,
+      frontingAboveFolders: ms.frontingAboveFolders,
+    );
+  }
 }
 
 /// Everything about a system that the main page shows, read at once.
@@ -173,9 +234,105 @@ class SystemData {
     return [for (final v in c) (v as num).round()];
   }
 
+  /// What the list has in [group], or at the top: each an [Alter] or an
+  /// [AlterGroup] to go into.
+  ///
+  /// With [ListOptions.folders], a folder only has what is right inside of it.
+  /// A search looks through everything below, and also finds folders and tags.
+  List<Object> browse({
+    String? group,
+    String query = "",
+    AlterSort sort = AlterSort.custom,
+    ListOptions options = const ListOptions(),
+  }) {
+    final chosen = organization.find(group);
+    final words = _words(query);
+    var found = show(
+      group: group,
+      query: query,
+      sort: sort,
+      below: !options.folders || words.isNotEmpty,
+    );
+    final folders = <AlterGroup>[];
+    if (options.folders) {
+      if (words.isEmpty) {
+        folders.addAll(organization.inside(chosen?.id));
+      } else {
+        final below = chosen == null
+            ? null
+            : (organization.below(chosen.id)..remove(chosen.id));
+        folders.addAll([
+          for (final g in [
+            for (final (f, _) in organization.tree()) f,
+            ...organization.tags,
+          ])
+            if ((below == null || below.contains(g.id)) &&
+                words.every(
+                  (w) => g.name.toLowerCase().contains(
+                    w.startsWith("#") ? w.substring(1) : w,
+                  ),
+                ))
+              g,
+        ]);
+      }
+      if (options.foldersByName) {
+        folders.sort((a, b) => _compare(a.name, b.name));
+      }
+    }
+
+    bool fronts(Alter a) => fronting.containsKey(a.id.toString());
+    if (options.folders &&
+        options.hideGrouped &&
+        chosen == null &&
+        words.isEmpty) {
+      final grouped = {
+        for (final g in [...organization.folders, ...organization.tags])
+          ...g.alters,
+      };
+      found = [
+        for (final a in found)
+          // Whoever fronts is always on top, if that was chosen.
+          if (!grouped.contains(a.id.toString()) ||
+              options.frontingFirst && fronts(a))
+            a,
+      ];
+    }
+    final first = [
+      if (options.frontingFirst)
+        for (final a in found)
+          if (fronts(a)) a,
+    ];
+    final others = [
+      for (final a in found)
+        if (!options.frontingFirst || !fronts(a)) a,
+    ];
+    if (options.foldersFirst) {
+      return options.frontingAboveFolders
+          ? [...first, ...folders, ...others]
+          : [...folders, ...first, ...others];
+    }
+    final rest = <Object>[...others, ...folders];
+    // Only names can put folders among the alters.
+    String name(Object o) => o is AlterGroup ? o.name : (o as Alter).name;
+    if (sort == AlterSort.name) {
+      rest.sort((a, b) => _compare(name(a), name(b)));
+    } else if (sort == AlterSort.nameDown) {
+      rest.sort((a, b) => _compare(name(b), name(a)));
+    }
+    return [...first, ...rest];
+  }
+
+  static int _compare(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  static List<String> _words(String query) =>
+      query.toLowerCase().split(RegExp(r'\s+'))
+        ..removeWhere((w) => w.isEmpty || w == "#");
+
   /// The alters to show, in order.
   ///
-  /// [group] is a folder, which includes those below it, or a tag. Every word
+  /// [group] is a folder, or a tag. With [below], a folder includes what is in
+  /// those below it. Every word
   /// of [query] has to be somewhere: in the name, pronouns, proxy, any text
   /// field, or the name of a folder or tag. `#word` only looks at those last.
   List<Alter> show({
@@ -183,15 +340,16 @@ class SystemData {
     String query = "",
     AlterSort sort = AlterSort.custom,
     bool frontingOnly = false,
+    bool below = true,
   }) {
     var result = alters;
     final chosen = organization.find(group);
     if (chosen != null) {
       final ids = <String>{...chosen.alters};
-      if (chosen.kind == GroupKind.folder) {
-        final below = organization.below(chosen.id);
+      if (below && chosen.kind == GroupKind.folder) {
+        final inside = organization.below(chosen.id);
         for (final f in organization.folders) {
-          if (below.contains(f.id)) ids.addAll(f.alters);
+          if (inside.contains(f.id)) ids.addAll(f.alters);
         }
       }
       final byId = {for (final a in alters) a.id.toString(): a};
@@ -203,8 +361,7 @@ class SystemData {
           if (fronting.containsKey(a.id.toString())) a,
       ];
     }
-    final words = query.toLowerCase().split(RegExp(r'\s+'))
-      ..removeWhere((w) => w.isEmpty || w == "#");
+    final words = _words(query);
     if (words.isNotEmpty) {
       result = [
         for (final a in result)
@@ -212,8 +369,7 @@ class SystemData {
       ];
     }
 
-    int byName(Alter a, Alter b) =>
-        a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    int byName(Alter a, Alter b) => _compare(a.name, b.name);
     switch (sort) {
       case AlterSort.custom:
         return result;
