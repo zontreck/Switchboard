@@ -76,6 +76,8 @@ dev_dependencies:
   flutter_launcher_icons: "^0.14.1"
   # For cli/generate_icons.dart
   image: ^4.5.0
+  # For cli/website_policies.dart
+  markdown: ^7.3.0
   flutter_test:
     sdk: flutter
 

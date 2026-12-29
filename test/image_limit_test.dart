@@ -99,7 +99,7 @@ void main() {
     support.active = tiers[1];
     expect(
       "${ImageLimitException(images)}",
-      contains("30,000 images with the Supp"),
+      contains("30,000 images with the Star"),
     );
     expect(Images.thousands(999), "999");
     expect(Images.thousands(1234567), "1,234,567");

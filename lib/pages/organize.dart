@@ -588,55 +588,57 @@ class _GroupAltersState extends State<_GroupAlters> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: CustomScrollView(
-            slivers: [
-              const SliverPadding(
-                padding: EdgeInsets.all(16),
-                sliver: SliverToBoxAdapter(
-                  child: Text("Inside. Tap to take out, drag to sort."),
+      body: BesideCamera(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: CustomScrollView(
+              slivers: [
+                const SliverPadding(
+                  padding: EdgeInsets.all(16),
+                  sliver: SliverToBoxAdapter(
+                    child: Text("Inside. Tap to take out, drag to sort."),
+                  ),
                 ),
-              ),
-              SliverReorderableList(
-                itemCount: _in.length,
-                onReorderItem: (from, to) =>
-                    setState(() => _in.insert(to, _in.removeAt(from))),
-                itemBuilder: (_, i) => Material(
-                  key: ValueKey(_in[i]),
-                  type: MaterialType.transparency,
-                  child: _row(
-                    _in[i],
-                    onTap: () => setState(() => _in.removeAt(i)),
-                    trailing: ReorderableDragStartListener(
-                      index: i,
-                      child: const Icon(Icons.drag_handle),
+                SliverReorderableList(
+                  itemCount: _in.length,
+                  onReorderItem: (from, to) =>
+                      setState(() => _in.insert(to, _in.removeAt(from))),
+                  itemBuilder: (_, i) => Material(
+                    key: ValueKey(_in[i]),
+                    type: MaterialType.transparency,
+                    child: _row(
+                      _in[i],
+                      onTap: () => setState(() => _in.removeAt(i)),
+                      trailing: ReorderableDragStartListener(
+                        index: i,
+                        child: const Icon(Icons.drag_handle),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.all(16),
-                sliver: SliverToBoxAdapter(
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      labelText: "Add alters",
-                      prefixIcon: Icon(Icons.search),
+                SliverPadding(
+                  padding: const EdgeInsets.all(16),
+                  sliver: SliverToBoxAdapter(
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        labelText: "Add alters",
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (v) => setState(() => _query = v),
                     ),
-                    onChanged: (v) => setState(() => _query = v),
                   ),
                 ),
-              ),
-              SliverList.builder(
-                itemCount: others.length,
-                itemBuilder: (_, i) => _row(
-                  others[i],
-                  onTap: () => setState(() => _in.add(others[i])),
-                  trailing: const Icon(Icons.add),
+                SliverList.builder(
+                  itemCount: others.length,
+                  itemBuilder: (_, i) => _row(
+                    others[i],
+                    onTap: () => setState(() => _in.add(others[i])),
+                    trailing: const Icon(Icons.add),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

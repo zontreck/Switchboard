@@ -234,27 +234,29 @@ class _ImagesState extends State<ImagesPage> {
           : const Icon(Icons.upload),
       label: Text(_uploading ? "Uploading…" : "Upload"),
     ),
-    body: widget.picking != null
-        ? _body()
-        : Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: SegmentedButton<ImageCollection>(
-                  segments: [
-                    for (final c in ImageCollection.values)
-                      ButtonSegment(value: c, label: Text(c.title)),
-                  ],
-                  selected: {_collection},
-                  // What is uploaded goes to the one that is shown.
-                  onSelectionChanged: _uploading
-                      ? null
-                      : (chosen) => _switchTo(chosen.single),
+    body: BesideCamera(
+      child: widget.picking != null
+          ? _body()
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: SegmentedButton<ImageCollection>(
+                    segments: [
+                      for (final c in ImageCollection.values)
+                        ButtonSegment(value: c, label: Text(c.title)),
+                    ],
+                    selected: {_collection},
+                    // What is uploaded goes to the one that is shown.
+                    onSelectionChanged: _uploading
+                        ? null
+                        : (chosen) => _switchTo(chosen.single),
+                  ),
                 ),
-              ),
-              Expanded(child: _body()),
-            ],
-          ),
+                Expanded(child: _body()),
+              ],
+            ),
+    ),
   );
 
   Widget _body() {

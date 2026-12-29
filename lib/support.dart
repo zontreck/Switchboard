@@ -11,10 +11,10 @@ import 'package:switchboard/globalHelpers.dart';
 /// $10, $20 and $40. The prices themselves are set in the stores. What they give
 /// is more images, see `Images.limits`.
 const supportTiers = {
-  "com.zontreck.switchboard.support1": "Friend",
-  "com.zontreck.switchboard.support2": "Supporter",
-  "com.zontreck.switchboard.support3": "Champion",
-  "com.zontreck.switchboard.support4": "Cornerstone",
+  "com.zontreck.switchboard.support": "Friend",
+  "com.zontreck.switchboard.support2": "Star",
+  "com.zontreck.switchboard.support3": "Supporter",
+  "com.zontreck.switchboard.support4": "Amazing",
 };
 
 /// Whether [to] is a larger tier than [from].

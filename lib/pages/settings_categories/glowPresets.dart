@@ -4,6 +4,7 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
+import 'package:switchboard/theme.dart';
 
 class GlowPresets extends StatefulWidget {
   const GlowPresets({super.key});
@@ -331,42 +332,46 @@ class _presets extends State<GlowPresets> {
           ),
         ),
       ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: GridView.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-          ),
-          itemBuilder: (bldr, index) {
-            return SizedBox(
-              height: 75,
-              child: InkWell(
-                onTap: () {
-                  if (_selectedPreset == index) {
-                    _selectedPreset = -1;
-                    presets[index].deselect();
-                  } else {
-                    _selectedPreset = index;
-                    presets[index].callback();
-                  }
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: GridView.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+            ),
+            itemBuilder: (bldr, index) {
+              return SizedBox(
+                height: 75,
+                child: InkWell(
+                  onTap: () {
+                    if (_selectedPreset == index) {
+                      _selectedPreset = -1;
+                      presets[index].deselect();
+                    } else {
+                      _selectedPreset = index;
+                      presets[index].callback();
+                    }
 
-                  sanityCheck();
-                  setState(() {
-                    MemoryState.A.glowPresetID = _selectedPreset;
-                  });
-                },
-                child: _selectedPreset == index
-                    ? GlowContainer(
-                        gradientColors: [getNavSelColor()],
-                        enableRotationAnimation:
-                            MemoryState.A.disableGlowAnimations ? false : true,
-                        child: getCard(index),
-                      )
-                    : getCard(index),
-              ),
-            );
-          },
-          itemCount: presets.length,
+                    sanityCheck();
+                    setState(() {
+                      MemoryState.A.glowPresetID = _selectedPreset;
+                    });
+                  },
+                  child: _selectedPreset == index
+                      ? GlowContainer(
+                          gradientColors: [getNavSelColor()],
+                          enableRotationAnimation:
+                              MemoryState.A.disableGlowAnimations
+                              ? false
+                              : true,
+                          child: getCard(index),
+                        )
+                      : getCard(index),
+                ),
+              );
+            },
+            itemCount: presets.length,
+          ),
         ),
       ),
     );

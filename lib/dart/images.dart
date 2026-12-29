@@ -110,7 +110,7 @@ class Images {
   /// app store, which is why this is here and not on the CDN.
   static Map<String?, int?> limits = {
     null: 7000,
-    "com.zontreck.switchboard.support1": 15000,
+    "com.zontreck.switchboard.support": 15000,
     "com.zontreck.switchboard.support2": 30000,
     "com.zontreck.switchboard.support3": 60000,
     "com.zontreck.switchboard.support4": null,

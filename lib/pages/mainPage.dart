@@ -854,23 +854,25 @@ class _AccountPageState extends State<AccountPage> {
               )
             : null,
         bottomNavigationBar: _singlet ? null : _bottomBar(),
-        body:
-            notReady ??
-            switch (_tab) {
-              _Tab.history => _history(),
-              _Tab.journal => _journal,
-              _ => Column(
-                children: [
-                  if (list && _tab == _Tab.alters && !_singlet && !_arranging)
-                    _options.folders ? _path() : _chips(),
-                  Expanded(
-                    child: _arranging && _canArrange
-                        ? _arrangeList(_inOrder)
-                        : _slide(_swipeList(shown)),
-                  ),
-                ],
-              ),
-            },
+        body: BesideCamera(
+          child:
+              notReady ??
+              switch (_tab) {
+                _Tab.history => _history(),
+                _Tab.journal => _journal,
+                _ => Column(
+                  children: [
+                    if (list && _tab == _Tab.alters && !_singlet && !_arranging)
+                      _options.folders ? _path() : _chips(),
+                    Expanded(
+                      child: _arranging && _canArrange
+                          ? _arrangeList(_inOrder)
+                          : _slide(_swipeList(shown)),
+                    ),
+                  ],
+                ),
+              },
+        ),
       ),
     );
   }
@@ -1171,28 +1173,45 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _toolbar(bool ready) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-    child: Row(
-      spacing: 8,
-      children: [
-        Expanded(
-          child: _tab == _Tab.alters
-              ? _searchField()
-              : Text(_tab.label, style: Theme.of(context).textTheme.titleLarge),
-        ),
-        if (_tab == _Tab.alters && ready) ...[
-          _sortButton(phone: false),
-          FilledButton.icon(
-            onPressed: _add,
-            icon: const Icon(Icons.add),
-            label: const Text("New alter"),
-          ),
-        ],
-        IconButton(
-          tooltip: "Refresh",
-          onPressed: _refresh,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
+    child: LayoutBuilder(
+      builder: (context, size) {
+        // Next to a profile there may be little left.
+        final tight = size.maxWidth < 400;
+        return Row(
+          spacing: tight ? 2 : 8,
+          children: [
+            Expanded(
+              child: _tab == _Tab.alters
+                  ? _searchField(short: tight)
+                  : Text(
+                      _tab.label,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+            ),
+            if (_tab == _Tab.alters && ready) ...[
+              _sortButton(phone: false),
+              if (tight)
+                IconButton.filled(
+                  tooltip: "New alter",
+                  onPressed: _add,
+                  icon: const Icon(Icons.add),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _add,
+                  icon: const Icon(Icons.add),
+                  label: const Text("New alter"),
+                ),
+            ],
+            if (!tight)
+              IconButton(
+                tooltip: "Refresh",
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+              ),
+          ],
+        );
+      },
     ),
   );
 

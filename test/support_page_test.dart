@@ -58,10 +58,12 @@ void main() {
     ]) {
       expect(find.textContaining(most), findsOneWidget);
     }
+    // Named as in the stores, smallest first.
+    expect(supportTiers.values, ["Friend", "Star", "Supporter", "Amazing"]);
     expect(find.text("Patreon"), findsNothing);
     await tester.tap(find.text("Subscribe").first);
     await tester.pumpAndSettle();
-    expect(support.chosen, ["com.zontreck.switchboard.support1"]);
+    expect(support.chosen, ["com.zontreck.switchboard.support"]);
     expect(find.text("Yours now"), findsOneWidget);
     expect(find.text("Change"), findsNWidgets(3));
     expect(find.text("Thank you for your support!"), findsOneWidget);

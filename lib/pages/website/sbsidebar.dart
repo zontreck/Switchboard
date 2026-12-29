@@ -22,7 +22,7 @@ class SBWebBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: const Color(0xff191b1c),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(
           children: [
@@ -83,6 +83,19 @@ class SBWebBar extends StatelessWidget {
               title: Text("Discord", style: sidebarStyleReg),
               onTap: () {
                 launchUrlString("https://discord.gg/gtd9JAgYVM");
+              },
+            ),
+            // Pages of their own: see cli/website_policies.dart.
+            ListTile(
+              title: Text("Privacy Policy", style: sidebarStyleReg),
+              onTap: () {
+                launchUrlString("https://systemswitchboard.com/privacy/");
+              },
+            ),
+            ListTile(
+              title: Text("Terms of Service", style: sidebarStyleReg),
+              onTap: () {
+                launchUrlString("https://systemswitchboard.com/tos/");
               },
             ),
           ],

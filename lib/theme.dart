@@ -23,6 +23,18 @@ class DarkMarkdown extends StatelessWidget {
       flutter.Theme(data: _theme, child: child);
 }
 
+/// Keeps a page out of the way of what the device shows at its sides: the camera
+/// and clock of a closed iPhone Duo, or the notch of a phone on its side. Lists
+/// still go on below the bottom.
+class BesideCamera extends StatelessWidget {
+  final Widget child;
+  const BesideCamera({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      SafeArea(top: false, bottom: false, child: child);
+}
+
 /// Everything rounded in the app uses this.
 const double RADIUS = 16;
 

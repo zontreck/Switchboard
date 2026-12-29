@@ -62,6 +62,7 @@ then
 
 	rm -rf build/web
 	flutter build web --no-wasm-dry-run -t lib/web.dart
+	dart run cli/website_policies.dart build/web
 	tar -czvf outputs/website.tgz -C build/web .
 fi
 

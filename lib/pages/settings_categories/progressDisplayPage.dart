@@ -13,6 +13,7 @@ import 'package:switchboard/sb.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:synchronized/synchronized.dart';
+import 'package:switchboard/theme.dart';
 
 class ThirdPartyMigrationProgress extends StatefulWidget {
   const ThirdPartyMigrationProgress({super.key});
@@ -295,50 +296,54 @@ class _mav extends State<MigrateAltersView> {
 
     return Scaffold(
       appBar: AppBar(title: const Text("Migrating 3rd Party Data\nAlters")),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            if (_mem.cur < _mem.max)
-              Text(
-                "We're working on your data migration...",
-                style: TextStyle(fontSize: 22),
-              ),
-
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "Currently Migrating: ${_mem.args.data.alters[_mem.cur].name}",
-                style: TextStyle(fontSize: 22),
-              ),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              AlterImage(
-                address:
-                    _mem.args.data.alters[_mem.cur].avatarURL.startsWith("http")
-                    ? _mem.args.data.alters[_mem.cur].avatarURL
-                    : null,
-                size: 175,
-              ),
-            Divider(),
-            SizedBox(height: 25),
-            Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              GlassProgressIndicator.linear(value: _mem.getProgress()),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
-                style: TextStyle(fontSize: 22),
-              ),
-            SizedBox(height: 50),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                _mem.errorMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  color: const Color.fromARGB(255, 255, 0, 0),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              if (_mem.cur < _mem.max)
+                Text(
+                  "We're working on your data migration...",
+                  style: TextStyle(fontSize: 22),
                 ),
-              ),
-          ],
+
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "Currently Migrating: ${_mem.args.data.alters[_mem.cur].name}",
+                  style: TextStyle(fontSize: 22),
+                ),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                AlterImage(
+                  address:
+                      _mem.args.data.alters[_mem.cur].avatarURL.startsWith(
+                        "http",
+                      )
+                      ? _mem.args.data.alters[_mem.cur].avatarURL
+                      : null,
+                  size: 175,
+                ),
+              Divider(),
+              SizedBox(height: 25),
+              Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                GlassProgressIndicator.linear(value: _mem.getProgress()),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
+                  style: TextStyle(fontSize: 22),
+                ),
+              SizedBox(height: 50),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  _mem.errorMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    color: const Color.fromARGB(255, 255, 0, 0),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -452,40 +457,42 @@ class _migrateFronting extends State<MigrateFrontingView> {
       appBar: AppBar(
         title: const Text("Migrating 3rd Party Data\nFronting History"),
       ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            if (_mem.cur < _mem.max)
-              Text(
-                "We're working on your data migration...",
-                style: TextStyle(fontSize: 22),
-              ),
-            Text(
-              "Your front history is being uploaded... Please be patient",
-              style: TextStyle(fontSize: 22),
-            ),
-            Divider(),
-            SizedBox(height: 25),
-            Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              GlassProgressIndicator.linear(value: _mem.getProgress()),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
-                style: TextStyle(fontSize: 22),
-              ),
-            SizedBox(height: 50),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                _mem.errorMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  color: const Color.fromARGB(255, 255, 0, 0),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              if (_mem.cur < _mem.max)
+                Text(
+                  "We're working on your data migration...",
+                  style: TextStyle(fontSize: 22),
                 ),
+              Text(
+                "Your front history is being uploaded... Please be patient",
+                style: TextStyle(fontSize: 22),
               ),
-          ],
+              Divider(),
+              SizedBox(height: 25),
+              Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                GlassProgressIndicator.linear(value: _mem.getProgress()),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
+                  style: TextStyle(fontSize: 22),
+                ),
+              SizedBox(height: 50),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  _mem.errorMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    color: const Color.fromARGB(255, 255, 0, 0),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -583,40 +590,42 @@ class _mfv extends State<MigrateFieldsView> {
       appBar: AppBar(
         title: const Text("Migrating 3rd Party Data\nCustom Data Fields"),
       ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            if (_mem.cur < _mem.max)
-              Text(
-                "We're working on your data migration...",
-                style: TextStyle(fontSize: 22),
-              ),
-            Text(
-              "Your custom fields are being uploaded... Please be patient",
-              style: TextStyle(fontSize: 22),
-            ),
-            Divider(),
-            SizedBox(height: 25),
-            Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              GlassProgressIndicator.linear(value: _mem.getProgress()),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
-                style: TextStyle(fontSize: 22),
-              ),
-            SizedBox(height: 50),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                _mem.errorMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  color: const Color.fromARGB(255, 255, 0, 0),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              if (_mem.cur < _mem.max)
+                Text(
+                  "We're working on your data migration...",
+                  style: TextStyle(fontSize: 22),
                 ),
+              Text(
+                "Your custom fields are being uploaded... Please be patient",
+                style: TextStyle(fontSize: 22),
               ),
-          ],
+              Divider(),
+              SizedBox(height: 25),
+              Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                GlassProgressIndicator.linear(value: _mem.getProgress()),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
+                  style: TextStyle(fontSize: 22),
+                ),
+              SizedBox(height: 50),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  _mem.errorMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    color: const Color.fromARGB(255, 255, 0, 0),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -747,54 +756,58 @@ class _mfdv extends State<MigrateFieldDataView> {
       appBar: AppBar(
         title: const Text("Migrating 3rd Party Data\nAlter Field Data"),
       ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            if (_mem.cur < _mem.max)
-              Text(
-                "We're working on your data migration...",
-                style: TextStyle(fontSize: 22),
-              ),
-            Text(
-              "Your custom field data per alter is being uploaded... Please be patient",
-              style: TextStyle(fontSize: 22),
-            ),
-
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "Currently Migrating: ${_mem.args.data.alters[_mem.cur].name}",
-                style: TextStyle(fontSize: 22),
-              ),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              AlterImage(
-                address:
-                    _mem.args.data.alters[_mem.cur].avatarURL.startsWith("http")
-                    ? _mem.args.data.alters[_mem.cur].avatarURL
-                    : null,
-                size: 175,
-              ),
-            Divider(),
-            SizedBox(height: 25),
-            Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              GlassProgressIndicator.linear(value: _mem.getProgress()),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
-                style: TextStyle(fontSize: 22),
-              ),
-            SizedBox(height: 50),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                _mem.errorMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  color: const Color.fromARGB(255, 255, 0, 0),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              if (_mem.cur < _mem.max)
+                Text(
+                  "We're working on your data migration...",
+                  style: TextStyle(fontSize: 22),
                 ),
+              Text(
+                "Your custom field data per alter is being uploaded... Please be patient",
+                style: TextStyle(fontSize: 22),
               ),
-          ],
+
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "Currently Migrating: ${_mem.args.data.alters[_mem.cur].name}",
+                  style: TextStyle(fontSize: 22),
+                ),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                AlterImage(
+                  address:
+                      _mem.args.data.alters[_mem.cur].avatarURL.startsWith(
+                        "http",
+                      )
+                      ? _mem.args.data.alters[_mem.cur].avatarURL
+                      : null,
+                  size: 175,
+                ),
+              Divider(),
+              SizedBox(height: 25),
+              Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                GlassProgressIndicator.linear(value: _mem.getProgress()),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
+                  style: TextStyle(fontSize: 22),
+                ),
+              SizedBox(height: 50),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  _mem.errorMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    color: const Color.fromARGB(255, 255, 0, 0),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -909,46 +922,48 @@ class _mfldr extends State<MigrateFolders> {
 
     return Scaffold(
       appBar: AppBar(title: const Text("Migrating 3rd Party Data\nTags")),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            if (_mem.cur < _mem.max)
-              Text(
-                "We're working on your data migration...",
-                style: TextStyle(fontSize: 22),
-              ),
-            Text(
-              "Your tags / folders are now being created and uploaded...\n\n> Switchboard refers to Tags a bit differently than others did. We refer to them as Folders. They currently are experimental, and function more like a filesystem than a tag. The feature can be revised and changed later.",
-              style: TextStyle(fontSize: 22),
-            ),
-
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "Currently Migrating: ${_mem.args.data.tags[_mem.cur].name}",
-                style: TextStyle(fontSize: 22),
-              ),
-            Divider(),
-            SizedBox(height: 25),
-            Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              GlassProgressIndicator.linear(value: _mem.getProgress()),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
-                style: TextStyle(fontSize: 22),
-              ),
-            SizedBox(height: 50),
-            if (_mem.cur >= 0 && _mem.cur < _mem.max)
-              Text(
-                _mem.errorMessage,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  color: const Color.fromARGB(255, 255, 0, 0),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              if (_mem.cur < _mem.max)
+                Text(
+                  "We're working on your data migration...",
+                  style: TextStyle(fontSize: 22),
                 ),
+              Text(
+                "Your tags / folders are now being created and uploaded...\n\n> Switchboard refers to Tags a bit differently than others did. We refer to them as Folders. They currently are experimental, and function more like a filesystem than a tag. The feature can be revised and changed later.",
+                style: TextStyle(fontSize: 22),
               ),
-          ],
+
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "Currently Migrating: ${_mem.args.data.tags[_mem.cur].name}",
+                  style: TextStyle(fontSize: 22),
+                ),
+              Divider(),
+              SizedBox(height: 25),
+              Text(_mem.statusMessage, style: TextStyle(fontSize: 20)),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                GlassProgressIndicator.linear(value: _mem.getProgress()),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  "${_mem.cur} / ${_mem.max} - ${_mem.getPercent()}%",
+                  style: TextStyle(fontSize: 22),
+                ),
+              SizedBox(height: 50),
+              if (_mem.cur >= 0 && _mem.cur < _mem.max)
+                Text(
+                  _mem.errorMessage,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    color: const Color.fromARGB(255, 255, 0, 0),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -973,17 +988,19 @@ class MigrateCompleteView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text("Switchboard")),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: Column(
-          children: [
-            Center(
-              child: Text(
-                "Migration Completed\n\nYou will be taken back to the main application screen shortly.",
-                style: TextStyle(fontSize: 22),
+      body: BesideCamera(
+        child: Padding(
+          padding: EdgeInsetsGeometry.all(8),
+          child: Column(
+            children: [
+              Center(
+                child: Text(
+                  "Migration Completed\n\nYou will be taken back to the main application screen shortly.",
+                  style: TextStyle(fontSize: 22),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -349,6 +349,11 @@ class _Shot {
   final double? top;
   final TargetPlatform platform;
   final double titleSize;
+
+  /// Of an iPhone Duo: the corners of the screen, and whether it is the outer
+  /// one, which has a camera in it. The clock is at the side on both.
+  final BorderRadius? duo;
+  final bool camera;
   const _Shot(
     this.folder,
     this.size,
@@ -357,6 +362,8 @@ class _Shot {
     this.platform, {
     this.top,
     this.titleSize = 0,
+    this.duo,
+    this.camera = false,
   });
 }
 
@@ -378,6 +385,31 @@ const _shots = [
     TargetPlatform.iOS,
     top: 366,
     titleSize: 102,
+  ),
+  // As the simulator has them.
+  _Shot(
+    "apple/iphone-duo-outer",
+    Size(1398, 2034),
+    Size(466, 678),
+    2.6,
+    TargetPlatform.iOS,
+    top: 212,
+    titleSize: 104,
+    duo: BorderRadius.horizontal(
+      left: Radius.circular(8),
+      right: Radius.circular(59),
+    ),
+    camera: true,
+  ),
+  _Shot(
+    "apple/iphone-duo-inner",
+    Size(2853, 2007),
+    Size(951, 669),
+    2.48,
+    TargetPlatform.iOS,
+    top: 254,
+    titleSize: 122,
+    duo: BorderRadius.all(Radius.circular(55)),
   ),
   _Shot(
     "apple/ipad-13-inch",
@@ -472,6 +504,49 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
+/// The same at the side of an iPhone Duo, where a ring shows the battery.
+class _DuoStatus extends StatelessWidget {
+  final bool camera;
+  const _DuoStatus(this.camera);
+
+  @override
+  Widget build(BuildContext context) {
+    final now = TimeOfDay.now();
+    return IgnorePointer(
+      child: Column(
+        children: [
+          SizedBox(height: camera ? 29 : 28),
+          if (camera) ...[
+            const CircleAvatar(radius: 18.5, backgroundColor: Colors.black),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            "${now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod}:"
+            "${"${now.minute}".padLeft(2, "0")}",
+            style: const TextStyle(
+              fontFamily: "CupertinoSystemText",
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+              decoration: TextDecoration.none,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 3.5),
+            ),
+            child: const Icon(Icons.wifi, size: 20, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The title bar that macOS puts above the app.
 class _TitleBar extends StatelessWidget {
   static const height = 28.0;
@@ -513,6 +588,7 @@ class _TitleBar extends StatelessWidget {
 Widget _picture(_Shot shot, _Scene scene, int seed) {
   final phone = shot.screen.width < 500;
   final padding = switch (shot.platform) {
+    _ when shot.duo != null => const EdgeInsets.only(right: 84, bottom: 34),
     TargetPlatform.iOS when phone => const EdgeInsets.only(top: 59, bottom: 34),
     TargetPlatform.iOS => const EdgeInsets.only(top: 24, bottom: 20),
     TargetPlatform.android => const EdgeInsets.only(top: 28),
@@ -538,6 +614,8 @@ Widget _picture(_Shot shot, _Scene scene, int seed) {
             localizationsDelegates: widgetPackages,
             home: scene.page,
           ),
+          if (shot.duo != null)
+            Positioned(top: 0, right: 28, child: _DuoStatus(shot.camera)),
           if (padding.top > 0)
             Positioned(
               top: 0,
@@ -556,15 +634,17 @@ Widget _picture(_Shot shot, _Scene scene, int seed) {
     height: height * shot.scale,
     child: FittedBox(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          shot.top == null
-              ? 0
-              : mac
-              ? 11
-              : phone
-              ? (shot.platform == TargetPlatform.iOS ? 50 : 22)
-              : 22,
-        ),
+        borderRadius:
+            shot.duo ??
+            BorderRadius.circular(
+              shot.top == null
+                  ? 0
+                  : mac
+                  ? 11
+                  : phone
+                  ? (shot.platform == TargetPlatform.iOS ? 50 : 22)
+                  : 22,
+            ),
         child: SizedBox(
           width: shot.screen.width,
           height: height,
@@ -603,9 +683,9 @@ Widget _picture(_Shot shot, _Scene scene, int seed) {
           left: (shot.size.width - shot.screen.width * shot.scale) / 2,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(
-                (phone ? 50 : 22) * shot.scale,
-              ),
+              borderRadius:
+                  (shot.duo ?? BorderRadius.circular(phone ? 50 : 22)) *
+                  shot.scale,
               boxShadow: const [
                 BoxShadow(
                   color: Color(0x66000000),

@@ -8,9 +8,11 @@ Flutter. The app in them is the real one, with made-up people from
 
 | Folder or file | Pixels | Upload it as |
 | --- | --- | --- |
-| `apple/iphone-6.9-inch` | 1320 × 2868 | iPhone screenshots, 6.9" |
-| `apple/iphone-6.1-to-6.3-inch` | 1206 × 2622 | iPhone screenshots, the smaller size |
-| `apple/ipad-13-inch` | 2752 × 2064 | iPad screenshots, 13" |
+| `apple/iphone-6.9-inch` | 1320 × 2868 | iPhone with Dynamic Island, large display |
+| `apple/iphone-6.1-to-6.3-inch` | 1206 × 2622 | iPhone with Dynamic Island, medium display. Needed |
+| `apple/iphone-duo-outer` | 1398 × 2034 | iPhone Duo, outer display |
+| `apple/iphone-duo-inner` | 2853 × 2007 | iPhone Duo, inner display |
+| `apple/ipad-13-inch` | 2752 × 2064 | iPad, 13" display. Needed |
 | `apple/mac` | 2880 × 1800 | Mac screenshots |
 | `apple/product-page-header.png` | 3840 × 1646 | Header of the product page |
 | `apple/search-results.png` | 3840 × 2560 | Search results |

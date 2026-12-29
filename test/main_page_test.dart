@@ -11,6 +11,7 @@ import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/pages/mainPage.dart';
 import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/pages/settings_categories/alterList.dart';
@@ -245,6 +246,31 @@ void main() {
       "64800d4b", "56031702", //
     ]);
   }, variant: onDesktop);
+
+  testWidgets("nothing is below the camera of a closed iPhone Duo", (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(right: 84, bottom: 34);
+    await open(tester, const Size(466, 678));
+    for (final card in tester.widgetList(find.byType(AlterWidget))) {
+      expect(
+        tester.getRect(find.byWidget(card)).right,
+        lessThanOrEqualTo(466 - 84),
+      );
+    }
+    expect(find.byType(AlterWidget), findsWidgets);
+  });
+
+  testWidgets("a profile fits beside the list on an open iPhone Duo", (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(right: 84, bottom: 34);
+    await open(tester, const Size(951, 669));
+    await tester.tap(find.text("Juniper"));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), null);
+    expect(find.byTooltip("New alter"), findsOneWidget);
+  });
 
   testWidgets("bullets in a description can be seen", (tester) async {
     await open(tester, const Size(390, 844));
