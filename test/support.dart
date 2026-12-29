@@ -12,7 +12,7 @@ typedef Call = ({String method, Uri uri, dynamic body, String? token});
 class FakeServer implements HttpClientAdapter {
   final calls = <Call>[];
 
-  /// The status and body to answer with.
+  /// The status and body to answer with: bytes, or what becomes JSON.
   (int, Object) Function(Call call) answer;
 
   FakeServer(this.answer);
@@ -56,6 +56,7 @@ class FakeServer implements HttpClientAdapter {
     );
     calls.add(call);
     final (status, body) = answer(call);
+    if (body is Uint8List) return ResponseBody.fromBytes(body, status);
     return ResponseBody.fromString(
       json.encode(body),
       status,

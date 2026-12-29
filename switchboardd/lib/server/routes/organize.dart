@@ -4,12 +4,13 @@ import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/routes/alter.dart' show maxAlters;
 
 const int _maxName = 255;
 const int _maxDescription = 65535;
 
 /// Most folders, and most tags, one account can have.
-const int _maxPerUser = 1000;
+const int maxGroups = 1000;
 
 /// Hard stop when walking up folders, in case of corrupt data.
 const int _maxDepth = 256;
@@ -74,7 +75,7 @@ Future<void> handleOrganize(RequestContext ctx) async {
   ctx.sendData({"folders": await load(_Kind.folder), "tags": await load(_Kind.tag)});
 }
 
-String _name(dynamic value) {
+String groupName(dynamic value) {
   final name = jsString(value)?.trim() ?? "";
   if (name.isEmpty || name.length > _maxName) {
     throw RequestError(ServerErrorCodes.error_bad_request);
@@ -82,7 +83,7 @@ String _name(dynamic value) {
   return name;
 }
 
-String _colorOf(dynamic value) {
+String groupColor(dynamic value) {
   if (value == null || value == "") return "";
   if (value is! String || !_color.hasMatch(value)) {
     throw RequestError(ServerErrorCodes.error_bad_request);
@@ -90,7 +91,7 @@ String _colorOf(dynamic value) {
   return value.toUpperCase();
 }
 
-String _descOf(dynamic value) {
+String groupDescription(dynamic value) {
   final text = value == null ? "" : jsString(value);
   if (text == null || text.length > _maxDescription) {
     throw RequestError(ServerErrorCodes.error_bad_request);
@@ -130,7 +131,7 @@ Future<List<String>> ownAlters(
   UUID user,
   dynamic value,
 ) async {
-  if (value is! List || value.length > 20000) {
+  if (value is! List || value.length > maxAlters) {
     throw RequestError(ServerErrorCodes.error_bad_request);
   }
   final ids = <String>{};
@@ -162,9 +163,9 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
     if (ctx.pathArg != "new") {
       throw RequestError(ServerErrorCodes.error_bad_request);
     }
-    final name = _name(body['name']);
-    final color = _colorOf(body['color']);
-    final desc = _descOf(body['desc']);
+    final name = groupName(body['name']);
+    final color = groupColor(body['color']);
+    final desc = groupDescription(body['desc']);
     final id = UUID.v4().toString();
     await ctx.pool.transactional((conn) async {
       final parent = isFolder
@@ -174,7 +175,7 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
         "SELECT COUNT(*) AS c, COALESCE(MAX(`SortOrder`) + 1, 0) AS next FROM `${kind.table}` WHERE `UserID` = :user;",
         {"user": user},
       );
-      if (dbInt(res.rows.first.colByName('c')) >= _maxPerUser) {
+      if (dbInt(res.rows.first.colByName('c')) >= maxGroups) {
         throw RequestError(ServerErrorCodes.error_too_many);
       }
       final values = {
@@ -214,14 +215,14 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
     switch (ctx.method) {
       case "PATCH":
         final set = <String, dynamic>{
-          if (body.containsKey('name')) 'Name': _name(body['name']),
-          if (body.containsKey('color')) 'Color': _colorOf(body['color']),
+          if (body.containsKey('name')) 'Name': groupName(body['name']),
+          if (body.containsKey('color')) 'Color': groupColor(body['color']),
           if (body.containsKey('order'))
             'SortOrder':
                 jsInt(body['order']) ??
                 (throw RequestError(ServerErrorCodes.error_bad_request)),
           if (isFolder && body.containsKey('desc'))
-            'Description': _descOf(body['desc']),
+            'Description': groupDescription(body['desc']),
           if (isFolder && body.containsKey('parent'))
             'ParentFolder': await _parentOf(
               conn,

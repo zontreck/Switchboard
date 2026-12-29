@@ -198,13 +198,15 @@ class Images {
   }
 
   /// Always under a new name, so that nobody sees an old image from a cache.
+  /// Only an import gives a [name], and never one that is taken.
   static Future<CdnImage> upload(
     ImageCollection collection,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String? name,
+  }) async {
     await _checkRoom(collection);
     final (type, file) = await _prepare(bytes);
-    final name = UUID.v4().toString().toLowerCase();
+    name ??= UUID.v4().toString().toLowerCase();
     await _call("PUT", collection, "$_me/$name", body: file, contentType: type);
     _counted(collection, 1);
     return CdnImage(

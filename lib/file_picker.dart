@@ -41,4 +41,26 @@ class FileLoader {
     );
     return file?.readAsBytes();
   }
+
+  /// Lets somebody choose any file, whatever it is called. The system's own
+  /// dialog gives access to it, so no permission is needed. Null if they
+  /// cancelled.
+  static Future<Uint8List?> open() async {
+    final file = await FilePicker.pickFile();
+    return file?.readAsBytes();
+  }
+
+  /// Lets somebody choose where to keep a file. In a browser, it goes to the
+  /// downloads. Answers with whether it was saved.
+  static Future<bool> save(
+    String name,
+    Uint8List bytes,
+    String mimeType,
+  ) async =>
+      await FilePicker.saveFile(
+        fileName: name,
+        bytes: bytes,
+        mimeType: mimeType,
+      ) !=
+      null;
 }

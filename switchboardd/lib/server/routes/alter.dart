@@ -7,12 +7,19 @@ import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/server/context.dart';
 
-/// Upper bound for the encoded per-alter field blob.
+/// Upper bound for the encoded per-alter field blob. The column could hold
+/// 16 MiB.
 const int MAX_ALTER_FIELDS_BYTES = 1024 * 1024;
 
-const int _maxName = 255;
-const int _maxProxyName = 64;
+/// Most alters one account can have an order for, or import.
+const int maxAlters = 20000;
+
+const int maxAlterName = 255;
+const int maxProxyName = 64;
 const int _maxRef = 64;
+
+/// What the column can hold.
+const int _maxProxies = 0xFFFF;
 
 /// An image: the name of one on the CDN, or an https address.
 const int _maxImage = 1024;
@@ -57,13 +64,17 @@ Uint8List _decodeFields(dynamic value) {
   }
 }
 
-String _proxiesJson(dynamic value) {
+String encodeProxies(dynamic value) {
   if (value == null) return "[]";
   if (value is! List) throw RequestError(ServerErrorCodes.error_bad_request);
-  return json.encode(value.map((e) => e.toString()).toList());
+  final proxies = json.encode(value.map((e) => e.toString()).toList());
+  if (utf8.encode(proxies).length > _maxProxies) {
+    throw RequestError(ServerErrorCodes.error_payload_too_large);
+  }
+  return proxies;
 }
 
-String? _limited(dynamic value, int max, {bool nullable = true}) {
+String? limitedText(dynamic value, int max, {bool nullable = true}) {
   if (value == null) {
     if (nullable) return null;
     throw RequestError(ServerErrorCodes.error_bad_request);
@@ -76,8 +87,8 @@ String? _limited(dynamic value, int max, {bool nullable = true}) {
 
 /// Nothing, the name of an image on the CDN, or an https address. Anything else
 /// is refused, as other people's apps and the Discord bot will load it.
-String _image(dynamic value) {
-  final image = _limited(value, _maxImage) ?? "";
+String imageReference(dynamic value) {
+  final image = limitedText(value, _maxImage) ?? "";
   if (image.isEmpty || RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(image)) {
     return image;
   }
@@ -120,14 +131,14 @@ Future<void> handleAlter(RequestContext ctx) async {
     }
 
     final alterID = UUID.v4();
-    final name = _limited(alter['name'], _maxName, nullable: false)!;
-    final avatar = _image(alter['avatar']);
-    final banner = _image(alter['banner']);
-    final parent = _limited(alter['parent'], _maxRef);
+    final name = limitedText(alter['name'], maxAlterName, nullable: false)!;
+    final avatar = imageReference(alter['avatar']);
+    final banner = imageReference(alter['banner']);
+    final parent = limitedText(alter['parent'], _maxRef);
     final subid = jsInt(alter['subid']) ?? 0;
     final fields = _decodeFields(alter['fields']);
-    final proxyName = _limited(alter['proxy_name'], _maxProxyName) ?? "";
-    final proxies = _proxiesJson(alter['proxies']);
+    final proxyName = limitedText(alter['proxy_name'], maxProxyName) ?? "";
+    final proxies = encodeProxies(alter['proxies']);
     await _checkParent(ctx, auth.id, parent);
 
     await ctx.pool.execute(
@@ -205,24 +216,24 @@ Future<void> handleAlter(RequestContext ctx) async {
             ? _decodeFields(alter['fields'])
             : dbBytes(row['Fields']);
         final name = alter.containsKey('name')
-            ? _limited(alter['name'], _maxName, nullable: false)
+            ? limitedText(alter['name'], maxAlterName, nullable: false)
             : dbString(row['Name']);
         final avatar = alter.containsKey('avatar')
-            ? _image(alter['avatar'])
+            ? imageReference(alter['avatar'])
             : dbStringOrNull(row['Avatar']);
         final banner = alter.containsKey('banner')
-            ? _image(alter['banner'])
+            ? imageReference(alter['banner'])
             : dbString(row['Banner']);
         final parent = alter.containsKey('parent')
-            ? _limited(alter['parent'], _maxRef)
+            ? limitedText(alter['parent'], _maxRef)
             : dbStringOrNull(row['ParentID']);
         final subid = jsInt(alter['subid']) ?? dbInt(row['SubID']);
         final flags = jsInt(alter['flags']) ?? dbInt(row['Flags']);
         final proxyName = alter.containsKey('proxy_name')
-            ? (_limited(alter['proxy_name'], _maxProxyName) ?? "")
+            ? (limitedText(alter['proxy_name'], maxProxyName) ?? "")
             : dbString(row['ProxyName']);
         final proxies = alter.containsKey('proxies')
-            ? _proxiesJson(alter['proxies'])
+            ? encodeProxies(alter['proxies'])
             : (dbStringOrNull(row['Proxies']) ?? "[]");
 
         if (parent == alterID.toString()) {

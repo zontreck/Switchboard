@@ -266,6 +266,11 @@ ServerAlter rowToServerAlter(Map<String, dynamic> row) {
   );
 }
 
+/// How much of what is filled in for alters fits into one page of them.
+const int maxPageBytes = 4 * 1024 * 1024;
+
+/// With [chunking], this is one page: [count] alters, or fewer if they have
+/// more than [maxPageBytes]. It has at least one, if there are any left.
 Future<List<ServerAlter>> getAlters(
   MySQLConnectionPool pool,
   UUID user, {
@@ -281,8 +286,17 @@ Future<List<ServerAlter>> getAlters(
     );
   } else {
     res = await pool.execute(
-      "SELECT * FROM `Alters` WHERE `User` = :user ORDER BY `SortOrder`, `SubID`, `ID` LIMIT :count OFFSET :skip;",
-      {"user": user.toString(), "count": count, "skip": skip},
+      "SELECT a.* FROM `Alters` a JOIN ("
+      "SELECT p.`ID`, SUM(p.`Size`) OVER (ORDER BY p.`SortOrder`, p.`SubID`, p.`ID`) - p.`Size` AS `Before` FROM ("
+      "SELECT `ID`, `SortOrder`, `SubID`, COALESCE(LENGTH(`Fields`), 0) AS `Size` FROM `Alters` "
+      "WHERE `User` = :user ORDER BY `SortOrder`, `SubID`, `ID` LIMIT :count OFFSET :skip"
+      ") p) s ON s.`ID` = a.`ID` WHERE s.`Before` < :most ORDER BY a.`SortOrder`, a.`SubID`, a.`ID`;",
+      {
+        "user": user.toString(),
+        "count": count,
+        "skip": skip,
+        "most": maxPageBytes,
+      },
     );
   }
 

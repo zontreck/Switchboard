@@ -6,6 +6,8 @@
 - Folders are a real tree, an alter can be in several, and there are tags: `/organize`, `/folder`, `/tag`. Replaces `/folders`
 - `/discord` for the proxy bot
 - Whoever deletes their Atlantis account is erased here too, within about ten minutes. `--list-deleted` shows who that would be
+- `/import` takes a whole system as the app exports it
+- What is filled in for an alter can have 1 MiB, as was meant, instead of 64 KiB. `GET /alters` ends a page early if it gets too large, so go by `done`
 - `/wipe` only takes `DELETE`
 - Whoever has another ID in Atlantis than here gets their old account when they sign in, if the username is the same. `--migrate-images` moves their images on the CDN too
 - Added tests

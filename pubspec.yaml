@@ -42,10 +42,10 @@ dependencies:
   #  version: 4.0.0
   libac_dart:
     hosted: https://git.zontreck.com/api/packages/Packages/pub/
-    version: ^1.5.3
+    version: ^1.6.0+217
   libacflutter:
     hosted: https://git.zontreck.com/api/packages/Packages/pub/
-    version: ^1.5.2
+    version: ^1.6.0+25
   # From this repository, so the app always builds with the server package of the same commit, published or not.
   switchboardd:
     path: switchboardd
@@ -66,6 +66,8 @@ dependencies:
   url_launcher: ^6.3.2
   glow_container: ^2.1.0
   synchronized: ^3.4.0+1
+  fixnum: ^1.1.1
+  archive: ^4.0.0
   flutter_phoenix: ^1.1.1
   text_scroll: ^0.4.0
   material_ui: any

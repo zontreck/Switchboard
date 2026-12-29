@@ -218,9 +218,18 @@ class _AccountState extends State<AccountSettings> {
               onTap: () => _open("/settings/account/discord"),
             ),
             ListTile(
-              leading: const Icon(Icons.import_contacts),
+              leading: const Icon(Icons.file_download),
+              title: const Text("Export"),
+              subtitle: const Text("A copy of everything in one file"),
+              trailing: go,
+              onTap: () => _open("/settings/account/export"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_open),
               title: const Text("Import"),
-              subtitle: const Text("From Octocon, PluralKit or Ourcana"),
+              subtitle: const Text(
+                "From Switchboard, Octocon, PluralKit or Ourcana",
+              ),
               trailing: go,
               onTap: () => _open("/settings/3pjson"),
             ),

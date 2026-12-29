@@ -8,6 +8,7 @@ import 'package:switchboard/pages/editAlter.dart';
 import 'package:switchboard/pages/settings_categories/alterList.dart';
 import 'package:switchboard/pages/settings_categories/appearance.dart';
 import 'package:switchboard/pages/settings_categories/development.dart';
+import 'package:switchboard/pages/settings_categories/exportPage.dart';
 import 'package:switchboard/pages/settings_categories/editFields.dart';
 import 'package:switchboard/pages/settings_categories/fontPage.dart';
 import 'package:switchboard/pages/settings_categories/glowPresets.dart';
@@ -95,6 +96,7 @@ class _switchboard extends State<Switchboard> {
             "/images": (ctx) => ImagesPage(),
             "/organize": (ctx) => OrganizePage(),
             "/settings/account/fields": (ctx) => EditFieldsPage(),
+            "/settings/account/export": (ctx) => ExportPage(),
             "/settings/3pjson": (ctx) => ThirdPartyImport(),
             "/settings/3p/migrate": (ctx) => ThirdPartyMigrationProgress(),
             "/settings/glow": (ctx) => GlowSettingsPage(),

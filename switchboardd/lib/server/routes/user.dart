@@ -102,7 +102,8 @@ Future<void> handleAlters(RequestContext ctx) async {
     chunking: chunking,
   );
   final total = await getAlterCount(ctx.pool, userID);
-  final done = !chunking || skip + alters.length >= total || count > alters.length;
+  // A page can have fewer than asked for and not be the last.
+  final done = !chunking || alters.isEmpty || skip + alters.length >= total;
 
   ctx.sendJson(
     ServerAltersResponse(

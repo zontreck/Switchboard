@@ -335,3 +335,35 @@ Future<bool> confirm(
       ),
     ) ??
     false;
+
+String fileSize(int bytes) => bytes < 1000
+    ? "$bytes bytes"
+    : bytes < 1000000
+    ? "${(bytes / 1000).toStringAsFixed(1)} KB"
+    : "${(bytes / 1000000).toStringAsFixed(1)} MB";
+
+/// `3 alters`, or `1 alter`.
+String howMany(int n, String one, [String? more]) =>
+    "$n ${n == 1 ? one : more ?? "${one}s"}";
+
+String isoDate(DateTime d) =>
+    "${d.year}-${"${d.month}".padLeft(2, "0")}-${"${d.day}".padLeft(2, "0")}";
+
+/// In place of a page's content while something takes a while: what, and how
+/// far along it is, from 0 to 1, if that is known.
+class Working extends StatelessWidget {
+  final (String, double?) state;
+  const Working(this.state, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      spacing: 16,
+      children: [
+        Text(state.$1, textAlign: TextAlign.center),
+        LinearProgressIndicator(value: state.$2),
+      ],
+    ),
+  );
+}

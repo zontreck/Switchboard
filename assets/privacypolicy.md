@@ -78,7 +78,7 @@ Uninstalling the app doesn't erase anything on our servers either.
 
 ## Your rights
 
-You can ask us for a copy of your data, to correct it, to delete it, or to stop using it in some way. You can take back your consent at any time, which doesn't change what happened before. Write to us, and we answer within 30 days. We may ask you to show that the account is yours. We won't treat you any worse for using your rights. If you think we got it wrong, you can also complain to the data protection authority where you live.
+You can export a copy of your system at any time, in the account settings of the app. You can also ask us for a copy of your data, to correct it, to delete it, or to stop using it in some way. You can take back your consent at any time, which doesn't change what happened before. Write to us, and we answer within 30 days. We may ask you to show that the account is yours. We won't treat you any worse for using your rights. If you think we got it wrong, you can also complain to the data protection authority where you live.
 
 We keep your system and your Discord link because you consented to it, your account here because the app can't work without it, and the logs because we have a legitimate interest in a safe and working service.
 

@@ -17,11 +17,21 @@ A `read` token may only make `GET` requests (`E1A04` otherwise). **Admin** below
 | `GET /auth/check` | `data`: `{user, username, access, admin}` |
 | `GET /user`, `/user/{name}` | Own profile, or a public one |
 | `DELETE /wipe` | Deletes everything of the account except the account |
-| `GET /alters[/{user}]?skip&count` | Another `{user}`: admin |
+| `POST /import` | `{mode, data}`, see below |
+| `GET /alters[/{user}]?skip&count` | Another `{user}`: admin. A page can have fewer than `count` and not be the last: go on until `done` |
 | `PUT /alters/order` | `{ids: [...]}`: every listed alter in its new order |
 | `GET, PATCH, DELETE /alter/{id}`, `PUT /alter/new` | `{alter: {...}}`. `GET` of somebody else's: admin |
 | `GET /fields`, `GET, POST, DELETE /field/{id}` | |
 | `GET, POST, PUT, DELETE, PATCH /fronting` | `GET ?user={id}`: admin |
+
+## Import
+
+`POST /import` puts a whole system into the account, or nothing if anything about it is wrong. `data` is an export of the app in JSON, as described in `lib/dart/codecs/switchboard_format.dart` of the app; images in it are ignored, as the app uploads those. `mode` is:
+
+- `merge`: adds what isn't there. Whatever came from the same file before is found again, and stays as it is now.
+- `replace`: first deletes all alters, front history, custom fields, folders and tags. Discord links stay.
+
+`data` in the reply says how many were added: `{fields, alters, fronting, folders, tags}`. This is the only request that can have 32 MiB; all others can have 2 MiB. A proxy in front of the server has to allow that.
 
 ## Folders and tags
 

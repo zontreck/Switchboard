@@ -15,6 +15,7 @@ import 'package:switchboardd/server/routes/alter.dart';
 import 'package:switchboardd/server/routes/auth.dart';
 import 'package:switchboardd/server/routes/discord.dart';
 import 'package:switchboardd/server/routes/field.dart';
+import 'package:switchboardd/server/routes/import.dart';
 import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/server/routes/fronting.dart';
 import 'package:switchboardd/server/routes/push.dart';
@@ -23,6 +24,10 @@ import 'package:switchboardd/server/routes/user.dart';
 /// Largest request body accepted. Leaves room for the fields of an alter, which
 /// are sent base64 encoded. Images go to the CDN instead.
 const int MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/// The same for a whole system, which only `/import` takes, and only from
+/// somebody who is signed in.
+const int MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 
 /// Largest request body stored verbatim in the audit log.
 const int MAX_AUDITED_BODY = 4096;
@@ -110,6 +115,8 @@ RouteHandler? resolveRoute(String path) {
       return segments.length == 1 ? handleFronting : null;
     case "feedback":
       return segments.length == 1 ? handleFeedback : null;
+    case "import":
+      return segments.length == 1 ? handleImport : null;
     case "wipe":
       return segments.length == 1 ? handleWipe : null;
   }
@@ -129,13 +136,13 @@ String? extractToken(HttpRequest request) {
   return parts.length == 1 ? parts[0] : null;
 }
 
-/// Reads the body, refusing anything larger than [MAX_BODY_BYTES].
-Future<Uint8List?> _readBody(HttpRequest request) async {
-  if (request.contentLength > MAX_BODY_BYTES) return null;
+/// Reads the body, refusing anything larger than [most].
+Future<Uint8List?> _readBody(HttpRequest request, int most) async {
+  if (request.contentLength > most) return null;
   final builder = BytesBuilder(copy: false);
   await for (final chunk in request) {
     builder.add(chunk);
-    if (builder.length > MAX_BODY_BYTES) return null;
+    if (builder.length > most) return null;
   }
   return builder.takeBytes();
 }
@@ -188,7 +195,33 @@ Future<void> handleRequest(
   print("> [$requestIP] ${request.method}: ${request.uri.path}");
 
   try {
-    final bodyBytes = await _readBody(request);
+    // A token that can't be checked is not the same as a bad one: say so, or the
+    // app would sign people out whenever Atlantis is away.
+    final token = extractToken(request);
+    Identity? auth;
+    RequestError? refused;
+    if (token != null) {
+      try {
+        auth = await state.atlantis.identify(token);
+      } on BannedException {
+        refused = RequestError(ServerErrorCodes.error_account_banned);
+      } on AtlantisUnavailable catch (e) {
+        print("[WARN] $rayID $e");
+        refused = RequestError(
+          ServerErrorCodes.error_auth_unavailable,
+          status: HttpStatus.serviceUnavailable,
+        );
+      }
+    }
+    if (auth != null && !auth.canWrite && request.method != "GET") {
+      refused = RequestError(ServerErrorCodes.error_insufficient_privileges);
+    }
+
+    final whole = request.uri.path == "/import" && auth != null;
+    final bodyBytes = await _readBody(
+      request,
+      whole && refused == null ? MAX_IMPORT_BYTES : MAX_BODY_BYTES,
+    );
     if (bodyBytes == null) {
       response
         ..statusCode = HttpStatus.requestEntityTooLarge
@@ -222,32 +255,11 @@ Future<void> handleRequest(
         request.uri.path,
         request.method,
         _auditHeaders(request),
-        _auditBody(bodyBytes, body),
+        // A whole system has no place in the log.
+        whole ? "[${bodyBytes.length} bytes]" : _auditBody(bodyBytes, body),
       );
     } catch (e) {
       print("[WARN] Audit logging failed for $rayID: $e");
-    }
-
-    // A token that can't be checked is not the same as a bad one: say so, or the
-    // app would sign people out whenever Atlantis is away.
-    final token = extractToken(request);
-    Identity? auth;
-    RequestError? refused;
-    if (token != null) {
-      try {
-        auth = await state.atlantis.identify(token);
-      } on BannedException {
-        refused = RequestError(ServerErrorCodes.error_account_banned);
-      } on AtlantisUnavailable catch (e) {
-        print("[WARN] $rayID $e");
-        refused = RequestError(
-          ServerErrorCodes.error_auth_unavailable,
-          status: HttpStatus.serviceUnavailable,
-        );
-      }
-    }
-    if (auth != null && !auth.canWrite && request.method != "GET") {
-      refused = RequestError(ServerErrorCodes.error_insufficient_privileges);
     }
 
     final ctx = RequestContext(

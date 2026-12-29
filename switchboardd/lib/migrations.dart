@@ -692,6 +692,20 @@ class MIGMovedAccounts implements Migration {
   String get migrationID => "0012_MovedAccounts";
 }
 
+/// Everything that is filled in for an alter had to fit into 64 KiB, but
+/// [MAX_ALTER_FIELDS_BYTES] is more.
+class MIGLongFields implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute(
+      "ALTER TABLE `Alters` MODIFY COLUMN `Fields` MEDIUMBLOB DEFAULT NULL;",
+    );
+  }
+
+  @override
+  String get migrationID => "0013_LongFields";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -709,6 +723,7 @@ class Migrator {
     MIGDiscord(),
     MIGPush(),
     MIGMovedAccounts(),
+    MIGLongFields(),
   ];
 
   /// Executes all pending migrations.

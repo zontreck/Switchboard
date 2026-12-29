@@ -401,9 +401,10 @@ void main() {
   test("a name that somebody else still has is left to them", () async {
     // Banned, so it isn't moved.
     who["amy"] = (uuid(5), "user", null);
-    await sql("INSERT INTO users (ID, UserName, AccountLevel) VALUES (:id, 'amy', 9);", {
-      "id": uuid(6),
-    });
+    await sql(
+      "INSERT INTO users (ID, UserName, AccountLevel) VALUES (:id, 'amy', 9);",
+      {"id": uuid(6)},
+    );
     expect((await ok("amy", "GET", "/user"))['id'], uuid(5));
   });
 
@@ -450,7 +451,11 @@ void main() {
       expect(await alters("dan"), isEmpty);
       beforeMove = () async {};
       final made = await ok("dan", "PUT", "/alter/new", {
-        "alter": {"name": "New", "parent": "00000000-0000-0000-0000-000000000000", "subid": 0},
+        "alter": {
+          "name": "New",
+          "parent": "00000000-0000-0000-0000-000000000000",
+          "subid": 0,
+        },
       });
       final newFields = [
         for (final f in await ok("dan", "GET", "/fields") as List) f['id'],
@@ -475,7 +480,9 @@ void main() {
       final fields = {
         for (final f in await ok("dan2", "GET", "/fields") as List) f['id'],
       };
-      expect(fields, {for (final t in [-1, -2, -3]) field(100, t)});
+      expect(fields, {
+        for (final t in [-1, -2, -3]) field(100, t),
+      });
       final used = ServerAlter.parseFields(both["New"]['fields']).first['id'];
       expect(fields, contains(used));
       expect((await ok("dan2", "GET", "/organize"))['folders'], hasLength(1));
@@ -492,16 +499,13 @@ void main() {
       store.files["avatars/$before/${uuid(101)}"] = png;
       store.files["images/$before/pic"] = bmp;
       store.files["images/$ann/theirs"] = png;
-      await sql(
-        "UPDATE Alters SET Banner = :b, Fields = :f WHERE ID = :id;",
-        {
-          "b": "$cdn/files/images/$before/pic",
-          "f": utf8.encode(
-            '{"A":[{"id":"${uuid(9101)}","value":{"type":0,"data":"![]($cdn/files/images/$before/pic) $cdn/files/images/$ann/theirs"}}]}',
-          ),
-          "id": uuid(101),
-        },
-      );
+      await sql("UPDATE Alters SET Banner = :b, Fields = :f WHERE ID = :id;", {
+        "b": "$cdn/files/images/$before/pic",
+        "f": utf8.encode(
+          '{"A":[{"id":"${uuid(9101)}","value":{"type":0,"data":"![]($cdn/files/images/$before/pic) $cdn/files/images/$ann/theirs"}}]}',
+        ),
+        "id": uuid(101),
+      });
       Future<ImageMigrationReport> run(bool apply) => ImageMigration(
         pool: pool,
         store: store,
@@ -597,6 +601,54 @@ void main() {
         expect(r.rows, hasLength(1), reason: "$n");
       }
     });
+  });
+
+  test("long profiles are saved, and listed in smaller pages", () async {
+    final before = (await ok("eve", "GET", "/alters"))['total'] as int;
+    // Every byte, as they come through the database.
+    final fields = base64.encode([for (var i = 0; i < 1 << 20; i++) i & 0xFF]);
+    final made = <String>{};
+    for (var i = 0; i < 6; i++) {
+      final id =
+          (await ok("eve", "PUT", "/alter/new", {
+            "alter": {"name": "Long $i", "fields": fields},
+          }))['id'];
+      made.add(id);
+      await ok("eve", "PATCH", "/alter/$id", {
+        "alter": {"fields": fields},
+      });
+      expect((await ok("eve", "GET", "/alter/$id"))['fields'], fields);
+    }
+    // As the app does.
+    final seen = <String>[];
+    var pages = 0;
+    while (true) {
+      final page = await ok(
+        "eve",
+        "GET",
+        "/alters?skip=${seen.length}&count=200",
+      );
+      pages++;
+      seen.addAll([for (final a in page['alters']) a['id']]);
+      if (page['done']) break;
+      expect(pages, lessThan(9));
+    }
+    expect(pages, 2);
+    expect(seen, hasLength(before + 6));
+    expect(seen.toSet(), containsAll(made));
+
+    final id = made.first;
+    await refused("E0B02", "eve", "PATCH", "/alter/$id", {
+      "alter": {"fields": base64.encode(List.filled((1 << 20) + 1, 65))},
+    });
+    await refused("E0B02", "eve", "PATCH", "/alter/$id", {
+      "alter": {
+        "proxies": ["x" * 70000],
+      },
+    });
+    for (final id in made) {
+      await ok("eve", "DELETE", "/alter/$id");
+    }
   });
 
   test("order of alters", () async {
@@ -757,12 +809,217 @@ void main() {
     await refused("E3A00", "bot", "GET", "/discord/users/$discord");
   });
 
+  group("import", () {
+    String x(int n) => uuid(900 + n);
+    Map<String, dynamic> file() => {
+      "format": "switchboard",
+      "version": 1,
+      "fields": [
+        {"id": x(1), "name": "About", "type": -1},
+        {"id": x(2), "name": "Role", "type": 0, "order": 999},
+        {"id": x(3), "name": "Unknown", "type": -77},
+      ],
+      "alters": [
+        {
+          "id": x(11),
+          "name": "Kit :v0x1 '; DROP TABLE Alters; -- 🦊",
+          "avatar": "https://cdn.example.com/files/avatars/a/b",
+          "banner": "abc",
+          "subid": 7,
+          "flags": 3,
+          "proxy_name": "K",
+          "proxies": ["k:text"],
+          "fields": {
+            x(1): {"type": 1, "data": "é" * 60000},
+            x(2): {"type": 0, "data": "host"},
+            x(3): {"type": 0, "data": "?"},
+          },
+        },
+        {"id": x(12), "name": "Lee", "parent": x(11)},
+      ],
+      "fronting": [
+        {"alter": x(11), "start": 100, "end": 200},
+        {"alter": x(12), "start": 150, "end": 0},
+        for (var i = 0; i < 450; i++)
+          {"alter": x(12), "start": 1000 + i, "end": 2000 + i},
+      ],
+      // Out of order: the first is in the second.
+      "folders": [
+        {
+          "id": x(21),
+          "name": "In",
+          "parent": x(22),
+          "alters": [x(12), x(11)],
+        },
+        {"id": x(22), "name": "Out", "color": "ff112233", "desc": "d"},
+      ],
+      "tags": [
+        {
+          "id": x(31),
+          "name": "T",
+          "alters": [x(11)],
+        },
+      ],
+    };
+    Future<dynamic> send(String who, String mode, [Object? data]) =>
+        ok(who, "POST", "/import", {"mode": mode, "data": data ?? file()});
+    Future<Map<String, dynamic>> all(String who) async => {
+      for (final p in [
+        "/alters",
+        "/fields",
+        "/organize",
+        "/fronting?history=true",
+      ])
+        p: await ok(who, "GET", p),
+    };
+
+    test("adds what isn't there, once", () async {
+      final before = await all("bob");
+      expect(await send("bob", "merge"), {
+        "fields": 1,
+        "alters": 2,
+        "fronting": 452,
+        "folders": 2,
+        "tags": 1,
+      });
+      final after = await all("bob");
+      final alters = after["/alters"]["alters"] as List;
+      expect(alters, hasLength(before["/alters"]["total"] + 2));
+      final kit = alters.firstWhere((a) => a["name"].startsWith("Kit"));
+      final lee = alters.firstWhere((a) => a["name"] == "Lee");
+      expect(kit["name"], file()["alters"][0]["name"]);
+      expect(kit["id"], isNot(x(11)));
+      expect(lee["parent"], kit["id"]);
+      expect(
+        [kit["subid"], kit["flags"], kit["banner_url"], kit["proxies"]],
+        [
+          7,
+          3,
+          "abc",
+          ["k:text"],
+        ],
+      );
+      final values =
+          json.decode(utf8.decode(base64.decode(kit["fields"])))["A"] as List;
+      expect(values, hasLength(2));
+      expect(values[0]["id"], fieldOf(bob, -1));
+      expect(values[0]["value"]["data"], "é" * 60000);
+      final folders = after["/organize"]["folders"] as List;
+      final inner = folders.firstWhere((f) => f["name"] == "In");
+      final outer = folders.firstWhere((f) => f["name"] == "Out");
+      expect(inner["parent"], outer["id"]);
+      expect(inner["alters"], [lee["id"], kit["id"]]);
+      expect(outer["color"], "FF112233");
+
+      expect((await send("bob", "merge")).values.toSet(), {0});
+      expect(await all("bob"), after);
+    });
+
+    test("only brings back what was deleted since", () async {
+      final organized = await ok("bob", "GET", "/organize");
+      final tag = organized["tags"][0];
+      await ok("bob", "PUT", "/tag/${tag["id"]}", {"alters": []});
+      final lee = ((await ok("bob", "GET", "/alters"))["alters"] as List)
+          .firstWhere((a) => a["name"] == "Lee");
+      await ok("bob", "DELETE", "/alter/${lee["id"]}");
+      final added = await send("bob", "merge");
+      expect([added["alters"], added["fronting"]], [1, 451]);
+      final now = await ok("bob", "GET", "/organize");
+      expect(now["tags"][0]["alters"], isEmpty);
+      expect(
+        (now["folders"] as List).firstWhere((f) => f["name"] == "In")["alters"],
+        hasLength(2),
+      );
+    });
+
+    test("somebody else's IDs aren't taken", () async {
+      final bobs = await all("bob");
+      final stolen = json.decode(json.encode(file()).replaceAll(x(11), b1));
+      await send("eve", "merge", stolen);
+      expect(await all("bob"), bobs);
+      final mine = (await ok("eve", "GET", "/alters"))["alters"] as List;
+      expect(mine.map((a) => a["id"]), isNot(contains(b1)));
+    });
+
+    test("replacing keeps only the file, and the IDs", () async {
+      final before = (await ok("eve", "GET", "/alters"))["alters"] as List;
+      final own = file();
+      final id = before.firstWhere((a) => a["name"] == "Lee")["id"];
+      own["alters"] = [
+        {"id": id, "name": "Alone"},
+      ];
+      own["fronting"] = own["folders"] = own["tags"] = [];
+      expect((await send("eve", "replace", own))["alters"], 1);
+      final after = await all("eve");
+      expect(after["/alters"]["alters"].single["id"], id);
+      expect(after["/fronting?history=true"], isNull);
+      expect(after["/organize"], {"folders": [], "tags": []});
+      expect([
+        for (final f in after["/fields"]) f["name"],
+      ], unorderedEquals(["About", "Role", "Color", "Pronouns"]));
+    });
+
+    test("a bad file changes nothing", () async {
+      final before = await all("bob");
+      Future<void> bad(void Function(Map<String, dynamic> f) spoil) async {
+        final f = json.decode(json.encode(file())) as Map<String, dynamic>;
+        spoil(f);
+        await refused("E0B00", "bob", "POST", "/import", {
+          "mode": "replace",
+          "data": f,
+        });
+      }
+
+      await bad((f) => f["format"] = "other");
+      await bad((f) => f["version"] = 2);
+      await bad((f) => f["alters"][0]["name"] = "x" * 256);
+      await bad((f) => f["alters"][0]["avatar"] = "javascript:alert(1)");
+      await bad((f) => f["alters"][1]["id"] = x(11));
+      await bad((f) => f["alters"][0]["fields"] = []);
+      await bad((f) => f["fronting"][0]["end"] = 1);
+      await bad((f) => f["fronting"][0]["start"] = 1 << 40);
+      // Only noticed once the old system would be gone.
+      await bad((f) => f["fronting"][0]["alter"] = x(99));
+      await bad((f) => f["tags"][0]["alters"] = [x(99)]);
+      await bad((f) => f["folders"][0]["parent"] = x(99));
+      await refused("E3A04", "bob", "POST", "/import", {
+        "mode": "replace",
+        "data": file()..["folders"][1]["parent"] = x(21),
+      });
+      await refused("E0B02", "bob", "POST", "/import", {
+        "mode": "replace",
+        "data": file()
+          ..["alters"][0]["fields"] = {
+            x(2): {"type": 0, "data": "é" * (1 << 19)},
+          },
+      });
+      await refused("E0B00", "bob", "POST", "/import", {"data": file()});
+      await refused("E0B01", "bob", "GET", "/import");
+      await refused("E1A01", "", "POST", "/import", {"mode": "merge"});
+      await refused("E1A04", "reader", "POST", "/import", {"mode": "merge"});
+      expect(await all("bob"), before);
+    });
+
+    test("only here, and signed in, a request can be large", () async {
+      final f = file()..["note"] = "x" * (3 << 20);
+      expect((await send("bob", "merge", f)).values.toSet(), {0});
+      for (final (who, path) in [("bob", "/alter/new"), ("", "/import")]) {
+        // The server may hang up before it has read it all.
+        try {
+          final r = await call(who, "POST", path, {"mode": "merge", "data": f});
+          expect(r["status"], 413);
+        } on IOException catch (_) {}
+      }
+    });
+  });
+
   test("wiping leaves nothing but the account", () async {
+    final bobs = await ok("bob", "GET", "/alters");
     await ok("ann", "DELETE", "/wipe");
     expect((await ok("ann", "GET", "/alters"))['total'], 0);
     expect(await ok("ann", "GET", "/organize"), {"folders": [], "tags": []});
     expect(await ok("ann", "GET", "/fields") as List, hasLength(3));
-    expect((await ok("bob", "GET", "/alters"))['total'], 1);
+    expect(await ok("bob", "GET", "/alters"), bobs);
   });
 
   group("push", () {

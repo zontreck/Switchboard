@@ -219,8 +219,12 @@ class _mav extends State<MigrateAltersView> {
     parseArgs();
   }
 
+  /// The page is drawn again while this waits, which must not start it twice.
+  bool _started = false;
+
   Future<void> parseArgs() async {
-    if (_mem.cur == -1) {
+    if (_mem.cur == -1 && !_started) {
+      _started = true;
       _mem.allFields = await NetworkInterface.getDataFields();
 
       _mem.cur = 0;
@@ -308,7 +312,8 @@ class _mav extends State<MigrateAltersView> {
               ),
             if (_mem.cur >= 0 && _mem.cur < _mem.max)
               AlterImage(
-                address: _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
+                address:
+                    _mem.args.data.alters[_mem.cur].avatarURL.startsWith("http")
                     ? _mem.args.data.alters[_mem.cur].avatarURL
                     : null,
                 size: 175,
@@ -354,6 +359,7 @@ class _migrateFronting extends State<MigrateFrontingView> {
 
   Future<void> migrateFrontHistory() async {
     List<OctoconFront> fronts = _mem.args.data.fronts;
+    if (_mem.cur >= fronts.length) return; // There are none.
     OctoconFront front = fronts[_mem.cur];
 
     String translatedID = _mem.alterIDMap[front.alterId] ?? UUID_ZERO;
@@ -549,8 +555,12 @@ class _mfv extends State<MigrateFieldsView> {
     _mem.cur = -1;
   }
 
+  /// The page is drawn again while this waits, which must not start it twice.
+  bool _started = false;
+
   Future<void> parseArgs() async {
-    if (_mem.cur == -1) {
+    if (_mem.cur == -1 && !_started) {
+      _started = true;
       _mem.allFields = await NetworkInterface.getDataFields();
 
       _mem.cur = 0;
@@ -709,8 +719,12 @@ class _mfdv extends State<MigrateFieldDataView> {
     });
   }
 
+  /// The page is drawn again while this waits, which must not start it twice.
+  bool _started = false;
+
   Future<void> parseArgs() async {
-    if (_mem.cur == -1) {
+    if (_mem.cur == -1 && !_started) {
+      _started = true;
       _mem.allFields = await NetworkInterface.getDataFields();
 
       _mem.cur = 0;
@@ -754,7 +768,8 @@ class _mfdv extends State<MigrateFieldDataView> {
               ),
             if (_mem.cur >= 0 && _mem.cur < _mem.max)
               AlterImage(
-                address: _mem.args.data.alters[_mem.cur].avatarURL.isNotEmpty
+                address:
+                    _mem.args.data.alters[_mem.cur].avatarURL.startsWith("http")
                     ? _mem.args.data.alters[_mem.cur].avatarURL
                     : null,
                 size: 175,
@@ -807,6 +822,7 @@ class _mfldr extends State<MigrateFolders> {
   /// isn't in the file are left, those go to the top.
   Future<void> migrateFolder() async {
     final tags = _mem.args.data.tags;
+    if (tags.isEmpty) return;
     bool ready(OctoconTag t) =>
         t.parentTagId == UUID_ZERO || _mem.tagsIDMap.containsKey(t.parentTagId);
     final tag = tags.firstWhere(ready, orElse: () => tags.first);
@@ -867,8 +883,12 @@ class _mfldr extends State<MigrateFolders> {
     });
   }
 
+  /// The page is drawn again while this waits, which must not start it twice.
+  bool _started = false;
+
   Future<void> parseArgs() async {
-    if (_mem.cur == -1) {
+    if (_mem.cur == -1 && !_started) {
+      _started = true;
       _mem.allFields = await NetworkInterface.getDataFields();
 
       _mem.cur = 0;
@@ -946,7 +966,8 @@ class MigrateCompleteView extends StatelessWidget {
       flushImageCaches();
 
       Future.delayed(Duration(seconds: 5), () {
-        popUntil("/account", context);
+        // Unless somebody already went back.
+        if (context.mounted) popUntil("/account", context);
       });
     }
 

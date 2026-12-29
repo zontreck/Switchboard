@@ -74,8 +74,9 @@ class NetworkInterface {
     String method,
     String path,
     Object? data,
-    String? token,
-  ) async {
+    String? token, [
+    Duration patience = const Duration(seconds: 60),
+  ]) async {
     final reply = await dio.request<dynamic>(
       "$apiServerURL$path",
       data: data,
@@ -85,7 +86,7 @@ class NetworkInterface {
         headers: {if (token != null) "Authorization": "Bearer $token"},
         validateStatus: (_) => true,
         connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 60),
+        receiveTimeout: patience,
       ),
     );
     final js = reply.data;
@@ -101,14 +102,15 @@ class NetworkInterface {
     String method,
     String path, {
     Object? data,
+    Duration patience = const Duration(seconds: 60),
   }) async {
     final token = await Atlantis.A.accessToken();
-    var js = await _once(method, path, data, token);
+    var js = await _once(method, path, data, token, patience);
     // Refused before its time, such as after the server's clock was set.
     if (js['reason'] == ServerErrorCodes.error_authentication_failed &&
         token != null) {
       final other = await Atlantis.A.accessToken(not: token);
-      js = await _once(method, path, data, other);
+      js = await _once(method, path, data, other, patience);
     }
     if (js['success'] == true) {
       MemoryState.A.lastErrorRay = "";
@@ -178,6 +180,34 @@ class NetworkInterface {
     return _changed("DELETE", "/wipe");
   }
 
+  /// Puts an export into the account, all of it or nothing. Images are not part
+  /// of [data]. Answers with how many of each kind were added.
+  static Future<Map<String, int>> importSystem(
+    Map<String, dynamic> data, {
+    required bool replace,
+  }) async {
+    final js = await _call(
+      "POST",
+      "/import",
+      data: {"mode": replace ? "replace" : "merge", "data": data},
+      patience: const Duration(minutes: 10),
+    );
+    NetworkCaches.invalidate();
+    if (js['success'] != true) {
+      throw Exception(switch (js['reason']) {
+        ServerErrorCodes.error_payload_too_large =>
+          "This system is too large to import.",
+        ServerErrorCodes.error_too_many =>
+          "There would be too many alters, fields, folders or tags.",
+        ServerErrorCodes.error_bad_request ||
+        ServerErrorCodes.error_folder_cycle =>
+          "Something in this file isn't right, so nothing was imported.",
+        _ => "The Switchboard server said no (${js['reason']}).",
+      });
+    }
+    return (js['data'] as Map).cast<String, int>();
+  }
+
   // ---------------------------------------------------------- notifications
 
   static Future<PushInfo> getPush() async {
@@ -245,18 +275,25 @@ class NetworkInterface {
   static Future<S2CLazyResponse> orderAlters(List<String> ids) =>
       _changed("PUT", "/alters/order", {"ids": ids});
 
-  /// Copies an image from elsewhere to the CDN, and answers with what an alter
-  /// can refer to it by, or null if that didn't work. Throws an [ImageLimitException] if
-  /// there is no room for it.
+  /// Copies an image from elsewhere, or from a `data:` address, to the CDN, and
+  /// answers with what an alter can refer to it by, or null if that didn't
+  /// work. Throws an [ImageLimitException] if there is no room for it.
   static Future<String?> migrateImage(
     ImageCollection collection,
     String url,
   ) async {
     final uri = Uri.tryParse(url.trim());
-    if (uri == null || !uri.isScheme("https") && !uri.isScheme("http")) {
+    if (uri == null ||
+        !uri.isScheme("https") && !uri.isScheme("http") && uri.data == null) {
       return null;
     }
     try {
+      if (uri.data case final data?) {
+        return (await Images.upload(
+          collection,
+          data.contentAsBytes(),
+        )).reference;
+      }
       final reply = await dio.getUri<List<int>>(
         uri,
         options: Options(

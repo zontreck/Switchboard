@@ -13,6 +13,7 @@ import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/pages/profile.dart';
 import 'package:switchboard/session.dart';
 import 'package:switchboard/theme.dart';
+import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/payloads.dart';
 
@@ -120,7 +121,13 @@ class _EditAlterState extends State<EditAlterPage> {
     setState(() => _saving = true);
     try {
       final reply = await NetworkInterface.updateAlter(_alter);
-      if (!reply.success) throw Exception("Not saved (${reply.reason}).");
+      if (!reply.success) {
+        throw Exception(
+          reply.reason == ServerErrorCodes.error_payload_too_large
+              ? "Not saved, as this is too long. An alter can have about a million characters in all."
+              : "Not saved (${reply.reason}).",
+        );
+      }
       final organization = await NetworkInterface.getOrganization();
       for (final g in [...organization.folders, ...organization.tags]) {
         if (_groups.contains(g.id) != _groupsBefore.contains(g.id)) {
