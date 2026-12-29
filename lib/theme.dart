@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart'
     as flutter
-    show DefaultMaterialLocalizations;
+    show DefaultMaterialLocalizations, Theme, ThemeData;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/job.dart';
@@ -9,6 +9,19 @@ import 'package:switchboard/dart/MemoryState.dart';
 /// Packages such as `markdown_widget` still use Flutter's own Material widgets,
 /// which don't find the texts of `material_ui`.
 const widgetPackages = [flutter.DefaultMaterialLocalizations.delegate];
+
+/// `markdown_widget` takes the color of bullets from Flutter's own theme, which
+/// is a light one unless told otherwise.
+class DarkMarkdown extends StatelessWidget {
+  final Widget child;
+  const DarkMarkdown({super.key, required this.child});
+
+  static final _theme = flutter.ThemeData.dark();
+
+  @override
+  Widget build(BuildContext context) =>
+      flutter.Theme(data: _theme, child: child);
+}
 
 /// Everything rounded in the app uses this.
 const double RADIUS = 16;

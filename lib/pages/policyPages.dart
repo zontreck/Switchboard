@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/theme.dart';
 
 /// The text of a policy.
 class PolicyText extends StatefulWidget {
@@ -18,7 +19,7 @@ class _PolicyTextState extends State<PolicyText> {
   Widget build(BuildContext context) => FutureBuilder(
     future: _text,
     builder: (_, snap) => snap.hasData
-        ? MarkdownWidget(data: snap.data!)
+        ? DarkMarkdown(child: MarkdownWidget(data: snap.data!))
         : const Center(child: CircularProgressIndicator()),
   );
 }

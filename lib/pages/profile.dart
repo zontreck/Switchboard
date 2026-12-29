@@ -214,9 +214,11 @@ class AlterProfile extends StatelessWidget {
       case ServerFieldType.Markdown:
       case ServerFieldType.Description:
         if (value is List) return null;
-        return MarkdownBlock(
-          data: withoutOctoconImages("$value"),
-          config: MarkdownConfig.darkConfig,
+        return DarkMarkdown(
+          child: MarkdownBlock(
+            data: withoutOctoconImages("$value"),
+            config: MarkdownConfig.darkConfig,
+          ),
         );
       case ServerFieldType.Color:
         if (value is! List || value.length != 4) return null;

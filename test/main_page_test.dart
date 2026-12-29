@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:markdown_widget/markdown_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
@@ -47,7 +48,11 @@ void main() {
     NetworkInterface.dio = server.dio;
     NetworkCaches.invalidate();
     await tester.pumpWidget(
-      MaterialApp(theme: getApplicationTheme(), home: const AccountPage()),
+      MaterialApp(
+        theme: getApplicationTheme(),
+        localizationsDelegates: widgetPackages,
+        home: const AccountPage(),
+      ),
     );
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -240,6 +245,32 @@ void main() {
       "64800d4b", "56031702", //
     ]);
   }, variant: onDesktop);
+
+  testWidgets("bullets in a description can be seen", (tester) async {
+    await open(tester, const Size(390, 844));
+    await tester.tap(find.text("Juniper"));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final bullets = [
+      for (final box in tester.widgetList<Container>(
+        find.descendant(
+          of: find.byType(MarkdownBlock),
+          matching: find.byType(Container),
+        ),
+      ))
+        if (box.decoration case BoxDecoration(
+          shape: BoxShape.circle,
+          :final color?,
+        ))
+          color,
+    ];
+    expect(bullets, hasLength(2));
+    expect(
+      bullets.map((c) => c.computeLuminance()),
+      everyElement(greaterThan(.6)),
+    );
+  });
 
   testWidgets("the settings are kept", (tester) async {
     tester.view.physicalSize = phone * 2;
