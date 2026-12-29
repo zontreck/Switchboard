@@ -5,4 +5,7 @@
   <Folder Name="/Main/">
     <Project Path="Main/switchboard.csproj" />
   </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Tests.csproj" />
+  </Folder>
 </Solution>

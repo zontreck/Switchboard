@@ -1,467 +1,267 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_phoenix/flutter_phoenix.dart';
-import 'package:libacflutter/Constants.dart';
-import 'package:libacflutter/Prompt.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/dart/users.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/session.dart';
+import 'package:switchboard/theme.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Opens a page of Atlantis in a browser that the person can see the address
+/// of, as they sign in there.
+Future<void> openAtlantis(BuildContext context, String page) async {
+  final opened = await launchUrl(
+    Uri.parse(page),
+    mode: LaunchMode.externalApplication,
+  ).catchError((_) => false);
+  if (!opened && context.mounted) {
+    showMessage(context, "No browser could be opened. The page is $page");
+  }
+}
 
 class AccountSettings extends StatefulWidget {
   const AccountSettings({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _acct();
-  }
+  State<StatefulWidget> createState() => _AccountState();
 }
 
-class _acct extends State<AccountSettings> {
+class _AccountState extends State<AccountSettings> {
+  bool _singlet = false;
+
+  @override
+  void initState() {
+    super.initState();
+    getSingletMode().then((v) {
+      if (mounted) setState(() => _singlet = v);
+    });
+  }
+
+  Future<void> _open(String route) async {
+    pageChanged();
+    await Navigator.pushNamed(context, route);
+    pageChanged();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _signOut() async {
+    if (await confirm(
+      context,
+      title: "Sign out?",
+      text: "Your system stays on the server. This device forgets it.",
+      button: "Sign out",
+    )) {
+      await leaveAccount();
+    }
+  }
+
+  Future<void> _wipe() async {
+    final name = MemoryState.A.currentUser.Name;
+    final typed = TextEditingController();
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text("Erase everything?"),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: [
+                const Text(
+                  "All alters, front history, folders, tags, custom fields, "
+                  "images and Discord links are erased. Nobody can bring them "
+                  "back. Your Atlantis account stays.",
+                ),
+                Text("Type your username, $name, to go on."),
+                TextField(
+                  controller: typed,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text("Cancel"),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: typed.text.trim() == name
+                  ? () => Navigator.pop(context, true)
+                  : null,
+              child: const Text("Erase everything"),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      final reply = await NetworkInterface.wipeAccount();
+      if (!reply.success) throw Exception("Not erased (${reply.reason}).");
+      if (mounted) showMessage(context, "Everything was erased.");
+    } catch (e) {
+      if (mounted) showMessage(context, explain(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("Account", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
+    final user = MemoryState.A.currentUser;
+    final red = Theme.of(context).colorScheme.error;
+    const go = Icon(Icons.chevron_right);
+    const out = Icon(Icons.open_in_new, size: 18);
+    return SimplePage(
+      title: "Account",
+      children: [
+        Section(
+          title: "You",
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person),
+              title: Text(user.Name),
+              subtitle: Text(getAccountLevel(user.AccountLevel)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.fingerprint),
+              title: const Text("Account ID"),
+              subtitle: Text(user.ID.toString()),
+              trailing: const Icon(Icons.copy, size: 18),
+              onTap: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: user.ID.toString()),
+                );
+                if (context.mounted) showMessage(context, "Copied");
+              },
+            ),
+            SwitchListTile(
+              secondary: Icon(_singlet ? Icons.person : Icons.people),
+              title: const Text("Singlet mode"),
+              subtitle: const Text("One profile, without the plural features"),
+              value: _singlet,
+              onChanged: (v) async {
+                await setSingletMode(v);
+                setState(() => _singlet = v);
+              },
+            ),
+          ],
         ),
-      ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              Center(child: Text("Info", style: TextStyle(fontSize: 20))),
-              Divider(),
-              FutureBuilder(
-                future: NetworkInterface.getUser(""),
-                builder: (bldr, snap) {
-                  if (!snap.hasData) {
-                    return CircularProgressIndicator();
-                  } else {
-                    MemoryState.A.currentUser = snap.data!.data!;
-                    return Card(
-                      elevation: 8,
-                      child: Padding(
-                        padding: EdgeInsetsGeometry.all(8),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ListTile(
-                              title: Text("Username"),
-                              subtitle: Text(MemoryState.A.currentUser.Name),
-                              leading: Icon(Icons.person),
-                            ),
-                            SizedBox(height: 8),
-                            ListTile(
-                              title: Text("User ID"),
-                              subtitle: Text(
-                                "${MemoryState.A.currentUser.ID}\nTap to copy | Needed for Wiping or Deleting account",
-                              ),
-                              leading: Icon(Icons.perm_identity),
-                              onTap: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(
-                                    text: MemoryState.A.currentUser.ID,
-                                  ),
-                                );
-                              },
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadiusGeometry.circular(8),
-                              ),
-                            ),
-                            SizedBox(height: 8),
-                            ListTile(
-                              title: Text("Account Level"),
-                              subtitle: Text(
-                                getAccountLevel(
-                                  MemoryState.A.currentUser.AccountLevel,
-                                ),
-                              ),
-                              leading: Icon(Icons.key_sharp),
-                            ),
-                            SizedBox(height: 8),
-                            FutureBuilder(
-                              future: NetworkInterface.requestAltersList(null),
-                              builder: (bldr3, snp3) {
-                                if (!snp3.hasData) {
-                                  return CircularProgressIndicator();
-                                } else {
-                                  MemoryState.A.currentUser.AlterCount =
-                                      snp3.data!.alters.length;
-
-                                  return ListTile(
-                                    title: Text("Alter Count"),
-                                    subtitle: Text(
-                                      "${snp3.data!.alters.length}",
-                                    ),
-                                    leading: Icon(Icons.numbers),
-                                  );
-                                }
-                              },
-                            ),
-                            SizedBox(height: 8),
-                            FutureBuilder(
-                              future: getSingletMode(),
-                              builder: (bldr, singlet) {
-                                if (!singlet.hasData) {
-                                  return CircularProgressIndicator();
-                                } else {
-                                  return CheckboxListTile(
-                                    value: singlet.data!,
-                                    onChanged: (B) async {
-                                      await setSingletMode(B ?? false);
-                                      setState(() {});
-                                    },
-                                    secondary: Icon(
-                                      singlet.data!
-                                          ? Icons.person
-                                          : Icons.people,
-                                    ),
-                                    title: Text("Singlet Mode"),
-                                    subtitle: Text(
-                                      "Disables some of the app's plural features",
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadiusGeometry.circular(8),
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
-                            SizedBox(height: 8),
-                            ListTile(
-                              title: Text("Friend Count"),
-                              subtitle: Text("0"),
-                              leading: Icon(Icons.numbers),
-                            ),
-                            SizedBox(height: 8),
-                            if ((MemoryState.A.currentUser.AccountLevel &
-                                        USER_LEVEL_TESTER) ==
-                                    USER_LEVEL_TESTER ||
-                                (MemoryState.A.currentUser.AccountLevel &
-                                        USER_LEVEL_APP_STORE) ==
-                                    USER_LEVEL_APP_STORE)
-                              ListTile(
-                                title: Text("Password cannot be changed"),
-                                subtitle: Text(
-                                  "Your account level is either that of a tester, or a App Store employee, you cannot change security features related to this limited account",
-                                ),
-                                leading: Icon(
-                                  Icons.warning,
-                                  color: Colors.yellow,
-                                ),
-                                tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadiusGeometry.circular(
-                                    8,
-                                  ),
-                                ),
-                              ),
-                            if (!((MemoryState.A.currentUser.AccountLevel &
-                                        USER_LEVEL_TESTER) ==
-                                    USER_LEVEL_TESTER) &&
-                                !((MemoryState.A.currentUser.AccountLevel &
-                                        USER_LEVEL_APP_STORE) ==
-                                    USER_LEVEL_APP_STORE))
-                              ListTile(
-                                title: Text("Security Options"),
-                                subtitle: Text("Password, Email..."),
-                                leading: Icon(Icons.security),
-                                trailing: Icon(Icons.forward),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadiusGeometry.circular(
-                                    8,
-                                  ),
-                                ),
-                                onTap: () async {
-                                  pageChanged();
-                                  await Navigator.pushNamed(
-                                    context,
-                                    "/settings/account/security",
-                                  );
-                                  pageChanged();
-
-                                  setState(() {});
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                },
-              ),
-              SizedBox(height: 25),
-              Center(child: Text("Options", style: TextStyle(fontSize: 20))),
-              Divider(),
-              Card(
-                child: Padding(
-                  padding: EdgeInsetsGeometry.all(8),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(height: 8),
-                      ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        title: Text("E D I T  F I E L D S"),
-                        tileColor: const Color.fromARGB(255, 119, 219, 255),
-                        textColor: Colors.black,
-                        trailing: Icon(Icons.forward, color: Colors.black),
-                        subtitle: Text(
-                          "Edit the fields that show up for each alter.\nYou can also rearrange the order in which they appear.",
-                        ),
-                        leading: Icon(
-                          Icons.edit_attributes,
-                          color: Colors.black,
-                        ),
-                        onTap: () async {
-                          Navigator.pushNamed(
-                            context,
-                            "/settings/account/fields",
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(height: 25),
-              Center(
-                child: Text("Third Party Apps", style: TextStyle(fontSize: 20)),
-              ),
-              Divider(),
-              Card(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Text(
-                        "Supported Third Parties:\n* Octocon (Fully)\n* PluralKit (Partial)\n* Ourcana (Partial)",
-                      ),
-                    ),
-                    Divider(),
-                    ListTile(
-                      title: Text("Import JSON"),
-                      subtitle: Text("Import a JSON export from a third party"),
-                      leading: Icon(Icons.import_contacts),
-                      trailing: Icon(Icons.forward),
-                      onTap: () async {
-                        pageChanged();
-
-                        await Navigator.pushNamed(context, "/settings/3pjson");
-                        pageChanged();
-
-                        setState(() {});
-                      },
-                    ),
-                  ],
-                ),
-              ),
-
-              SizedBox(height: 25),
-              Text("Session", style: TextStyle(fontSize: 22)),
-              Divider(),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: Text("Log Out"),
-                        tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
-                        leading: Icon(Icons.logout),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadiusGeometry.circular(8),
-                        ),
-                        subtitle: Text(
-                          "Immediately ends your Switchboard Session and logs you out of your account.",
-                        ),
-                        onTap: () async {
-                          var reply = await showCupertinoDialog(
-                            context: context,
-                            builder: (bldr) {
-                              return CupertinoAlertDialog(
-                                title: Text("Log Out?"),
-                                content: Text(
-                                  "Remember Me, if enabled will be turned off, and you will be logged out.",
-                                  style: TextStyle(fontSize: 18),
-                                ),
-                                actions: [
-                                  CupertinoDialogAction(
-                                    isDefaultAction: true,
-                                    child: Text("Yes"),
-                                    onPressed: () {
-                                      Navigator.pop(context, true);
-                                    },
-                                  ),
-                                  CupertinoDialogAction(
-                                    isDestructiveAction: true,
-                                    child: Text("Cancel"),
-                                    onPressed: () {
-                                      Navigator.pop(context);
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          );
-
-                          if (reply != null) {
-                            MemoryState ms = MemoryState();
-                            ms.rememberMe = false;
-                            ms.username = "";
-                            ms.password = "";
-                            ms.authenticationToken = "";
-                            MemoryState.A.currentUser.ID = UUID_ZERO;
-
-                            await setAuthToken("");
-                            await setAppSettings();
-
-                            NetworkCaches.invalidate();
-
-                            Phoenix.rebirth(context);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(height: 25),
-              Text("DANGER", style: TextStyle(fontSize: 22, color: Colors.red)),
-              Divider(),
-              Card(
-                child: Padding(
-                  padding: EdgeInsetsGeometry.all(8),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: Text("Wipe Account"),
-                        tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        subtitle: Text(
-                          "This option will erase, but not delete, your account. All custom data will be destroyed.\nNOTE: Friends will not be erased.",
-                        ),
-                        leading: Icon(Icons.delete),
-                        onTap: () async {
-                          var reply = await showCupertinoDialog(
-                            context: context,
-                            builder: (bldr) {
-                              return CupertinoAlertDialog(
-                                title: Text("Wipe Account?"),
-                                content: Text(
-                                  "Are you absolutely sure? This action cannot be undone. It is permanent and irreversible. No one on the team will be able to help you undo this if something goes wrong without an exported copy of your data.",
-                                  style: TextStyle(fontSize: 18),
-                                ),
-                                actions: [
-                                  CupertinoDialogAction(
-                                    isDefaultAction: true,
-                                    child: Text("Cancel!"),
-                                    onPressed: () async {
-                                      Navigator.pop(context);
-                                    },
-                                  ),
-                                  CupertinoDialogAction(
-                                    isDestructiveAction: true,
-                                    child: Text("Yes"),
-                                    onPressed: () async {
-                                      await showDialog(
-                                        context: context,
-                                        builder: (bldr2) {
-                                          return InputPrompt(
-                                            title: "Please Confirm",
-                                            prompt:
-                                                "User UUID Required. Enter it here to confirm.",
-                                            type: InputPromptType.Text,
-                                            successAction: (p0) async {
-                                              if (p0 !=
-                                                  MemoryState
-                                                      .A
-                                                      .currentUser
-                                                      .ID) {
-                                                // ABORT!!
-                                                ScaffoldMessenger.of(
-                                                  context,
-                                                ).showSnackBar(
-                                                  SnackBar(
-                                                    content: Text(
-                                                      "Account not wiped, confirmation challenge failed",
-                                                    ),
-                                                  ),
-                                                );
-                                                return;
-                                              }
-                                              var reply =
-                                                  await NetworkInterface.wipeAccount();
-                                              if (reply.success) {
-                                                ScaffoldMessenger.of(
-                                                  context,
-                                                ).showSnackBar(
-                                                  SnackBar(
-                                                    content: Text(
-                                                      "Your request succeeded. Account Erased!",
-                                                    ),
-                                                  ),
-                                                );
-                                              } else {
-                                                ScaffoldMessenger.of(
-                                                  context,
-                                                ).showSnackBar(
-                                                  SnackBar(
-                                                    content: Text(
-                                                      "Your request failed. Account was not erased.\nID: ${reply.id}\nReason: ${reply.reason}",
-                                                    ),
-                                                  ),
-                                                );
-                                              }
-
-                                              setState(() {});
-                                              Navigator.pop(context);
-                                            },
-                                          );
-                                        },
-                                      );
-
-                                      Navigator.pop(context);
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(height: 50),
-            ],
-          ),
+        Section(
+          title: "Atlantis account",
+          children: [
+            ListTile(
+              leading: const Icon(Icons.manage_accounts),
+              title: const Text("Manage account"),
+              subtitle: const Text("Name, email and sessions, on Atlantis"),
+              trailing: out,
+              onTap: () => openAtlantis(context, AtlantisPages.account),
+            ),
+            ListTile(
+              leading: const Icon(Icons.password),
+              title: const Text("Change password"),
+              subtitle: const Text("Signs you out of every app"),
+              trailing: out,
+              onTap: () => openAtlantis(context, AtlantisPages.password),
+            ),
+            ListTile(
+              leading: const Icon(Icons.security),
+              title: const Text("Two-factor codes"),
+              trailing: out,
+              onTap: () => openAtlantis(context, AtlantisPages.twoFactor),
+            ),
+            ListTile(
+              leading: const Icon(Icons.key),
+              title: const Text("Access tokens"),
+              subtitle: const Text("For your own scripts and bots"),
+              trailing: go,
+              onTap: () => _open("/settings/account/tokens"),
+            ),
+          ],
         ),
-      ),
+        Section(
+          title: "Your system",
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text("Images"),
+              trailing: go,
+              onTap: () => _open("/images"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder),
+              title: const Text("Folders and tags"),
+              trailing: go,
+              onTap: () => _open("/organize"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_attributes),
+              title: const Text("Fields"),
+              subtitle: const Text("What can be filled in for each alter"),
+              trailing: go,
+              onTap: () => _open("/settings/account/fields"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.forum),
+              title: const Text("Discord"),
+              subtitle: const Text("Proxying with the Switchboard bot"),
+              trailing: go,
+              onTap: () => _open("/settings/account/discord"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_download),
+              title: const Text("Export"),
+              subtitle: const Text("A copy of everything in one file"),
+              trailing: go,
+              onTap: () => _open("/settings/account/export"),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_open),
+              title: const Text("Import"),
+              subtitle: const Text(
+                "From Switchboard, Octocon, PluralKit or Ourcana",
+              ),
+              trailing: go,
+              onTap: () => _open("/settings/3pjson"),
+            ),
+          ],
+        ),
+        Section(
+          title: "Leaving",
+          children: [
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text("Sign out"),
+              onTap: _signOut,
+            ),
+            ListTile(
+              leading: Icon(Icons.delete, color: red),
+              title: Text("Erase my system", style: TextStyle(color: red)),
+              subtitle: const Text("Everything but the account itself"),
+              onTap: _wipe,
+            ),
+            ListTile(
+              leading: Icon(Icons.person_remove, color: red),
+              title: Text("Delete account", style: TextStyle(color: red)),
+              subtitle: const Text(
+                "On Atlantis, for all apps. Your system here is erased too, "
+                "usually within an hour.",
+              ),
+              trailing: out,
+              onTap: () => openAtlantis(context, AtlantisPages.delete),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

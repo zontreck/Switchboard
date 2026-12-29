@@ -1,65 +1,93 @@
 #!/bin/bash
+#
+# Builds everything into outputs, or only the parts that are named:
+#   ./localbuild.sh [tools] [linux] [web] [android]
+# RELEASE=1 also builds the Android bundle for Google Play.
+# The Discord bot, switchboardbot, has tools/bot-build.sh.
 
 rel="$RELEASE"
+failed=""
+parts=" ${*:-tools linux web android} "
+
+wanted() { [[ "$parts" == *" $1 "* ]]; }
+
+for part in $parts
+do
+	case "$part" in
+		tools|linux|web|android) ;;
+		*) echo "Unknown part: $part" >&2; exit 2 ;;
+	esac
+done
 
 flutter clean
-flutter pub get
+while ! flutter pub get; do sleep 1; done
 
 flutter doctor
-flutter doctor --android-licenses
+if wanted android
+then
+	flutter doctor --android-licenses
+fi
 
 
 rm -rf outputs
 mkdir -pv outputs
 
-dart compile exe -o outputs/dlocto cli/backupOctocon.dart
-dart compile exe -o outputs/sbprojgen cli/generate_build_inf.dart
 dart run cli/generate_build_inf.dart
 
-cd bot
-dotnet build -c Release
-cd Main/bin/Release/net10.0
-tar -cvf ../../../../../outputs/proxybot-linux-x64.tgz .
-cd ../../../../../
-
-flutter build linux || true
-flutter build web
-flutter build apk
-if [ "$rel" = "1" ]
+if wanted tools
 then
-	flutter build aab --release --obfuscate --split-debug-info=build/app/outputs/symbols
+	dart compile exe -o outputs/dlocto cli/backupOctocon.dart
+	dart compile exe -o outputs/sbprojgen cli/generate_build_inf.dart
+
+	cd switchboardd
+	dart pub get
+	dart compile exe -o ../outputs/switchboardd-linux-x64 cli/switchboardd.dart
+	cd ..
 fi
 
-
-
-cd build/web
-tar -cvf ../../outputs/web.tgz .
-
-cd ../linux/x64/release/bundle
-tar -cvf ../../../../../outputs/linux.tgz .
-
-cd ../../../../../
-
-rm -rf build/web
-flutter build web -t lib/web.dart
-cd build/web
-tar -cvf ../../outputs/website.tgz .
-cd ../../
-
-rm -rf build/linux
-flutter build linux -t lib/web.dart
-cd build/linux/x64/release/bundle
-tar -cvf ../../../../../outputs/website-linux.tgz .
-cd ../../../../..
-
-if [ "$rel" = "1" ]
+if wanted linux
 then
-	cp build/app/outputs/bundle/release/app-release.aab outputs/switchboard.aab
+	flutter build linux || true
+	tar -czvf outputs/linux.tgz -C build/linux/x64/release/bundle .
+
+	rm -rf build/linux
+	flutter build linux -t lib/web.dart
+	tar -czvf outputs/website-linux.tgz -C build/linux/x64/release/bundle .
 fi
 
-cp build/app/outputs/flutter-apk/app-release.apk outputs/switchboard.apk
+if wanted web
+then
+	flutter build web --no-wasm-dry-run
+	tar -czvf outputs/web.tgz -C build/web .
 
-cd installers/macos
-appdmg config.json "Switchboard.dmg" || true # Expected fail on anywhere but mac
-mv Switchboard.dmg ../../outputs/ || true
-cd ../../
+	rm -rf build/web
+	flutter build web --no-wasm-dry-run -t lib/web.dart
+	tar -czvf outputs/website.tgz -C build/web .
+fi
+
+if wanted android
+then
+	flutter build apk || failed="$failed apk"
+	cp build/app/outputs/flutter-apk/app-release.apk outputs/switchboard.apk
+
+	if [ "$rel" = "1" ]
+	then
+		flutter build aab --release --obfuscate --split-debug-info=build/app/outputs/symbols || failed="$failed aab"
+		cp build/app/outputs/bundle/release/app-release.aab outputs/switchboard.aab
+	fi
+fi
+
+if [ "$(uname)" = "Darwin" ]
+then
+	cd installers/macos
+	appdmg config.json "Switchboard.dmg" || true
+	mv Switchboard.dmg ../../outputs/ || true
+	cd ../../
+fi
+
+# Only now, so that everything else is still built and archived
+if [ -n "$failed" ]
+then
+	echo "Android build failed:$failed" >&2
+	exit 1
+fi

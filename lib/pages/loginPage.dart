@@ -1,404 +1,285 @@
-import 'package:flutter/material.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:switchboard/dart/MemoryState.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/sb.dart';
+import 'package:switchboard/session.dart';
+import 'package:switchboard/theme.dart';
+import 'package:switchboardd/payloads.dart';
 
 class SBLoginPage extends StatefulWidget {
   const SBLoginPage({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _loginState();
-  }
+  State<StatefulWidget> createState() => _LoginState();
 }
 
-class _loginState extends State<SBLoginPage> {
-  TextEditingController usernameController = TextEditingController();
-  TextEditingController passwordController = TextEditingController();
-  MemoryState ms = MemoryState();
+class _LoginState extends State<SBLoginPage> {
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  final _code = TextEditingController();
+  final Future<ServerVersionResponse> _server =
+      NetworkInterface.getServerVersion();
 
-  _loginState();
+  /// While the session of last time is picked up, or somebody signs in.
+  bool _busy = true;
+
+  /// Whether there is a session to go on with, so nothing has to be typed.
+  bool _known = true;
+  bool _askCode = false;
+  bool _entered = false;
+  String? _error;
 
   @override
-  void didChangeDependencies() {
-    tryAuthToken();
-
-    super.didChangeDependencies();
+  void initState() {
+    super.initState();
+    _server.ignore();
+    _start();
   }
 
-  Future<void> tryAuthToken() async {
-    // try to load or refresh the authentication
-    MemoryState ms = MemoryState();
-    ms.applicationVersion = await getPackageVersion();
+  @override
+  void dispose() {
+    _username.dispose();
+    _password.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    MemoryState.A.applicationVersion = await getPackageVersion();
     await getApplicationFont();
-    try {
-      await MobileAds.instance.initialize();
-    } catch (E) {}
+    await getAppSettings();
+    Switchboard.rebuild();
+    await _resume();
+  }
 
-    getAuthToken().then((S) async {
-      if (S == "") {
-        // Not logged in, do nothing, just let the user log in.
-
-        await getAppSettings();
-        flushImageCaches(); // Just to quickly get it out of the way.
-        setState(() {});
-
-        if (ms.rememberMe) {
-          // Obtain a new authentication token. Prefill the username and password fields with garbage.
-          usernameController.text = "***********";
-          passwordController.text = "************";
-          setState(() {});
-
-          S2CAuthenticationResponse auth = await NetworkInterface.authenticate(
-            ms.username,
-            ms.password,
-          );
-          if (!auth.success) {
-            // password changed?
-            // erase remembered settings, show snackbar Alert
-            ScaffoldMessenger.of(context).showMaterialBanner(
-              MaterialBanner(
-                content: Text(
-                  "ALERT: Login failed. The stored username and password were denied by the server. If you believe this is an error, please contact the administrator. To try again, fully close and reopen the app.\nRequest ID: ${auth.id}",
-                ),
-                actions: [
-                  IconButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).clearMaterialBanners();
-                    },
-                    icon: Icon(Icons.close),
-                  ),
-                ],
-              ),
-            );
-
-            usernameController.text = "";
-            passwordController.text = "";
-            setState(() {});
-          } else {
-            ms.authenticationToken = auth.data.token!;
-            await setAuthToken(ms.authenticationToken);
-
-            tryAuthToken();
-          }
-        }
-      } else {
-        usernameController.text = "******";
-        passwordController.text = "************";
-        flushImageCaches(); // Just to quickly get it out of the way.
-        setState(() {});
-
-        await getAppSettings();
-        setState(() {});
-
-        S2CAuthenticationRefreshResponse refresh =
-            await NetworkInterface.refreshAuth();
-        if (refresh.success) {
-          setAuthToken(refresh.data.token!);
-        } else {
-          usernameController.text = "";
-          passwordController.text = "";
-          await setAuthToken("");
-          setState(() {});
-          if (ms.rememberMe) {
-            tryAuthToken(); // Attempt to get a new token using the stored credentials, now that the auth token has been removed.
-          }
-
-          return;
-        }
-
-        var userReply = await NetworkInterface.getUser("");
-        MemoryState.A.currentUser = userReply.data!;
-
-        setState(() {});
-        // Use new token and move on to the next screen.
-        Navigator.pushReplacementNamed(context, "/account");
+  /// Goes on with the session of last time, if there is one.
+  Future<void> _resume() async {
+    await _try(() async {
+      if (await Atlantis.A.restore() &&
+          await Atlantis.A.accessToken() != null) {
+        await _enter();
       }
+    });
+    if (mounted) setState(() => _known = Atlantis.A.signedIn);
+  }
+
+  Future<void> _signIn() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_username.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = "Enter your username and password.");
+      return;
+    }
+    await _try(() async {
+      try {
+        await Atlantis.A.signIn(
+          _username.text,
+          _password.text,
+          code: _askCode ? _code.text : null,
+        );
+      } on AtlantisException catch (e) {
+        if (!e.needsCode) rethrow;
+        // Asked for the first time, that isn't an error.
+        if (_askCode) throw Exception("Enter the code from your app.");
+        _askCode = true;
+        return;
+      }
+      TextInput.finishAutofillContext();
+      await _enter();
     });
   }
 
+  Future<void> _enter() async {
+    await openAccount();
+    _entered = true;
+    if (mounted) Navigator.pushReplacementNamed(context, "/account");
+  }
+
+  Future<void> _try(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      _error = explain(e);
+    }
+    // Once inside, this page is only seen while it goes away.
+    if (mounted && !_entered) setState(() => _busy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      drawer: Drawer(
-        backgroundColor: Colors.blueGrey,
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              DrawerHeader(
-                child: Column(
-                  children: [
-                    Text("System Switchboard"),
-                    FutureBuilder(
-                      future: getPackageVersion(),
-                      builder: (BCTX, AsyncSnapshot<String> snapshot) {
-                        if (!snapshot.hasData) {
-                          return CircularProgressIndicator();
-                        } else {
-                          return Text("Version ${snapshot.data}");
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Image.asset(
+                    "webassets/Switchboard_Logo_6-30-26.png",
+                    height: 96,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    "Switchboard",
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    "Sign in with your Atlantis account",
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  if (_error != null) ...[
+                    Panel(
+                      color: theme.colorScheme.errorContainer,
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: isGlass
+                              ? Colors.white
+                              : theme.colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  if (_busy && _known)
+                    const Center(child: CircularProgressIndicator())
+                  else if (Atlantis.A.signedIn && !_busy) ...[
+                    // Only the network was missing: no need for the password.
+                    FilledButton(
+                      onPressed: _resume,
+                      child: const Text("Try again"),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () async {
+                        await Atlantis.A.signOut();
+                        if (mounted) {
+                          setState(() {
+                            _error = null;
+                            _known = false;
+                          });
                         }
                       },
+                      child: const Text("Use another account"),
                     ),
-                  ],
-                ),
-              ),
-              ListTile(
-                title: Text("About"),
-                leading: Icon(Icons.info_outline),
-                onTap: () async {
-                  Navigator.pushNamed(context, "/about");
-                },
-              ),
-              ListTile(
-                title: Text("Register"),
-                leading: Icon(Icons.app_registration),
-                onTap: () async {
-                  Navigator.pushNamed(context, "/register");
-                },
-              ),
-              ListTile(
-                title: Text("Privacy Policy"),
-                leading: Icon(Icons.privacy_tip),
-                onTap: () {
-                  Navigator.pushNamed(context, "/privacy");
-                },
-              ),
-              ListTile(
-                title: Text("Terms of Service"),
-                leading: Icon(Icons.privacy_tip),
-                onTap: () {
-                  Navigator.pushNamed(context, "/tos");
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            children: [
-              Text("LOGIN", style: TextStyle(fontSize: 22)),
-
-              Divider(thickness: 1),
-            ],
-          ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: EdgeInsetsGeometry.all(8),
-          child: Column(
-            children: [
-              Text(
-                "You must login to Switchboard in order to use this application and service.\n\n* NOTE: Switchboard is not yet in a usable state. If you are currently testing, you will have been given login permissions by the development team. \n\nUntil the app is usable, we are making every effort to make it possible to migrate Octocon data as painlessly as possible.\n\n* Interested in joining the team? Message zontreck on Discord.",
-              ),
-
-              FutureBuilder(
-                future: NetworkInterface.getServerVersion(),
-                builder: (bldr, snap) {
-                  if (!snap.hasData) {
-                    return CircularProgressIndicator();
-                  } else {
-                    return Text(
-                      "\nServer Version: ${snap.data!.data.product} / v${snap.data!.data.version}\nClient Version: ${ms.applicationVersion}",
-                    );
-                  }
-                },
-              ),
-              Divider(),
-              TextField(
-                controller: usernameController,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(),
-                  hintText: "Username",
-                ),
-              ),
-              SizedBox(height: 8),
-              TextField(
-                controller: passwordController,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(),
-                  hintText: "Password",
-                ),
-                obscureText: true,
-              ),
-              SizedBox(height: 16),
-              CheckboxListTile(
-                value: ms.rememberMe,
-                title: Text("Remember Me"),
-                subtitle: Text(
-                  "Remembers your username and password to sign you in automatically.\n(Caution)",
-                ),
-                onChanged: (B) async {
-                  FocusManager.instance.primaryFocus?.unfocus();
-
-                  if (B == null || ms.rememberMe) {
-                    ms.rememberMe = false;
-                    ms.username = "";
-                    ms.password = "";
-
-                    await setAppSettings();
-
-                    setState(() {});
-                  } else {
-                    var reply = await showDialog(
-                      context: context,
-                      builder: (BLDR) {
-                        return AlertDialog(
-                          title: Text("Are you sure?"),
-                          content: Text(
-                            "This action will reduce the security level of the app considerably, as your username will be saved, and so will the password. We strongly advise you not to do this. If less privacy may be a security risk for you.\nNOTE: The app already tries to remember you. It does save your authentication token. The token expires every 24 hours, but if you open the app every 12 hours or so, it is not an issue.\n\n**NOTE: We may add a background service in the future to automatically refresh the token without user interaction.",
-                          ),
-                          actions: [
-                            ElevatedButton(
-                              onPressed: () {
-                                Navigator.pop(context, false);
-                              },
-                              child: Text("No"),
-                            ),
-                            ElevatedButton(
-                              onPressed: () async {
-                                Navigator.pop(context, true);
-                              },
-                              child: Text("Yes"),
-                            ),
-                          ],
-                        );
-                      },
-                    );
-                    bool A = false;
-
-                    if (reply == null) {
-                      A = false;
-                    } else {
-                      A = reply as bool;
-                    }
-                    ms.rememberMe = A;
-                    setAppSettings();
-
-                    setState(() {});
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      floatingActionButton: ElevatedButton.icon(
-        onPressed: () async {
-          // Perform Login
-          FocusManager.instance.primaryFocus?.unfocus();
-
-          S2CAuthenticationResponse authReply =
-              await NetworkInterface.authenticate(
-                usernameController.text,
-                passwordController.text,
-              );
-
-          if (!authReply.success) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  "ERROR [${authReply.id}] Login failed for reason:\n${authReply.reason}",
-                ),
-              ),
-            );
-          } else {
-            MemoryState ms = MemoryState();
-            ms.authenticationToken = authReply.data.token!;
-            if (ms.rememberMe) {
-              ms.username = usernameController.text;
-              ms.password = passwordController.text;
-            }
-
-            await setAuthToken(ms.authenticationToken);
-
-            getAuthToken().then((S) async {
-              if (S == "") {
-                // Not logged in, do nothing, just let the user log in.
-              } else {
-                usernameController.text = "******";
-                passwordController.text = "************";
-                setState(() {});
-
-                await getAppSettings();
-                setState(() {});
-
-                var userReply = await NetworkInterface.getUser("");
-                MemoryState.A.currentUser = userReply.data!;
-
-                // Use new token and move on to the next screen.
-                Navigator.pushReplacementNamed(context, "/account");
-              }
-            });
-          }
-        },
-        label: Text("Login"),
-        icon: Icon(Icons.login_outlined),
-      ),
-    );
-  }
-}
-/*
-class SBHomeTest extends StatelessWidget {
-  const SBHomeTest({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text("System Switchboard"),
-        backgroundColor: LibACFlutterConstants.TITLEBAR_COLOR,
-      ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: ListView(
-          children: [
-            Dismissible(
-              key: Key("K1"),
-              direction: DismissDirection.horizontal,
-              onDismissed: (direction) {},
-              confirmDismiss: (direction) async {
-                return false;
-              },
-              background: Container(
-                color: Colors.lightBlueAccent,
-                alignment: Alignment.centerRight,
-                padding: EdgeInsets.only(right: 20),
-                child: Icon(Icons.arrow_circle_up_rounded),
-              ),
-              child: ListTile(
-                title: Text("Test 1"),
-                shape: Border.all(color: Colors.white),
+                  ] else
+                    ..._form(),
+                  const SizedBox(height: 24),
+                  _links(),
+                  const SizedBox(height: 8),
+                  FutureBuilder(
+                    future: _server,
+                    builder: (context, snap) => Text(
+                      "App ${MemoryState.A.applicationVersion}"
+                      "${snap.hasData ? " · Server ${snap.data!.version}" : ""}",
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            Text(""),
-            Dismissible(
-              key: Key("K2"),
-              direction: DismissDirection.horizontal,
-              onDismissed: (direction) {},
-              confirmDismiss: (direction) async {
-                return false;
-              },
-              background: Container(
-                color: Colors.lightBlueAccent,
-                alignment: Alignment.centerRight,
-                padding: EdgeInsets.only(right: 20),
-                child: Icon(Icons.arrow_circle_up_rounded),
-              ),
-              child: ListTile(
-                title: Text("Test 2"),
-                shape: Border.all(color: Colors.white),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  List<Widget> _form() => [
+    AutofillGroup(
+      child: Column(
+        spacing: 12,
+        children: [
+          TextField(
+            controller: _username,
+            enabled: !_busy,
+            autocorrect: false,
+            autofillHints: const [AutofillHints.username],
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(labelText: "Username or email"),
+          ),
+          TextField(
+            controller: _password,
+            enabled: !_busy,
+            obscureText: true,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: _askCode
+                ? TextInputAction.next
+                : TextInputAction.done,
+            decoration: const InputDecoration(labelText: "Password"),
+            onSubmitted: _askCode ? null : (_) => _signIn(),
+          ),
+          if (_askCode)
+            TextField(
+              controller: _code,
+              enabled: !_busy,
+              autofocus: true,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              decoration: const InputDecoration(
+                labelText: "Two-factor code",
+                helperText:
+                    "From your authenticator app, or one of your recovery codes",
+              ),
+              onSubmitted: (_) => _signIn(),
+            ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 16),
+    FilledButton(
+      onPressed: _busy ? null : _signIn,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: _busy
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text("Sign in"),
+      ),
+    ),
+    const SizedBox(height: 8),
+    OutlinedButton(
+      onPressed: _busy ? null : () => Navigator.pushNamed(context, "/register"),
+      child: const Padding(
+        padding: EdgeInsets.all(10),
+        child: Text("Create an account"),
+      ),
+    ),
+  ];
+
+  Widget _links() => Wrap(
+    alignment: WrapAlignment.center,
+    children: [
+      for (final (text, route) in const [
+        ("About", "/about"),
+        ("Privacy", "/privacy"),
+        ("Terms", "/tos"),
+      ])
+        TextButton(
+          onPressed: () => Navigator.pushNamed(context, route),
+          child: Text(text),
+        ),
+    ],
+  );
 }
-*/

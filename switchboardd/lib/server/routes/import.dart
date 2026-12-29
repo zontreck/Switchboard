@@ -1,0 +1,532 @@
+import 'dart:convert';
+
+import 'package:libac_dart/utils/TimeUtils.dart';
+import 'package:libac_dart/utils/uuid/UUID.dart';
+import 'package:mysql_dart/mysql_dart.dart';
+import 'package:switchboardd/db.dart';
+import 'package:switchboardd/errors.dart';
+import 'package:switchboardd/network.dart';
+import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/routes/alter.dart';
+import 'package:switchboardd/server/routes/organize.dart';
+
+/// The newest version of the export format that this server knows.
+const int EXPORT_VERSION = 1;
+
+const int _maxFields = 1000;
+
+/// What the columns can hold.
+const int _maxInt = 0x7FFFFFFF;
+
+Never _bad() => throw RequestError(ServerErrorCodes.error_bad_request);
+
+String _id(dynamic value) => (jsUUID(value) ?? _bad()).toString();
+
+int _int(dynamic value, {int min = -_maxInt - 1}) {
+  if (value == null && min <= 0) return 0;
+  if (value is! int || value < min || value > _maxInt) _bad();
+  return value;
+}
+
+List<Map<String, dynamic>> _list(dynamic value, int max) {
+  if (value == null) return const [];
+  if (value is! List) _bad();
+  if (value.length > max) throw RequestError(ServerErrorCodes.error_too_many);
+  return [for (final e in value) e is Map<String, dynamic> ? e : _bad()];
+}
+
+/// Refuses two things with the same ID.
+void _unique(Iterable<String> ids) {
+  final seen = <String>{};
+  if (!ids.every(seen.add)) _bad();
+}
+
+class _Field {
+  final String id, name;
+  final int type, order;
+  _Field(Map<String, dynamic> js)
+    : id = _id(js['id']),
+      name = limitedText(js['name'], 255, nullable: false)!,
+      type = _int(js['type']),
+      order = _int(js['order']) {
+    if (name.isEmpty) _bad();
+  }
+}
+
+class _Alter {
+  final String id, name, avatar, banner, proxyName, proxies;
+  final String? parent;
+  final int subid, flags;
+
+  /// By the ID of the field.
+  final Map<String, Map<String, dynamic>> fields;
+
+  _Alter(Map<String, dynamic> js)
+    : id = _id(js['id']),
+      name = limitedText(js['name'], maxAlterName, nullable: false)!,
+      avatar = imageReference(js['avatar']),
+      banner = imageReference(js['banner']),
+      proxyName = limitedText(js['proxy_name'], maxProxyName) ?? "",
+      proxies = encodeProxies(js['proxies']),
+      parent = js['parent'] == null ? null : _id(js['parent']),
+      subid = _int(js['subid']),
+      flags = _int(js['flags']),
+      fields = switch (js['fields']) {
+        null => const {},
+        final Map<String, dynamic> fields => {
+          for (final MapEntry(:key, :value) in fields.entries)
+            _id(key): value is Map<String, dynamic> ? value : _bad(),
+        },
+        _ => _bad(),
+      };
+}
+
+class _Front {
+  final String alter;
+  final int start, end;
+  _Front(Map<String, dynamic> js)
+    : alter = _id(js['alter']),
+      start = _int(js['start'], min: 0),
+      end = _int(js['end'], min: 0) {
+    if (end != 0 && end < start) _bad();
+  }
+}
+
+class _Group {
+  final String id, name, color, desc;
+  final String? parent;
+  final List<String> alters;
+  _Group(Map<String, dynamic> js)
+    : id = _id(js['id']),
+      name = groupName(js['name']),
+      color = groupColor(js['color']),
+      desc = groupDescription(js['desc']),
+      parent = js['parent'] == null ? null : _id(js['parent']),
+      alters = switch (js['alters']) {
+        null => const [],
+        final List l when l.length <= maxAlters => [for (final a in l) _id(a)],
+        _ => _bad(),
+      } {
+    _unique(alters);
+  }
+}
+
+/// An export, checked in full before anything is changed.
+class _Export {
+  final List<_Field> fields;
+  final List<_Alter> alters;
+  final List<_Front> fronting;
+  final List<_Group> folders, tags;
+
+  _Export(Map<String, dynamic> js)
+    : fields = [for (final f in _list(js['fields'], _maxFields)) _Field(f)],
+      alters = [for (final a in _list(js['alters'], maxAlters)) _Alter(a)],
+      fronting = [for (final f in _list(js['fronting'], 1 << 20)) _Front(f)],
+      folders = _tree([
+        for (final f in _list(js['folders'], maxGroups)) _Group(f),
+      ]),
+      tags = [for (final t in _list(js['tags'], maxGroups)) _Group(t)] {
+    if (js['format'] != "switchboard" || js['version'] is! int) _bad();
+    if (js['version'] > EXPORT_VERSION || js['version'] < 1) _bad();
+    _unique([for (final f in fields) f.id]);
+    _unique([for (final a in alters) a.id]);
+    _unique([for (final f in folders) f.id]);
+    _unique([for (final t in tags) t.id]);
+  }
+
+  /// The folders, each after the one it is in.
+  static List<_Group> _tree(List<_Group> folders) {
+    final ids = {for (final f in folders) f.id};
+    final below = <String?, List<_Group>>{};
+    for (final f in folders) {
+      if (f.parent != null && !ids.contains(f.parent)) _bad();
+      below.putIfAbsent(f.parent, () => []).add(f);
+    }
+    final sorted = [...?below[null]];
+    for (var i = 0; i < sorted.length; i++) {
+      sorted.addAll(below[sorted[i].id] ?? const []);
+      if (sorted.length > folders.length) _bad();
+    }
+    if (sorted.length != folders.length) {
+      throw RequestError(ServerErrorCodes.error_folder_cycle);
+    }
+    return sorted;
+  }
+}
+
+/// Writes an [_Export] into an account, within one transaction.
+class _Importer {
+  final MySQLConnection conn;
+  final UUID user;
+  final bool replace;
+  final _Export data;
+  final Map<String, dynamic> _user;
+
+  _Importer(this.conn, this.user, this.replace, this.data)
+    : _user = {"user": user.toString()};
+
+  /// The IDs of what somebody has, which never includes anybody else's.
+  Future<Set<String>> _ids(String table, String owner) async {
+    final res = await conn.execute(
+      "SELECT `ID` FROM `$table` WHERE `$owner` = :user;",
+      _user,
+    );
+    return {for (final r in res.rows) dbString(r.colByName('ID'))};
+  }
+
+  Future<int> _next(String table, String owner) async {
+    final res = await conn.execute(
+      "SELECT COALESCE(MAX(`SortOrder`) + 1, 0) AS n FROM `$table` WHERE `$owner` = :user;",
+      _user,
+    );
+    return dbInt(res.rows.first.colByName('n'));
+  }
+
+  /// Where something of the file goes: its own ID if that was this person's
+  /// already, or else one made from it. The same file always gives the same
+  /// ones, so what is there from it already is found again, and nobody can
+  /// take the ID of what belongs to somebody else.
+  Map<String, String> _places(
+    String kind,
+    Iterable<String> ids,
+    Set<String> own,
+  ) {
+    final at = {
+      for (final id in ids)
+        id: own.contains(id) ? id : UUID.v5(user, "$kind:$id").toString(),
+    };
+    _unique(at.values);
+    return at;
+  }
+
+  Future<void> _insert(
+    String table,
+    List<String> columns,
+    List<List<dynamic>> rows, {
+    int atOnce = 200,
+  }) async {
+    for (var from = 0; from < rows.length; from += atOnce) {
+      final some = rows.skip(from).take(atOnce);
+      final values = <String, dynamic>{};
+      final sets = [
+        for (final (r, row) in some.indexed)
+          "(${[for (final (c, value) in row.indexed) () {
+              values["v${r}x$c"] = value;
+              return ":v${r}x$c";
+            }()].join(", ")})",
+      ];
+      // Tables and columns are from this file, never from the request.
+      await conn.execute(
+        "INSERT INTO `$table` (${columns.map((c) => '`$c`').join(', ')}) "
+        "VALUES ${sets.join(', ')};",
+        values,
+      );
+    }
+  }
+
+  /// How many of each kind were added.
+  Future<Map<String, int>> run() async {
+    // Two imports, or an import and other changes to the account, take turns.
+    await conn.execute(
+      "SELECT `ID` FROM `users` WHERE `ID` = :user FOR UPDATE;",
+      _user,
+    );
+    var alters = await _ids("Alters", "User");
+    var fields = await _ids("Fields", "User");
+    final groups = {
+      for (final t in const ["Folders", "Tags"]) t: await _ids(t, "UserID"),
+    };
+    final alterAt = _places("alter", [
+      for (final a in data.alters) a.id,
+    ], alters);
+    final fieldAt = _places("field", [
+      for (final f in data.fields) f.id,
+    ], fields);
+    final groupAt = {
+      "Folders": _places("folder", [
+        for (final f in data.folders) f.id,
+      ], groups["Folders"]!),
+      "Tags": _places("tag", [
+        for (final t in data.tags) t.id,
+      ], groups["Tags"]!),
+    };
+
+    if (replace) {
+      for (final sql in const [
+        "DELETE FROM `Fronting` WHERE `User` = :user;",
+        "DELETE FROM `Alters` WHERE `User` = :user;",
+        "DELETE FROM `Fields` WHERE `User` = :user AND `FieldType` >= 0;",
+        "DELETE FROM `Folders` WHERE `UserID` = :user;",
+        "DELETE FROM `Tags` WHERE `UserID` = :user;",
+      ]) {
+        await conn.execute(sql, _user);
+      }
+      alters = {};
+      fields = await _ids("Fields", "User");
+      groups.updateAll((_, _) => {});
+    }
+
+    final newFields = await _fields(fields, fieldAt);
+    final newAlters = await _alters(alters, alterAt, fieldAt);
+    final newFronts = await _fronting(alterAt);
+    final newFolders = await _groups(
+      "Folders",
+      data.folders,
+      groups["Folders"]!,
+      groupAt["Folders"]!,
+      alterAt,
+      newAlters,
+    );
+    final newTags = await _groups(
+      "Tags",
+      data.tags,
+      groups["Tags"]!,
+      groupAt["Tags"]!,
+      alterAt,
+      newAlters,
+    );
+    return {
+      "fields": newFields,
+      "alters": newAlters.length,
+      "fronting": newFronts,
+      "folders": newFolders,
+      "tags": newTags,
+    };
+  }
+
+  /// Also corrects [at] for those that are there under another ID.
+  Future<int> _fields(Set<String> own, Map<String, String> at) async {
+    final res = await conn.execute(
+      "SELECT `ID`, `FieldName`, `FieldType` FROM `Fields` WHERE `User` = :user;",
+      _user,
+    );
+    final system = <int, String>{};
+    final named = <(String, int), String>{};
+    for (final r in res.rows) {
+      final id = dbString(r.colByName('ID'));
+      final type = dbInt(r.colByName('FieldType'));
+      type < 0
+          ? system[type] = id
+          : named[(dbString(r.colByName('FieldName')), type)] = id;
+    }
+    final next = await _next("Fields", "User");
+    final rows = <List<dynamic>>[];
+    for (final (i, f) in data.fields.indexed) {
+      if (f.type < 0) {
+        // Everybody has these. An unknown one is of no use here.
+        final id = system[f.type];
+        id == null ? at.remove(f.id) : at[f.id] = id;
+        if (replace && id != null) {
+          await conn.execute(
+            "UPDATE `Fields` SET `FieldName` = :name, `SortOrder` = :order WHERE `ID` = :id AND `User` = :user;",
+            {..._user, "id": id, "name": f.name, "order": f.order},
+          );
+        }
+        continue;
+      }
+      if (own.contains(at[f.id])) continue;
+      if (named.remove((f.name, f.type)) case final id? when !replace) {
+        at[f.id] = id;
+        continue;
+      }
+      rows.add([
+        user.toString(),
+        at[f.id],
+        f.name,
+        f.type,
+        replace ? f.order : next + i,
+      ]);
+    }
+    if (own.length + rows.length > _maxFields) {
+      throw RequestError(ServerErrorCodes.error_too_many);
+    }
+    await _insert("Fields", const [
+      "User",
+      "ID",
+      "FieldName",
+      "FieldType",
+      "SortOrder",
+    ], rows);
+    return rows.length;
+  }
+
+  /// Answers with the new IDs of those that were added.
+  Future<Set<String>> _alters(
+    Set<String> own,
+    Map<String, String> at,
+    Map<String, String> fieldAt,
+  ) async {
+    final next = await _next("Alters", "User");
+    final added = <String>{};
+    for (final a in data.alters) {
+      final id = at[a.id]!;
+      if (own.contains(id)) continue;
+      final fields = utf8.encode(
+        json.encode({
+          "A": [
+            for (final MapEntry(:key, :value) in a.fields.entries)
+              if (fieldAt[key] case final field?) {"id": field, "value": value},
+          ],
+        }),
+      );
+      if (fields.length > MAX_ALTER_FIELDS_BYTES) {
+        throw RequestError(ServerErrorCodes.error_payload_too_large);
+      }
+      // One at a time, as each can be large.
+      await _insert(
+        "Alters",
+        const [
+          "User",
+          "ID",
+          "Name",
+          "Avatar",
+          "Banner",
+          "Fields",
+          "SubID",
+          "ParentID",
+          "Flags",
+          "ProxyName",
+          "Proxies",
+          "SortOrder",
+        ],
+        [
+          [
+            user.toString(),
+            id,
+            a.name,
+            a.avatar,
+            a.banner,
+            fields,
+            a.subid,
+            a.parent == a.id ? null : at[a.parent],
+            a.flags,
+            a.proxyName,
+            a.proxies,
+            next + added.length,
+          ],
+        ],
+      );
+      added.add(id);
+    }
+    if (own.length + added.length > maxAlters) {
+      throw RequestError(ServerErrorCodes.error_too_many);
+    }
+    return added;
+  }
+
+  Future<int> _fronting(Map<String, String> at) async {
+    final res = await conn.execute(
+      "SELECT `AlterID`, `StartTime`, `EndTime` FROM `Fronting` WHERE `User` = :user;",
+      _user,
+    );
+    final known = <(String, int)>{};
+    final open = <String>{};
+    for (final r in res.rows) {
+      final alter = dbString(r.colByName('AlterID'));
+      known.add((alter, dbInt(r.colByName('StartTime'))));
+      if (dbInt(r.colByName('EndTime')) == 0) open.add(alter);
+    }
+    final rows = <List<dynamic>>[];
+    for (final f in data.fronting) {
+      final alter = at[f.alter] ?? _bad();
+      if (!known.add((alter, f.start))) continue;
+      // Nobody can be in front twice.
+      if (f.end == 0 && !open.add(alter)) continue;
+      rows.add([UUID.v4().toString(), user.toString(), alter, f.start, f.end]);
+    }
+    await _insert("Fronting", const [
+      "ID",
+      "User",
+      "AlterID",
+      "StartTime",
+      "EndTime",
+    ], rows);
+    return rows.length;
+  }
+
+  Future<int> _groups(
+    String table,
+    List<_Group> groups,
+    Set<String> own,
+    Map<String, String> at,
+    Map<String, String> alterAt,
+    Set<String> newAlters,
+  ) async {
+    final isFolder = table == "Folders";
+    final next = await _next(table, "UserID");
+    final now = TimeUtils.getUnixTimestamp();
+    final members = <List<dynamic>>[];
+    var added = 0;
+    for (final g in groups) {
+      final id = at[g.id]!;
+      final isNew = !own.contains(id);
+      if (isNew) {
+        await _insert(
+          table,
+          [
+            "ID",
+            "UserID",
+            "Name",
+            "Color",
+            "SortOrder",
+            if (isFolder) ...const [
+              "ParentFolder",
+              "Created",
+              "Modified",
+              "Description",
+            ],
+          ],
+          [
+            [
+              id,
+              user.toString(),
+              g.name,
+              g.color,
+              next + added,
+              if (isFolder) ...[at[g.parent], now, now, g.desc],
+            ],
+          ],
+        );
+        added++;
+      }
+      // Whoever was taken out of a group since the export stays out.
+      for (final (i, a) in g.alters.indexed) {
+        final alter = alterAt[a] ?? _bad();
+        if (isNew || newAlters.contains(alter)) members.add([id, alter, i]);
+      }
+    }
+    if (own.length + added > maxGroups) {
+      throw RequestError(ServerErrorCodes.error_too_many);
+    }
+    await _insert(isFolder ? "AlterFolders" : "AlterTags", [
+      isFolder ? "FolderID" : "TagID",
+      "AlterID",
+      "SortOrder",
+    ], members);
+    return added;
+  }
+}
+
+/// POST /import {mode, data}: puts an export of the app into the account.
+///
+/// `mode` is `merge`, which only adds what isn't there, or `replace`, which
+/// deletes the alters, front history, fields, folders and tags first. It all
+/// happens, or none of it. Images are on the CDN, where the app puts them.
+Future<void> handleImport(RequestContext ctx) async {
+  final auth = ctx.requireLogin();
+  ctx.requireMethod("POST");
+  final replace = switch (ctx.body['mode']) {
+    "merge" => false,
+    "replace" => true,
+    _ => _bad(),
+  };
+  final js = ctx.body['data'];
+  if (js is! Map<String, dynamic>) _bad();
+  final data = _Export(js);
+  await sanityCheckUserFields(ctx.pool, auth.id);
+  final added = await ctx.pool.transactional(
+    (conn) => _Importer(conn, auth.id, replace, data).run(),
+  );
+  await touchFront(ctx.pool, auth.id);
+  ctx.sendData(added);
+}

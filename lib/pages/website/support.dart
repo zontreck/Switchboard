@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/pages/website/home.dart';
 import 'package:switchboard/pages/website/sbsidebar.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -113,37 +113,12 @@ class _sbsupport extends State<SBWebSupportUs> {
                   SBWebFeatPromo(
                     title: "How Can I/We Support Development?",
                     body:
-                        "Currently there's two main ways! Watching optional, Non-Intrusive Ads, or via donations.",
+                        "Currently there's two main ways! A monthly subscription in the app, or donations on Patreon and Ko-Fi.",
                   ),
-                  SBWebFeatRichPromo(
-                    title: "Opt-In Only Ads",
-                    body: RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontFamily: "merriweather",
-                          fontSize: 20,
-                          color: Color(0xffd9e2e9),
-                        ),
-                        children: [
-                          TextSpan(
-                            text:
-                                "One way you can support the app's development is by going into it's settings, and clicking on the section that says 'watch ads'. ",
-                          ),
-                          TextSpan(
-                            text:
-                                " This way ads will only show up if you choose to enable them, including a mode that only shows them within settings (or on a timer you set yourself). ",
-                            style: TextStyle(
-                              decoration: TextDecoration.underline,
-                              backgroundColor: Color(0xff45818e),
-                            ),
-                          ),
-                          TextSpan(
-                            text:
-                                "We wanted to give users the option to support development, even if you can't donate to us directly. Thank you if you support us this way! It helps.",
-                          ),
-                        ],
-                      ),
-                    ),
+                  SBWebFeatPromo(
+                    title: "Monthly Subscription",
+                    body:
+                        "In the app from the App Store or Google Play, open the menu and choose Support Us. There are four tiers, starting at \$5 a month, and you can change or cancel at any time. Instead of up to 7,000 avatars and 7,000 other images, they let you have up to 15,000, 30,000 or 60,000 of each, or as many as you like. Thank you if you support us this way! It helps.",
                   ),
                   SBWebFeatRichPromo(
                     title: "Patreon & Ko-Fi Donations",

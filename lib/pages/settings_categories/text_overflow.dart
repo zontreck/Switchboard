@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 
@@ -17,21 +16,7 @@ class _txtover extends State<TextOverflowSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(50),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text("Text Overflow Settings", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Text overflow")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(16),
         child: SingleChildScrollView(
@@ -50,15 +35,8 @@ class _txtover extends State<TextOverflowSettings> {
                     children: [
                       SizedBox(height: 20),
                       AlterWidget(
-                        alterID: UUID_ZERO,
-                        alterName:
+                        name:
                             "This alter has a really, really, really, really long name!",
-                        url: "https://api.systemswitchboard.com/avatar/null",
-                        withFronterElement: false,
-                        frontID: UUID_ZERO,
-                        onTap: () {},
-                        overflowDots: MemoryState.A.overflowDots,
-                        overflowAnim: MemoryState.A.overflowAnimate,
                       ),
                       SizedBox(height: 8),
                       Divider(),

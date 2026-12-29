@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:libacflutter/Constants.dart';
 import 'package:libacflutter/Prompt.dart';
 import 'package:switchboard/file_picker.dart';
@@ -58,18 +58,7 @@ class _fontPage extends State<FontPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("Font Changer", style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Font Changer")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: SingleChildScrollView(

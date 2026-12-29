@@ -1,200 +1,291 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
-import 'package:libacflutter/Constants.dart';
-import 'package:markdown_widget/widget/markdown_block.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
-import 'package:switchboard/dart/octocon_format.dart';
-import 'package:switchboard/dart/ourcana_format.dart';
-import 'package:switchboard/dart/pluralkit_format.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:switchboard/dart/MemoryState.dart';
+import 'package:switchboard/dart/backup.dart';
+import 'package:switchboard/dart/codecs/any_format.dart';
+import 'package:switchboard/dart/codecs/switchboard_format.dart';
+import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/file_picker.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/settings_categories/progressDisplayPage.dart';
+import 'package:switchboard/session.dart';
+import 'package:switchboard/theme.dart';
 
+/// Imports a file from any app that there is a codec for. The person only
+/// chooses the file; [ImportFile.decode] finds out what it is.
 class ThirdPartyImport extends StatefulWidget {
-  const ThirdPartyImport({super.key});
+  /// How the file is chosen. Tests have their own.
+  final Future<Uint8List?> Function() open;
+  const ThirdPartyImport({super.key, this.open = FileLoader.open});
 
   @override
-  State<StatefulWidget> createState() {
-    return _3p();
-  }
+  State<StatefulWidget> createState() => _3p();
 }
 
 class _3p extends State<ThirdPartyImport> {
-  Uint8List? _contents;
+  ImportFile? _file;
 
-  Future<void> runMigration() async {
-    // Start importing data
-    if (_contents == null) {
+  /// While something is going on.
+  Job? _busy;
+
+  /// Shows what [work] answers, or what went wrong.
+  Future<void> _run(
+    List<String> plan,
+    Future<String?> Function(Job job) work,
+  ) async {
+    if (_busy != null) return;
+    final job = Job(plan);
+    setState(() => _busy = job);
+    String? message;
+    try {
+      message = await work(job);
+    } catch (e) {
+      message = e is FormatException ? e.message : explain(e);
+    }
+    job.dispose();
+    if (!mounted) return;
+    setState(() => _busy = null);
+    if (message != null) showMessage(context, message);
+  }
+
+  Future<void> _choose() async {
+    final Uint8List? bytes;
+    try {
+      bytes = await widget.open();
+    } catch (_) {
+      if (mounted) showMessage(context, "This file can't be opened.");
       return;
     }
-    String octoData = await convertRawBytesToString(_contents!);
-    OctoconData? octoconData;
-    bool fail = false;
-    try {
-      octoconData = OctoconData.fromJson(octoData);
-    } catch (E, stack) {
-      print(E);
-      print(stack);
-      fail = true;
-      try {
-        PluralKitData pkData = await PluralKit.decode(
-          typeCorrectJsonDecode(octoData),
+    if (bytes == null || !mounted) return;
+    await _run(["Reading the file"], (job) async {
+      _file = null;
+      _file = await job.step("Reading the file", (step) {
+        step.update(
+          "${fileSize(bytes!.length)}, finding out which app it is from",
         );
+        return Backup.decode(bytes);
+      });
+      return null;
+    });
+  }
 
-        octoconData = PluralKit.convertToOctocon(pkData);
-        fail = false;
-      } catch (E, stack) {
-        print(E);
-        print(stack);
-        // Maybe try Ourcana next?
-        try {
-          OurcanaData ocData = Ourcana.decode(typeCorrectJsonDecode(octoData));
+  Future<void> _import({required bool replace}) async {
+    final file = _file!;
+    if (replace &&
+        !await confirm(
+          context,
+          title: "Replace everything?",
+          text: switch (file) {
+            SwitchboardImport() =>
+              "All alters, front history, custom fields, folders and tags "
+                  "that you have now are deleted, and those in the file take "
+                  "their place. Export them first if you may want them back."
+                  "\n\nImages and Discord links stay.",
+            OtherImport() =>
+              "Everything that you have now is deleted, including images and "
+                  "Discord links, and what is in the file takes its place. "
+                  "Export it first if you may want it back.",
+          },
+          button: "Replace everything",
+        )) {
+      return;
+    }
+    switch (file) {
+      case SwitchboardImport(:final data):
+        await _run(
+          Backup.writeSteps(data),
+          (job) => _switchboard(data, replace, job),
+        );
+      case OtherImport(:final data):
+        await _run(
+          [if (replace) "Deleting what is there"],
+          (job) => _other(OctoconMigrationArguments(data: data), replace, job),
+        );
+    }
+  }
 
-          octoconData = Ourcana.convertToOctocon(ocData);
-          fail = false;
-        } catch (E, stack) {
-          print(E);
-          print(stack);
-          // No other supported Codecs
-        }
+  Future<String?> _switchboard(
+    SwitchboardFormat file,
+    bool replace,
+    Job job,
+  ) async {
+    final result = await Backup.write(file, job, replace: replace);
+    _file = null;
+    final added = [
+      for (final (kind, one) in const [
+        ("alters", "alter"),
+        ("fronting", "front"),
+        ("fields", "custom field"),
+        ("folders", "folder"),
+        ("tags", "tag"),
+      ])
+        if (result.added[kind] case final n? when n > 0) howMany(n, one),
+    ];
+    final text = added.isEmpty
+        ? "Everything in this file is there already."
+        : "Imported ${added.join(", ")}.";
+    return result.badImages == 0
+        ? text
+        : "$text ${howMany(result.badImages, "image")} couldn't be read.";
+  }
+
+  Future<String?> _other(
+    OctoconMigrationArguments file,
+    bool replace,
+    Job job,
+  ) async {
+    if (replace) {
+      final reply = await job.step(
+        "Deleting what is there",
+        (_) => NetworkInterface.wipeAccount(),
+      );
+      if (!reply.success) {
+        throw Exception("Nothing was imported (${reply.reason}).");
       }
     }
-
-    if (fail || octoconData == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            "Fatal Error: The provided file could not be decoded using any available codec. We attempted Octocon, PluralKit, and Ourcana. No valid format succeeded. If you believe this to be an error, please contact the development team. You may be asked to provide the export json in order for us to better assist you.",
-          ),
-        ),
-      );
-      return;
-    }
+    if (!mounted) return null;
     pageChanged();
-    await Navigator.pushNamed(
-      context,
-      "/settings/3p/migrate",
-      arguments: OctoconMigrationArguments(data: octoconData),
-    );
+    await Navigator.pushNamed(context, "/settings/3p/migrate", arguments: file);
     pageChanged();
-    setState(() {});
+    _file = null;
+    return null;
   }
+
+  String _name(ImportFile file) => switch (file) {
+    SwitchboardImport(:final data) =>
+      "Switchboard: ${data.userName}, ${isoDate(data.exported)}",
+    OtherImport(:final app) => app,
+  };
+
+  String _contents(ImportFile file) => switch (file) {
+    SwitchboardImport(:final data) => [
+      howMany(data.count("alters"), "alter"),
+      howMany(data.count("fronting"), "front"),
+      howMany(
+        (data.data["fields"] as List)
+            .where((f) => f["type"] is int && f["type"] >= 0)
+            .length,
+        "custom field",
+      ),
+      howMany(data.count("folders"), "folder"),
+      howMany(data.count("tags"), "tag"),
+      howMany(data.embedded.length, "image"),
+      if (data.images.length - data.embedded.length case final n when n > 0)
+        howMany(n, "link to an image", "links to images"),
+    ].join(", "),
+    OtherImport(:final data) => [
+      howMany(data.alters.length, "alter"),
+      howMany(data.fronts.length, "front"),
+      howMany(data.user.fields.length, "custom field"),
+      howMany(data.tags.length, "tag"),
+    ].join(", "),
+  };
+
+  String? _warning(ImportFile file) => switch (file) {
+    SwitchboardImport(:final data)
+        when data.userID != MemoryState.A.currentUser.ID.toString() &&
+            (data.images.isEmpty ||
+                data.images.length > data.embedded.length) =>
+      "This is from another account, and not all of its images are in the "
+          "file. Those are only shown for as long as that account keeps them. "
+          "To copy them, export again with the avatars and images in the file.",
+    SwitchboardImport() => null,
+    OtherImport(app: "Octocon") =>
+      "Only a full export has the front history. Importing the same file "
+          "twice adds everything twice.",
+    OtherImport(:final app) =>
+      "Imports from $app are experimental, and some things may be missing. "
+          "Importing the same file twice adds everything twice.",
+  };
+
+  Widget _options(ImportFile file) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        Text(_contents(file)),
+        if (_warning(file) case final text?) Text(text),
+        if (file case OtherImport(
+          :final app,
+          :final lostAvatars,
+        ) when app == "Octocon" || lostAvatars > 0)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Icon(
+                Icons.warning_amber,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              Expanded(
+                child: Text(
+                  "Avatars from Octocon can't be imported, as the server they "
+                  "were on is permanently offline."
+                  "${lostAvatars == 0 ? "" : " ${howMany(lostAvatars, "alter")} will have none until you upload one."}",
+                ),
+              ),
+            ],
+          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => _import(replace: false),
+              icon: const Icon(Icons.add),
+              label: Text(
+                file is SwitchboardImport
+                    ? "Add what's missing"
+                    : "Add to my system",
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _import(replace: true),
+              icon: const Icon(Icons.restore),
+              label: const Text("Replace everything"),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text(
-                "IMPORT FROM 3RD PARTY (JSON)",
-                style: TextStyle(fontSize: 22),
-              ),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              MarkdownBlock(
-                data:
-                    "# Welcome\n\nThis is the import system. You will be able to import from a 3rd party here.\n\n## Octocon\n\nOctocon full exports are completely supported, as are PluralKit exports from Octocon. Please be aware, only a full export will have your fronting history.\n\n## PluralKit\n\nPluralKit support is experimental at best. We partially support this platform, but the PK JSON file we were provided by a friend did not contain any fronting history, so PK only is able to import your system, no history.\n\n## Ourcana\n\nOurcana support is experimental at best. We partially support this platform, however the JSON file we had available to examine did not contain every possible information type. So, some things like custom fields may not work.\n\n# Option 1: Complete Wipe\n\nThis option will completely wipe your Switchboard account and replace its contents with that of your imported file. This is for you if you wanted to try out our app before importing everything.\n\n# Option 2: As Is\n\nThis option is for you if you want to combine profile systems. It will merge the data from an export into Switchboard as seamlessly as we possibly can. Again, this option is non-destructive and will **not** erase anything.",
-              ),
-              Divider(),
-              ListTile(
-                title: Text("S E L E C T  F I L E"),
-                subtitle: Text("Open the file picker and select a JSON export"),
-                leading: Icon(Icons.file_open),
-                tileColor: Colors.blueGrey,
-                onTap: () async {
-                  _contents = await FileLoader.getFile(
-                    context: context,
-                    allowedExtensions: ["json"],
-                    camera: false,
-                    photos: false,
-                  );
-
-                  if (_contents == null) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text("Aborting import")));
-                    return;
-                  }
-                },
-              ),
-              SizedBox(height: 25),
-              ListTile(
-                title: Text("O P T I O N  1"),
-                subtitle: Text(
-                  "Please delete everything and import from 3rd party export",
-                ),
-                leading: Icon(Icons.import_contacts),
-                tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
-                onTap: () async {
-                  if (_contents == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("ERROR: You must select the file first."),
-                      ),
-                    );
-                    return;
-                  }
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        "This feature is experimental and may not function exactly as expected yet.",
-                      ),
+    final busy = _busy;
+    final file = _file;
+    return PopScope(
+      canPop: busy == null,
+      child: SimplePage(
+        title: "Import",
+        children: [
+          if (busy != null)
+            Working(busy)
+          else
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.file_open),
+                    title: Text(file == null ? "Choose a file" : _name(file)),
+                    subtitle: Text(
+                      file == null
+                          ? "An export from Switchboard, Octocon, PluralKit "
+                                "or Ourcana. You see what is in it before "
+                                "anything changes."
+                          : "Tap to choose another file",
                     ),
-                  );
-
-                  // return;
-                  var reply = await NetworkInterface.wipeAccount();
-                  if (reply.success) {
-                    runMigration();
-                  }
-                },
+                    onTap: _choose,
+                  ),
+                  if (file != null) _options(file),
+                ],
               ),
-              SizedBox(height: 25),
-              ListTile(
-                title: Text("O P T I O N  2"),
-                subtitle: Text("Import and merge"),
-                leading: Icon(Icons.import_contacts),
-                tileColor: const Color.fromARGB(255, 0, 105, 4),
-                onTap: () {
-                  if (_contents == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("ERROR: You must select the file first."),
-                      ),
-                    );
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        "This feature is experimental and may not function exactly as expected yet.",
-                      ),
-                    ),
-                  );
-
-                  // return;
-                  runMigration();
-                },
-              ),
-              SizedBox(height: 100),
-            ],
-          ),
-        ),
+            ),
+        ],
       ),
     );
   }

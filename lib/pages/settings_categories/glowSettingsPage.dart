@@ -1,11 +1,9 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
-import 'package:switchboard/dart/privacyPolicy.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/sb.dart';
@@ -24,25 +22,17 @@ class _glowSettings extends State<GlowSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
+        title: const Text("Glow settings"),
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(125),
+          preferredSize: Size.fromHeight(112),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
               children: [
-                Text("Glow Settings", style: TextStyle(fontSize: 22)),
                 AlterWidget(
-                  alterID: UUID_ZERO,
-                  onTap: () {},
-                  alterName: "Sample Alter",
-                  url: "${getAPIServerURL()}/avatar/null",
-                  withFronterElement: false,
-                  frontID: UUID_ZERO,
-                  frontEndTime: 0,
-                  frontStartTime: TimeUtils.getUnixTimestamp(),
+                  name: "Sample Alter",
+                  frontStart: TimeUtils.getUnixTimestamp() - 61195,
                 ),
-                Divider(),
               ],
             ),
           ),

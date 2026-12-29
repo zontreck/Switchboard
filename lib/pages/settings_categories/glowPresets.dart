@@ -1,9 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:glow_container/glow_container.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
-import 'package:switchboard/dart/privacyPolicy.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 
@@ -317,28 +315,17 @@ class _presets extends State<GlowPresets> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Switchboard"),
+        title: Text("Glow presets (${presets.length})"),
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(125),
+          preferredSize: Size.fromHeight(112),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
               children: [
-                Text(
-                  "Glow Presets - ${presets.length} total",
-                  style: TextStyle(fontSize: 22),
-                ),
                 AlterWidget(
-                  alterID: UUID_ZERO,
-                  onTap: () {},
-                  alterName: "Sample Alter",
-                  url: "${getAPIServerURL()}/avatar/null",
-                  withFronterElement: false,
-                  frontID: UUID_ZERO,
-                  frontStartTime: TimeUtils.getUnixTimestamp(),
-                  frontEndTime: 0,
+                  name: "Sample Alter",
+                  frontStart: TimeUtils.getUnixTimestamp() - 61195,
                 ),
-                Divider(),
               ],
             ),
           ),
@@ -371,9 +358,8 @@ class _presets extends State<GlowPresets> {
                 child: _selectedPreset == index
                     ? GlowContainer(
                         gradientColors: [getNavSelColor()],
-                        animations: MemoryState.A.disableGlowAnimations
-                            ? false
-                            : true,
+                        enableRotationAnimation:
+                            MemoryState.A.disableGlowAnimations ? false : true,
                         child: getCard(index),
                       )
                     : getCard(index),

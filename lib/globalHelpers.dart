@@ -1,12 +1,11 @@
-import 'dart:async' show Future;
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/StringUtils.dart';
 import 'package:libacflutter/Constants.dart';
@@ -14,9 +13,13 @@ import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:switchboard/push.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboard/dart/api.dart';
+import 'package:switchboard/dart/sbproj.dart';
+import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/sb.dart';
+import 'package:switchboardd/funcs.dart';
 
 final ValueNotifier<String> customFontNotifier = ValueNotifier(
   MemoryState.A.customFontFamily,
@@ -26,30 +29,17 @@ Future<String> loadAsset(String asset) async {
   return await rootBundle.loadString(asset);
 }
 
+/// Switchboard's own. Those of Atlantis cover the account.
 class Policies {
-  static Future<String> privacyPolicy() async {
-    return await loadAsset("assets/privacypolicy.md");
-  }
+  static Future<String> privacyPolicy() => loadAsset("assets/privacypolicy.md");
 
-  static Future<String> tos() async {
-    return await loadAsset("assets/tos.md");
-  }
+  static Future<String> tos() => loadAsset("assets/tos.md");
 }
 
 Future<String> getPackageVersion() async {
   PackageInfo inf = await PackageInfo.fromPlatform();
 
   return "${inf.version}+${inf.buildNumber}";
-}
-
-Future<void> setAuthToken(String authToken) async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  await prefs.setString("token", authToken);
-
-  MemoryState ms = MemoryState();
-  ms.authenticationToken = authToken;
-
-  await setAppSettings();
 }
 
 Future<void> setApplicationFont(Uint8List binary) async {
@@ -76,29 +66,10 @@ Future<void> setSingletMode(bool singlet) async {
   await prefs.setBool("singlet", singlet);
 }
 
-Future<void> setAdsSupport(bool option) async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  await prefs.setBool("ads", option);
-}
-
-Future<bool?> getAdsOptIn() async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  return prefs.getBool("ads");
-}
-
-Future<double> getAdHeight() async {
-  bool optIn = (await getAdsOptIn()) ?? false;
-  return optIn ? 50 : 0;
-}
-
 Future<void> updateOnboardingPhase(int phase) async {
   SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.setInt("onboarding", phase);
   await prefs.setString("onboard_ver", await getPackageVersion());
-
-  if (phase == 0) {
-    await prefs.remove("ads");
-  }
 }
 
 Future<bool> needsNewOnboarding() async {
@@ -121,22 +92,24 @@ class Capabilities {
   /// This controls whether we use a separate media picker. In combination with the iOS platform flag.
   static bool get isApple => iOS || macOS;
 
-  /// Wrapper for Platform.isIOS
-  static bool get iOS => Platform.isIOS;
+  /// The app itself on iOS, not a browser there.
+  static bool get iOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
-  /// Wrapper for Platform.isMacOS
-  static bool get macOS => Platform.isMacOS;
+  /// The app itself on macOS, not a browser there.
+  static bool get macOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
   /// Controls whether the file selector in the picture browser will use the full access browser, or the media only browser.
-  static bool get requiresMedia => isApple && iOS;
+  static bool get requiresMedia => iOS;
 
-  /// Wrapper for Platform.isAndroid
-  static bool get android => Platform.isAndroid;
+  /// The app itself on Android, not a browser there.
+  static bool get android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Checks if the platform is mobile. If it is, then permissions must be used for actions.
   ///
   /// NOTE: MacOS now uses access permissions, which means we must classify it as a Mobile Device for the purposes of our internal checks. It will still allow full disk access though per the [Capabilities.requiresMedia] flag.
-  static bool get isMobile => iOS || android || macOS;
+  static bool get isMobile => iOS || android;
 
   /// This changes even more behaviors, since web requires the file picker to react differently. This will tell us if we need to respond slightly different due to the dartJS library differences.
   static bool get isWeb => kIsWeb;
@@ -247,46 +220,6 @@ Widget confirmDeleteAlter(BuildContext context) {
   );
 }
 
-ThemeData getApplicationTheme() {
-  MemoryState ms = MemoryState();
-
-  return ThemeData(
-    brightness: Brightness.dark,
-    useMaterial3: true,
-    textTheme: ms.useCustomFont
-        ? TextTheme(
-            displayLarge: TextStyle(fontFamily: ms.customFontFamily),
-            displayMedium: TextStyle(fontFamily: ms.customFontFamily),
-            displaySmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            headlineLarge: TextStyle(fontFamily: ms.customFontFamily),
-            headlineMedium: TextStyle(fontFamily: ms.customFontFamily),
-            headlineSmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            titleLarge: TextStyle(fontFamily: ms.customFontFamily),
-            titleMedium: TextStyle(fontFamily: ms.customFontFamily),
-            titleSmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            bodyLarge: TextStyle(fontFamily: ms.customFontFamily),
-            bodyMedium: TextStyle(fontFamily: ms.customFontFamily),
-            bodySmall: TextStyle(fontFamily: ms.customFontFamily),
-
-            labelLarge: TextStyle(fontFamily: ms.customFontFamily),
-            labelMedium: TextStyle(fontFamily: ms.customFontFamily),
-            labelSmall: TextStyle(fontFamily: ms.customFontFamily),
-          )
-        : null,
-  );
-}
-
-Future<String> getAuthToken() async {
-  SharedPreferences prefs = await SharedPreferences.getInstance();
-  MemoryState ms = MemoryState();
-  ms.authenticationToken = prefs.getString("token") ?? "";
-
-  return prefs.getString("token") ?? "";
-}
-
 Future<void> setAppSettings() async {
   MemoryState ms = MemoryState();
   SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -311,6 +244,10 @@ Future<void> getAppSettings() async {
   } else {
     ms.fromJson({}); // Throw away existing settings.
   }
+
+  // Older versions kept the password here, and a token next to it.
+  if (settings.contains('"password"')) await setAppSettings();
+  await prefs.remove("token");
 }
 
 Future<void> saveFont(String font, Uint8List bytes) async {
@@ -746,43 +683,45 @@ void popUntil(String name, BuildContext context) {
   });
 }
 
-Future<void> requestAd(
-  Function(InterstitialAd) callback,
-  Function() errorCallback,
-) async {
-  bool optIn = await getAdsOptIn() ?? false;
-  if (!optIn) return; // block ads entirely if not enabled globally.
+/// Saves the settings whenever a page opens or closes.
+void pageChanged() => setAppSettings();
 
-  await InterstitialAd.load(
-    adUnitId: "ca-app-pub-3401801111605896/5698618617",
-    request: const AdRequest(),
-    adLoadCallback: InterstitialAdLoadCallback(
-      onAdLoaded: (InterstitialAd ad) {
-        // Called when an ad is successfully received.
-        debugPrint('Ad was loaded.');
-        // Keep a reference to the ad so you can show it later.
-        callback(ad);
-      },
-      onAdFailedToLoad: (LoadAdError error) {
-        // Called when an ad request failed.
-        debugPrint('Ad failed to load with error: $error');
+/// The server to use, given what somebody chose before. That is the production
+/// server on every branch, unless they chose another themselves.
+///
+/// [live] is a build from master. It can't use the testing server, so whoever
+/// chose that in a test version is back on production.
+String serverToUse(String? chosen, {required bool live}) =>
+    chosen == null || live && chosen == getTestServerURL()
+    ? getMainServerURL()
+    : chosen;
 
-        errorCallback();
-      },
-    ),
+Future<String> getChosenServerURL() async {
+  SharedPreferences prefs = await SharedPreferences.getInstance();
+  String url = serverToUse(
+    prefs.getString("apiserver"),
+    live: SBProject.BRANCH == "master",
   );
+
+  NetworkInterface.apiServerURL = url;
+  return url;
 }
 
-void pageChanged() {
-  MemoryState.A.adSettings.navigated();
+Future<void> setServerURL(String url) async {
+  final moves = Push.A.signedUp && url != NetworkInterface.apiServerURL;
+  if (moves) await Push.A.leave();
+  SharedPreferences prefs = await SharedPreferences.getInstance();
+  await prefs.setString("apiserver", url);
+  NetworkInterface.apiServerURL = url; // This invalidates caches.
+  if (moves) unawaited(Push.A.signUp());
+}
 
-  if (MemoryState.A.adSettings.shouldShowAd()) {
-    requestAd((A) async {
-      A.show();
-    }, () {});
+Future<void> resetServerURL() async {
+  SharedPreferences prefs = await SharedPreferences.getInstance();
+  await prefs.remove("apiserver");
+  NetworkInterface.apiServerURL = getMainServerURL();
+}
 
-    MemoryState.A.adSettings.resetPageCounter();
-  }
-
-  setAppSettings();
+String getServerURL() {
+  return NetworkInterface.apiServerURL;
 }

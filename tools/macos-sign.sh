@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Signs a macOS app with a Developer ID certificate and, when asked, has
+# Apple notarize it and staples the ticket.
+#
+#   tools/macos-sign.sh <App.app> [entitlements.plist]
+#
+# Settings (environment variables):
+#   MACOS_SIGN_IDENTITY   the certificate, as shown by
+#                         `security find-identity -v -p codesigning`: its
+#                         name, part of it, or its SHA-1.
+#                         Default: "Developer ID Application"
+#   MACOS_NOTARIZE        "true" to notarize and staple after signing.
+#                         Default: sign only, because Apple limits
+#                         notarizations per day.
+#   MACOS_NOTARY_PROFILE  notarytool credentials saved in the keychain with
+#                         `xcrun notarytool store-credentials <name>`.
+#                         Default: "ci-notary"
+#   MACOS_NOTARY_WAIT     how long to wait for Apple before going on signed
+#                         but not stapled (notarytool's --timeout). Default: 30m
+#   MACOS_SIGNING         "required": fail if the certificate (or, when
+#                         notarizing, the notary profile) is missing (CI).
+#                         "optional" (default): warn and leave the app as it
+#                         is, so local builds work without them.
+#   MACOS_KEYCHAIN_PASSWORD  if set, unlocks the login keychain first (a CI
+#                         agent started without a login session needs it).
+#
+# Only a "Developer ID Application" certificate works for apps handed out
+# outside the Mac App Store. "Apple Development" and "Apple Distribution"
+# certificates sign fine, but Apple won't notarize such apps.
+#
+# Signed but not notarized: a copy downloaded in a browser is quarantined, and
+# macOS asks once: open it from System Settings > Privacy & Security > Open
+# Anyway.
+set -euo pipefail
+
+app="${1:?usage: macos-sign.sh <App.app> [entitlements.plist]}"
+entitlements="${2:-}"
+identity_name="${MACOS_SIGN_IDENTITY:-Developer ID Application}"
+notary_profile="${MACOS_NOTARY_PROFILE:-ci-notary}"
+mode="${MACOS_SIGNING:-optional}"
+
+problem() {
+  if [ "$mode" = required ]; then
+    echo "ERROR: $1" >&2
+    exit 1
+  fi
+  echo "WARNING: $1" >&2
+  echo "WARNING: $app is not signed for distribution; Gatekeeper will block it after a download." >&2
+  exit 0
+}
+
+if [ -n "${MACOS_KEYCHAIN_PASSWORD:-}" ]; then
+  security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/login.keychain-db"
+fi
+
+# The certificate, by SHA-1, so two similar names can't be confused.
+matches="$(security find-identity -v -p codesigning | grep -F "$identity_name" || true)"
+if [ -z "$matches" ]; then
+  problem "No code signing certificate matching \"$identity_name\" in the keychain. Create a \"Developer ID Application\" certificate (developer.apple.com > Certificates; only the team's Account Holder can) and install it, with its private key, in this Mac's login keychain."
+fi
+if [ "$(echo "$matches" | wc -l | tr -d ' ')" != 1 ]; then
+  echo "ERROR: more than one certificate matches \"$identity_name\"; set MACOS_SIGN_IDENTITY to one of these SHA-1s:" >&2
+  echo "$matches" >&2
+  exit 1
+fi
+identity="$(echo "$matches" | awk '{print $2}')"
+echo "Signing $app with $(echo "$matches" | cut -d'"' -f2)"
+
+# Sign from the inside out: frameworks and libraries first, then the app.
+# Hardened runtime and a secure timestamp are required for notarization.
+sign() { codesign --force --options runtime --timestamp --sign "$identity" "$@"; }
+# Frameworks can have libraries and programs of their own inside, which signing
+# the framework leaves as they were, and Apple then won't notarize the app.
+if [ -d "$app/Contents/Frameworks" ]; then
+  find "$app/Contents/Frameworks" -type f -print0 |
+    while IFS= read -r -d '' item; do
+      if file -b "$item" | grep -q Mach-O; then sign "$item"; fi
+    done
+  find "$app/Contents/Frameworks" -depth -name '*.framework' -print0 |
+    while IFS= read -r -d '' item; do sign "$item"; done
+fi
+if [ -n "$entitlements" ]; then
+  sign --entitlements "$entitlements" "$app"
+else
+  sign "$app"
+fi
+codesign --verify --deep --strict "$app"
+
+# What Apple would turn the app down for, found without waiting for Apple.
+find "$app" -type f -print0 | while IFS= read -r -d '' item; do
+  file -b "$item" | grep -q Mach-O || continue
+  details="$(codesign -dvv "$item" 2>&1)"
+  for wanted in '^Authority=Developer ID Application' '^Timestamp=' 'flags=.*runtime'; do
+    if ! grep -q "$wanted" <<< "$details"; then
+      echo "ERROR: $item is not signed for notarization (no match for $wanted)" >&2
+      exit 1
+    fi
+  done
+done
+
+if [ "${MACOS_NOTARIZE:-false}" != true ]; then
+  echo "Signed (not notarized): $app"
+  exit 0
+fi
+
+if ! xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1; then
+  problem "No notarytool credentials named \"$notary_profile\" in the keychain. Save them once with: xcrun notarytool store-credentials $notary_profile --apple-id <Apple ID> --team-id <Team ID> (it asks for an app-specific password from appleid.apple.com)."
+fi
+
+MACOS_NOTARY_PROFILE="$notary_profile" "$(dirname "$0")/macos-notarize.sh" "$app"

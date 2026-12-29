@@ -1,24 +1,100 @@
+# 0.4.1
+
+## ADD:
+
+- [x] Whoever was in Atlantis before the old accounts were imported finds their alters again
+- [x] The Discord bot updates itself, also in Docker. It says so in its activity, and restarts 30 seconds later
+- [x] The Docker images of the bot and of the server, which is now `switchboardd`, have the tags `latest` for master and `dev` for develop. The bot updates itself from the tag it was started from
+- [x] The Discord bot has its own icon, installers for Windows and Macs, and a program for Linux
+- [x] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
+  - [x] Bot Link Code
+  - [x] App Confirmation Code
+  - [x] Ability to unlink if desired.
+  - [x] Ability to store discord user preferences to the SB Account. For instance, proxy mode, etc.
+- [x] Sign in and register with an Atlantis account, with two-factor codes, and links to its account pages
+- [x] Access tokens from Atlantis can be made and deleted in the account settings
+- [x] An image browser. Images can go into descriptions, avatars and banners, which alters now have
+- [x] Folders in folders, and tags. An alter can be in several
+- [x] Folders and tags are in the list of alters, to open, with the path to where you are. They slide in and out, and on phones the first in the list goes up a level. A setting shows them as buttons above the list instead
+- [x] Settings for the list of alters: only show alters in their folders, folders at the top, folders by name, and whoever is fronting at the top, also above the folders
+- [x] Saving an alter shows their profile, not the list
+- [x] A new page for fields: drag them into order, and choose the type when making one. It says when what is filled in won't fit a new type
+- [x] Everything can be exported as one file: as JSON, or as compressed NBT for Switchboard itself. Avatars, banners and images are links to the CDN in it, or, if wanted, avatars and images can each be put into the file. See `lib/dart/codecs/switchboard_format.dart` for what is in it
+- [x] All avatars, and all other images, can be saved as ZIP files, named after the alters that use them
+- [x] Exports and imports show every step, and how far along each is
+- [x] One import for every format. It finds out by itself whether a file is from Switchboard, Octocon, Ourcana or PluralKit, and shows what is in it before anything changes. Importing a Switchboard file again only adds what is missing. Needs the server of this version
+- [x] Ourcana imports work with the newer formats too: graphs, and ZIP files with pictures. They bring custom fields and nested tags along, and something missing no longer stops them
+- [x] Long profiles can be saved: up to 1 MiB for each alter instead of 64 KiB
+- [x] Signing out works on Macs too after changing to a build that was signed in another way, and doesn't wait for Atlantis
+- [x] Avatars on Octocon's CDN, which is permanently offline, are never asked for. An import says beforehand that they can't come along
+- [x] Imports from other apps no longer get stuck without front history or tags, and no longer do some things twice
+- [x] Search by name, text, folder or `#tag`
+- [x] The app icon fills its whole shape on every system, and the desktop app is called “Switchboard” with a capital S
+- [x] Sort alters by name or by fronting, or arrange them by hand
+- [x] Liquid Glass theme, in the appearance settings
+- [x] Computers have a layout of their own: a sidebar, a grid, a profile next to it, dragging, and keyboard shortcuts
+- [x] ProxyBot: the new proxy mode “sticky” goes on as whoever was proxied last, whether or not they are fronting, until the tags of somebody else are used. `/p` is short for `/proxy`, and its answers in DMs show the avatar
+- [x] ProxyBot: proxying in servers and DMs, profile cards, and who is fronting as a linked connection. See `bot/README.md`
+- [x] Notifications on phones for what Astara Studios announces in Atlantis, about Switchboard or system-wide. Each can be turned off in the settings
+- [x] "Support Us" in the menu: four monthly subscriptions to support development
+- [x] In the apps from the App Store, Mac App Store and Google Play, people can have 7,000 avatars and 7,000 other images. The subscriptions raise both to 15,000, 30,000, 60,000, and no limit. Other copies have no limit
+
+## CHANGE:
+
+- [x] Network based code moved to `switchboardd` library & daemon project.
+- [x] Images are stored on the Atlantis sub-CDN. `switchboardd --migrate-images` moves the old ones, and turns WebP into PNG
+- [x] The app no longer stores passwords
+- [x] Switchboard has new terms and a new privacy policy, which say what it really keeps. Those of Atlantis cover the account
+- [x] Deleting the Atlantis account erases everything in Switchboard too
+- [x] Feedback opens BugVault in the app store on phones and Macs, and Atlantis elsewhere. Apple devices need its App Store number in `lib/feedback.dart` for that, and open Atlantis until then
+- [x] No more gap between a fronting alter and their glow
+- [x] The Octocon export names the start of a front as the import does
+- [x] The Mac app and its disk image are signed and notarized. Instead of the `.app.tgz` there is an installer, and a package for the Mac App Store
+- [x] Windows has an installer
+- [x] Jenkins uploads the Linux app and the installers to Atlantis: `master` as a release, `develop` for staff
+- [x] LibAC is at least 1.6.0, for exact 64-bit numbers in browsers
+- [x] The Mac app may write to files that people choose, for exports
+- [x] Updated all packages. Android builds with API 37, and with the Kotlin support built into its Gradle plugin
+- [x] Build numbers are 2000000000 and the number of commits, and `cli/generate_build_inf.dart` writes them. They used to be dates, which would have gone down in January
+- [x] Jenkins builds know their branch even when git only calls it `HEAD`. Without that, test versions couldn't use the testing server
+- [x] Every version uses the production server, unless somebody chooses another. Test versions used the testing server before
+
+## REMOVE:
+
+- [x] All ads, their settings, and the first page that asked about them
+
 # 0.4.0
 
 ## ADD:
 
 - [x] NetCord is now a dependency of the ProxyBot
-- [ ] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
-  - [ ] Bot Link Code
-  - [ ] App Confirmation Code
-  - [ ] Ability to unlink if desired.
-  - [ ] Ability to store discord user preferences to the SB Account. For instance, proxy mode, etc.
 - [x] A way for the code to detect origin source code branch
   - The repository now contains a code generator, which will fill out the template file seen in `lib/dart/sbproj.dart`. That file will be regenerated every build. The app will check against `SBProject.BRANCH` to know your current branch. This will inform it what URL to use! Additionally, the `SBProject.isProduction` flag will inform the app's Onboarding process whether your current and past environments have changed. If they have, it will ask you if you would like to switch to a different database.
+- [x] A developer settings menu
+- [x] A way to change the active server URL
+  - This now enables self-hosting.
+- [x] Add to `.gitignore`: `lib/sbproj.dart`
+- [x] Depend on the Switchboardd project for the server APIs
 
 ## CHANGE:
 
 - [x] Changed Discord Bot Library from DSharpPlus to NetCord
 - [x] Prior to build 0810262004, the bot used `Microsoft.Extensions.Hosting`, and the `Hosting` packages of NetCord. These have been removed due to a lack of documentation clearly describing details like, how to set the bot token, or how to set the Bot's Activity Presence, which we use to display the version.
+- [x] API Server now uses Composer to make things a lot simpler, but also far more professional.
+- [x] Fix macos file selector
+- [x] Fixes some list tile shapes to be rounded.
+- [x] Add commit short code to the developer settings screen.
+- [x] Update `glow_containers` package back to the live version after our pull request was merged.
+- [x] Fix the scroll view on the Onboarding Server select screen.
+- [x] Begin server overhaul to clean up the API, and split the functions out so they can be invoked easier. For instance, the `/user/` endpoint is designed to return the User folders and fields, and the user creation method is designed to do this as well. It would be easiest to move this to a function instead of having duplicated code.
 
 ## REMOVE:
 
 - [x] DSharpPlus is no longer a dependency of the ProxyBot
+- [x] Bot and backend no longer use a PreSharedKey, this is a move that aligns best with accepting custom server urls. Instead, the server's administrator (Level 99 or 100) will need to generate an Access Token that is explicitly set to never expire, and has a scope of 'Administrator'. The access token must be set when you enable the custom server.
+- [x] Template file `lib/sbproj.dart` is no longer included. It needs to be generated at build time using `cli/generate_build_inf.dart`
+- [*] The Patreon and Ko-Fi Links were removed due to demands from app stores. They demanded we use in-app purchases instead of linking to a third-party. The links will be restored if we can ever manage to convince Apple and/or Google that we should be allowed to link to those services, to allow users to support as as Creators, without receiving anything of value.
+- [x] Moved some networking code out of the client project and into the server's library project.
 
 # 0.3.7+0809260000
 

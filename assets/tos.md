@@ -1,139 +1,91 @@
-**Terms & Conditions**
+In effect since December 27, 2026
 
-These terms and conditions apply to the Switchboard app for mobile devices, together with any related services operated by Tara Piccari (collectively, the "Application"). Tara Piccari is hereby referred to as the "Service Provider".
+Be kind, and look after your account. We do our best to keep it running and your data safe.
 
-By downloading or using the Application, you agree to these Terms and Conditions. You should read them carefully before using the Application.
+These terms are between you and Tara Piccari of Astara Studios, "we" below. They cover the Switchboard app, its official servers and its Discord bot. By using them, you agree to these terms. If you don't agree, please don't use Switchboard.
 
-**License to use the Application**
+Your account is an Atlantis account, and the [terms of Atlantis](https://atlantis.zontreck.com/terms) cover it. Where the two differ about Switchboard, these terms go first. If you use Switchboard with a server that somebody else runs, that person is responsible for it, and may have rules of their own.
 
-This Application is distributed as open source software under the applicable open source license. Your use, reproduction, and distribution of the Application are governed by the terms of that license.
+## Who can use it
 
-**Intellectual Property**
+You have to be at least 16. If you are not yet an adult where you live, a parent or guardian has to agree to these terms too.
 
-The Service Provider retains all intellectual property rights in the Application, including its code, design, trademarks, service marks, trade names, logos, and branding (the "IP"). Nothing in these Terms grants you any license or right to use the Service Provider's trademarks, logos, or branding for any purpose. You agree not to remove, alter, or obscure any copyright, trademark, or other proprietary notices displayed in or on the Application.
+Switchboard is for systems, for anyone else who is plural, and for roleplay. We won't ask you to prove anything.
 
-**Termination**
+## Your account
 
-The Service Provider may suspend your access to the Application or services if you materially breach these Terms. The Service Provider will provide you with written notice of the breach and, where the breach is capable of cure, you will have 14 days from receipt of notice to remedy the breach. If you fail to cure the breach within that period, the Service Provider may terminate your access.
+- Keep your password and your access tokens to yourself. Whoever has a token can use your account as far as the token allows. Delete it if it gets out.
+- A system can share one account. Don't sell your account or give it to somebody else.
+- Tell us if you think that someone else has been using your account.
 
-The Service Provider may suspend or terminate your access immediately without notice if you violate applicable law, infringe intellectual property rights, or engage in activity that could cause harm to other users or the Service Provider.
+## What you write and upload
 
-Upon termination, your right to use the Application will end and you must delete all copies from your devices.
+It stays yours. You allow us to store it, to make copies and change its format, and to show it where you ask for that, only as far as it takes to run Switchboard for you. That ends when you delete it, except for what is already on Discord and for logs, which are deleted soon after. We don't use it for anything else.
 
-By accessing and using this Application, you represent that you are legally permitted to use it in your jurisdiction. You must be at least 16 years of age (the age of digital consent in your jurisdiction) to use the Application. If you are below 16, a parent or legal guardian must review and accept these Terms on your behalf.
+Keep copies of what matters to you.
 
-**User-Generated Content and Acceptable Use**
+## What isn't allowed
 
-If this Application allows users to post, share, or upload content, you agree not to post content that:
+- Uploading or sharing anything illegal, or anything that you have no right to share.
+- Harassing, threatening or stalking people, or outing them as plural. Also not by using the bot to find out who is fronting.
+- Hate speech, or encouraging violence, self-harm or suicide. You may write about your own hard times.
+- Any sexual content about minors.
+- Pretending to be another real person to deceive someone. Proxying as your own alters or characters is what Switchboard is for.
+- Private information about others without their permission.
+- Spam, malware, attacking or overloading our servers, or trying to get at data that isn't yours.
 
-- Is illegal or violates third-party intellectual property rights (copyright, trademark, patents)
-- Is abusive, threatening, harassing, defamatory, or hate speech
-- Contains discrimination or incitement to violence or illegal activity
-- Is spam, phishing, or contains malware
-- Violates the privacy or personal data rights of others
-- Is misleading, false, or deceptive
-- Contains explicit violence or sexual content (unless age-gated appropriately)
+You may use your own scripts and bots with an access token, if they follow these rules.
 
-The Service Provider reserves the right to:
+## Discord
 
-- Remove or disable access to content that violates these guidelines
-- Suspend or terminate accounts of users who repeatedly violate these guidelines
-- Cooperate with law enforcement if illegal content is reported
-- Moderate, filter, or hide content that violates these Terms, applicable law, or the guidelines set out above
+The bot is optional. Discord's own terms and the rules of each Discord server still apply to messages that you send through it, and you are responsible for them just like for any other message. If you link your account, others can see who is fronting. The privacy policy says exactly what.
 
-Content submitted through the Application may be visible to other users or to the public, depending on how the Application functions.
+## When rules are broken
 
-If you believe content violates these Terms, infringes your rights, or is unlawful, you may report it to the Service Provider at privacy@systemswitchboard.com. The report should include enough information for the Service Provider to identify the content, evaluate the complaint, and contact you if follow-up is required.
+If you see something that breaks these rules or the law, write to us with enough detail to find it. A person looks at every report.
 
-Where the Application provides such features, you may also report content, block other users, or mute notifications directly through the Application's interface. The Service Provider will review in-app reports with the same standards described in these Terms.
+We may remove content, or suspend an account from Switchboard, if these terms are broken. Unless it is urgent, or the law forbids it, we tell you first and give you a chance to put it right. We tell you the reason. If you disagree, write to us, and we look at it again. You can also go to court, or to another body that settles such disputes where you live.
 
-The Service Provider may review reported content, request additional information where necessary, remove or restrict access to content, and take action against the responsible account where appropriate. Users affected by moderation decisions may contact the Service Provider at privacy@systemswitchboard.com to request further review. The Service Provider will respond to appeals within a reasonable period and provide the reasons for any upheld moderation decision, subject to applicable law.
+Where we can, we let you get a copy of your data after a suspension.
 
-By submitting User-Generated Content you grant the Service Provider a non-exclusive, worldwide, royalty-free license to use, reproduce, distribute, prepare derivative works of, display and perform the content in connection with the Application and the Service Provider's business. This license does not grant the Service Provider the right to sell or sublicense your content to third parties independently of the Application. You represent and warrant that you own or control all rights in the content you post and that use of the content does not violate these Terms or applicable law.
+## Price and support
 
-Your content may include personal data. Processing of personal data related to User-Generated Content is governed by the Privacy Policy. Do not post personal data of others without their consent.
+Switchboard is free and has no ads. If we ever charge for something else than what is written here, we tell you beforehand, and you decide whether you want it.
 
-The Service Provider is dedicated to ensuring that the Application is as beneficial and efficient as possible. As such, they reserve the right to modify the Application or charge for their services at any time and for any reason. The Service Provider assures you that any charges for the Application or its services will be clearly communicated to you.
+In the apps from the App Store, the Mac App Store and Google Play, you can have up to 7,000 avatars and, counted separately, up to 7,000 other images, such as banners and those in descriptions. A monthly subscription, under Support Us, raises both limits and supports the development. There are four tiers: Friend allows 15,000 of each, Supporter 30,000, Champion 60,000, and Cornerstone as many as you like. It counts in the apps that you get from the same store with the same store account. If you change to a larger tier, it starts right away, and a smaller one starts with the next renewal. If your subscription ends or gets smaller, you keep all your images, but can only add more once you have fewer than the limit. Other versions of Switchboard have no limit.
 
-The Application stores and processes personal data that you have provided to the Service Provider in order to provide the Service. It is your responsibility to maintain the security of your phone and access to the Application. The Service Provider strongly advises against jailbreaking or rooting your phone, which involves removing software restrictions and limitations imposed by the official operating system of your device. Such actions could expose your phone to malware, viruses, malicious programs, compromise your phone's security features, and may result in the Application not functioning correctly or at all.
+The store shows the price before you agree. It charges you, renews the subscription every month until you cancel it, and handles refunds, under its own terms. You can change or cancel it in the store at any time. Deleting the app or your account doesn't cancel it.
 
-Please note that the Application utilizes third-party services that have their own Terms and Conditions. Below are the links to the Terms and Conditions of the third-party service providers used by the Application:
+Donations through Patreon or Ko-fi are voluntary, go through those services, and don't unlock anything in the app.
 
-- [Google Play Services](https://policies.google.com/terms)
-- [AdMob](https://developers.google.com/admob/terms)
+## Open source
 
-Please be aware that the Service Provider does not assume responsibility for certain aspects. Some functions of the Application require an active internet connection, which can be Wi-Fi or provided by your mobile network provider. The Service Provider cannot be held responsible if the Application does not function at full capacity due to lack of access to Wi-Fi or if you have exhausted your data allowance.
+Switchboard's source code is published under the GNU General Public License, version 3. That license covers what you may do with the code, and nothing here takes any of it away. The name and logo of Switchboard aren't part of it, so don't use them in a way that makes others think your version is ours.
 
-If you are using the application outside of a Wi-Fi area, please be aware that your mobile network provider's agreement terms still apply. Consequently, you may incur charges from your mobile provider for data usage during the connection to the application, or other third-party charges. By using the application, you accept responsibility for any such charges, including roaming data charges if you use the application outside of your home territory (i.e., region or country) without disabling data roaming. If you are not the bill payer for the device on which you are using the application, they assume that you have obtained permission from the bill payer.
+## Updates and availability
 
-Similarly, the Service Provider cannot always assume responsibility for your usage of the application. For instance, it is your responsibility to ensure that your device remains charged. If your device runs out of battery and you are unable to access the Service, the Service Provider cannot be held responsible.
+We change Switchboard now and then, and older versions may stop working. We can't promise that it is always available. If we ever close it, we tell you at least 30 days before, if we can, so that you can save your data.
 
-Nothing in these Terms shall limit any rights you have under applicable consumer protection laws that cannot be lawfully excluded.
+## Leaving
 
-**Limitation of Liability**
+You can stop at any time, and don't have to ask us. Erase your data in the app under **Settings, Account, Erase my system**, or delete your whole account in the [Atlantis account manager](https://atlantis.zontreck.com/account/delete), which erases your Switchboard data too.
 
-To the fullest extent permitted by law, the Service Provider shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to lost profits, data loss, or business interruption, even if advised of the possibility of such damages.
+## Warranty and liability
 
-However, the Service Provider retains full liability for:
+Switchboard is provided "as is", without a warranty that it is free of errors or fit for a particular purpose, as far as the law allows that. As far as the law allows, we aren't liable for indirect damage or for lost data.
 
-- Death or personal injury caused by negligence
-- Fraud or fraudulent misrepresentation
-- Any other liability that cannot be excluded or limited under applicable law
+Nothing here limits our liability for death or injury caused by negligence, for fraud, for intent or gross negligence, or for anything else where the law doesn't allow a limit. Your rights as a consumer stay as they are.
 
-To the fullest extent permitted by law, the total liability of the Service Provider for any claim shall not exceed the amount paid by you to the Service Provider for the Application in the 12 months preceding the claim, or the minimum amount that must be paid under applicable law, whichever is greater. If the Application is provided free of charge, this means the Service Provider's liability is limited to the minimum amount permitted by applicable law.
+## Law
 
-The Service Provider accepts no liability for any loss, direct or indirect, that you experience as a result of relying entirely on third-party information provided through this Application, or for inaccuracies in content provided by third parties.
+The law of the place where we are established applies. If you are a consumer, you also keep the protection of the law where you live, and can go to court there.
 
-**Indemnification**
+## Changes
 
-To the fullest extent permitted by law, you agree to indemnify and hold harmless the Service Provider, its affiliates, officers, directors, employees and agents from and against any claims, liabilities, damages, losses and expenses, including reasonable legal fees, arising out of or directly related to your breach of these Terms or your intentional misuse of the Application, including User-Generated Content you submit in violation of these Terms.
+When these terms change, so does the date at the top. We tell you in the app about important changes before they take effect. If you go on using Switchboard after that, you agree to them. If you don't agree, you can erase your data and leave. You can ask us for earlier versions.
 
-This indemnification does not apply to claims arising from the Service Provider's own negligence, breach of these Terms, or violation of applicable law. In jurisdictions where consumer indemnification is restricted by law, this clause shall be limited to the maximum extent permitted.
+If one part of these terms turns out not to be valid, the others still are.
 
-The Service Provider may wish to update the application at some point. The application is currently available as per the requirements for the operating system (and for any additional systems they decide to extend the availability of the application to) may change, and you will need to download the updates if you want to continue using the application. The Service Provider does not guarantee that it will always update the application so that it is relevant to you and/or compatible with the particular operating system version installed on your device. You should accept updates when offered; if you choose not to, the Service Provider may cease to support earlier versions and the Application may not function properly. The Service Provider may also wish to cease providing the application and may terminate its use at any time without providing termination notice to you. Unless they inform you otherwise, upon any termination, (a) the rights and licenses granted to you in these terms will end; (b) you must cease using the application, and (if necessary) delete it from your device.
+## Contact
 
-**Governing Law and Jurisdiction**
-
-These Terms and Conditions are governed by the laws of the jurisdiction in which the Service Provider is established, excluding conflict of law rules, except to the extent mandatory consumer protection laws provide otherwise.
-
-Any dispute arising out of or relating to these Terms will be brought before the courts that have jurisdiction under applicable law. Nothing in this clause limits any rights you may have to bring a claim in a court that is competent under mandatory law.
-
-**DSA Compliance (Digital Services Act)**
-
-If the Application is an intermediary service as defined under the Digital Services Act (Regulation (EU) 2022/2065, "DSA"), the following provisions apply in addition to the terms above.
-
-**Point of Contact:** The Service Provider maintains a single point of contact for direct communication with EU authorities and recipients of the service, reachable at privacy@systemswitchboard.com. Where the Service Provider is established outside the European Union, a legal representative in the EU has been designated in accordance with Article 13 of the DSA.
-
-**Content Moderation and Statement of Reasons:** When the Service Provider restricts access to content, suspends or terminates an account, or otherwise limits the availability of the Application's features, a clear and specific statement of reasons will be provided to the affected user. The statement will include the nature of the restriction, the legal or contractual basis for the decision, and information on available redress mechanisms, in accordance with Article 17 of the DSA.
-
-**Notice and Action:** Users and third parties may submit notices of allegedly illegal content through the contact details provided in these Terms. The Service Provider will process notices promptly, diligently, and without automated decision-making where the circumstances require human review. Notices will be acknowledged electronically and a decision communicated without undue delay, in accordance with Article 16 of the DSA.
-
-**Out-of-Court Dispute Settlement:** Disputes regarding content moderation decisions, including decisions to restrict content or suspend accounts, may be submitted to an out-of-court dispute settlement body certified in accordance with Article 21 of the DSA. The Service Provider will engage with such bodies in good faith. Use of out-of-court dispute settlement does not affect your right to seek judicial remedy under applicable law.
-
-**Transparency Reporting:** The Service Provider publishes periodic transparency reports covering content moderation activities, including the volume of notices received, actions taken, and automated means used, in accordance with Article 24 of the DSA. Reports are made available upon request at privacy@systemswitchboard.com.
-
-These DSA provisions apply to the extent that the Application qualifies as an intermediary service under the DSA and does not replace or limit any rights or obligations under applicable consumer protection or data protection law.
-
-**Severability**
-
-If any provision of these Terms and Conditions is held to be invalid, illegal, or unenforceable by a court of competent jurisdiction, such provision shall be modified to the minimum extent necessary to make it valid and enforceable, and the remaining provisions of these Terms shall remain in full force and effect.
-
-**Entire Agreement**
-
-These Terms and Conditions, together with the Privacy Policy, constitute the entire agreement between you and the Service Provider concerning your use of the Application, superseding any prior agreements or understandings.
-
-**Changes to These Terms and Conditions**
-
-The Service Provider may periodically update their Terms and Conditions. Therefore, you are advised to review this page regularly for any changes. The Service Provider will notify you of any changes by posting the new Terms and Conditions on this page.
-
-Previous versions of these Terms and Conditions will be maintained and made available upon request by contacting the Service Provider at privacy@systemswitchboard.com.
-
-These terms and conditions are effective as of 2026-06-07
-
-**Contact Us**
-
-If you have any questions or suggestions about the Terms and Conditions, please do not hesitate to contact the Service Provider at privacy@systemswitchboard.com.
-
----
-
-This Terms & Conditions page was generated by [App Privacy Policy Generator](https://app-privacy-policy-generator.nisrulz.com/)
+Write to [privacy@systemswitchboard.com](mailto:privacy@systemswitchboard.com), also to report something.

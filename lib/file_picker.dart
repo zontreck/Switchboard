@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/globalHelpers.dart';
 
 class FileLoader {
@@ -35,15 +35,32 @@ class FileLoader {
       }
     }
 
-    FilePickerResult? result = await FilePicker.pickFiles(
-      allowMultiple: false,
+    final file = await FilePicker.pickFile(
       allowedExtensions: exts,
       type: selType,
-      withData: true,
     );
-
-    if (result == null) return null;
-
-    return result.files.first.bytes;
+    return file?.readAsBytes();
   }
+
+  /// Lets somebody choose any file, whatever it is called. The system's own
+  /// dialog gives access to it, so no permission is needed. Null if they
+  /// cancelled.
+  static Future<Uint8List?> open() async {
+    final file = await FilePicker.pickFile();
+    return file?.readAsBytes();
+  }
+
+  /// Lets somebody choose where to keep a file. In a browser, it goes to the
+  /// downloads. Answers with whether it was saved.
+  static Future<bool> save(
+    String name,
+    Uint8List bytes,
+    String mimeType,
+  ) async =>
+      await FilePicker.saveFile(
+        fileName: name,
+        bytes: bytes,
+        mimeType: mimeType,
+      ) !=
+      null;
 }

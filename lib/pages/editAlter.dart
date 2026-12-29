@@ -1,458 +1,471 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
-import 'package:libacflutter/Constants.dart';
-import 'package:libacflutter/Prompt.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
-import 'package:markdown_widget/widget/all.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboard/dart/images.dart';
+import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
-import 'package:switchboard/file_picker.dart';
-import 'package:switchboard/globalHelpers.dart';
-import 'package:switchboard/pages/elements.dart';
-import 'package:switchboard/sb.dart';
+import 'package:switchboard/pages/images.dart';
+import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/pages/profile.dart';
+import 'package:switchboard/session.dart';
+import 'package:switchboard/theme.dart';
+import 'package:switchboardd/errors.dart';
+import 'package:switchboardd/funcs.dart';
+import 'package:switchboardd/payloads.dart';
+
+class EditAlterArguments {
+  final Alter instance;
+
+  /// Leaves the editor after saving. Without it, that goes back to where it was
+  /// opened. The page answers with true if it saved, and false if it deleted.
+  final void Function(BuildContext editor, Alter saved)? onSaved;
+  const EditAlterArguments({required this.instance, this.onSaved});
+}
 
 class EditAlterPage extends StatefulWidget {
   const EditAlterPage({super.key});
 
   @override
-  State<StatefulWidget> createState() {
-    return _editAlter();
-  }
+  State<StatefulWidget> createState() => _EditAlterState();
 }
 
-class _editAlter extends State<EditAlterPage> {
-  String alterId = UUID_ZERO;
-  bool previewMode = false;
-  Alter alter = Alter(
-    id: UUID_ZERO,
-    user: UUID_ZERO,
-    name: "name",
-    avatarUrl: "avatarUrl",
-    subid: 0,
-    parent: UUID_ZERO,
-    flags: 0,
-    fields: [],
-    proxyName: "",
-    proxies: [],
-  );
-  TextEditingController alterNameController = TextEditingController();
+class _EditAlterState extends State<EditAlterPage> {
+  /// A copy, so that nothing shows elsewhere before it is saved.
+  late Alter _alter;
+  late String _before;
+  bool _ready = false;
+
+  final _name = TextEditingController();
+  final _proxyName = TextEditingController();
+  final _proxies = TextEditingController();
+
+  SystemData? _system;
+  Set<String> _groups = {};
+  Set<String> _groupsBefore = {};
+  String? _error;
+  bool _preview = false;
+  bool _saving = false;
 
   @override
-  void deactivate() {
-    super.deactivate();
-    print("Deactivated the Edit Alter page");
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ready) return;
+    _ready = true;
+    final args =
+        ModalRoute.of(context)!.settings.arguments! as EditAlterArguments;
+    _alter = Alter.decode(
+      typeCorrectJsonDecode(json.encode(args.instance.encode())),
+    );
+    _name.text = _alter.name;
+    _proxyName.text = _alter.proxyName;
+    _proxies.text = _alter.proxies.join("\n");
+    _before = _state();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _proxyName.dispose();
+    _proxies.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final system = await SystemData.load();
+      _groups = {
+        for (final g in system.organization.containing(_alter.id.toString()))
+          g.id,
+      };
+      _groupsBefore = {..._groups};
+      _system = system;
+      _error = null;
+    } catch (e) {
+      _error = explain(e);
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Takes over what was typed. The proxies are one for each line.
+  void _collect() {
+    _alter.name = _name.text.trim();
+    _alter.proxyName = _proxyName.text.trim();
+    _alter.proxies = [
+      for (final line in _proxies.text.split("\n"))
+        if (line.trim().isNotEmpty) line.trim(),
+    ];
+  }
+
+  String _state() {
+    _collect();
+    return json.encode(_alter.encode());
+  }
+
+  bool get _changed =>
+      _state() != _before ||
+      _groups.length != _groupsBefore.length ||
+      !_groups.containsAll(_groupsBefore);
+
+  Future<void> _save() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _collect();
+    if (_alter.name.isEmpty) {
+      showMessage(context, "An alter needs a name.");
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final reply = await NetworkInterface.updateAlter(_alter);
+      if (!reply.success) {
+        throw Exception(
+          reply.reason == ServerErrorCodes.error_payload_too_large
+              ? "Not saved, as this is too long. An alter can have about a million characters in all."
+              : "Not saved (${reply.reason}).",
+        );
+      }
+      final organization = await NetworkInterface.getOrganization();
+      for (final g in [...organization.folders, ...organization.tags]) {
+        if (_groups.contains(g.id) != _groupsBefore.contains(g.id)) {
+          await setInGroup(g, _alter.id.toString(), _groups.contains(g.id));
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _before = _state();
+          _groupsBefore = {..._groups};
+        });
+        final args =
+            ModalRoute.of(context)!.settings.arguments! as EditAlterArguments;
+        args.onSaved == null
+            ? Navigator.pop(context, true)
+            : args.onSaved!(context, _alter);
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, explain(e));
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    if (!await confirm(
+      context,
+      title: "Delete ${_alter.name}?",
+      text:
+          "This also deletes when they fronted. It can't be undone. Their "
+          "images stay until you delete them.",
+      button: "Delete",
+    )) {
+      return;
+    }
+    try {
+      final reply = await NetworkInterface.deleteAlter(_alter.id.toString());
+      if (!reply.success) throw Exception("Not deleted (${reply.reason}).");
+      if (mounted) {
+        setState(() {
+          _before = _state();
+          _groups = {..._groupsBefore};
+        });
+        Navigator.pop(context, false);
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, explain(e));
+    }
+  }
+
+  /// [current] is what is set now, and [set] takes what refers to another image.
+  Future<void> _imageMenu(
+    ImageCollection collection,
+    String title,
+    String? current,
+    void Function(String image) set,
+  ) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            for (final (id, icon, text) in [
+              ("pick", Icons.photo_library, "Choose or upload an image"),
+              ("url", Icons.link, "Copy one from a web address"),
+              if (current != null) ("copy", Icons.copy, "Copy its link"),
+              if (current != null) ("clear", Icons.hide_image, "Remove"),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(text),
+                onTap: () => Navigator.pop(sheet, id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case "pick":
+        final image = await pickImage(context, collection);
+        if (image != null) setState(() => set(image.reference));
+      case "url":
+        final url = await askText(
+          context,
+          title: "Web address of the image",
+          button: "Copy it",
+        );
+        if (url == null || url.isEmpty) return;
+        final String? name;
+        try {
+          name = await NetworkInterface.migrateImage(collection, url);
+        } on ImageLimitException catch (e) {
+          if (mounted) await showImageLimit(context, e);
+          return;
+        }
+        if (!mounted) return;
+        if (name == null) {
+          showMessage(context, "There is no image that can be used there.");
+        } else {
+          setState(() => set(name!));
+        }
+      case "copy":
+        await Clipboard.setData(ClipboardData(text: current!));
+        if (mounted) showMessage(context, "Link copied");
+      case "clear":
+        setState(() => set(""));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (alter.id == UUID_ZERO) {
-      var args =
-          ModalRoute.of(context)!.settings.arguments as EditAlterArguments;
-      alterId = args.alterId;
-      alter = args.instance;
-      alterNameController.text = alter.name;
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard - Edit Alter"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text(alter.name, style: TextStyle(fontSize: 22)),
-              Divider(),
-            ],
-          ),
-        ),
+    final system = _system;
+    return PopScope(
+      canPop: !_changed,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped) return;
+        final navigator = Navigator.of(context);
+        if (await confirm(
+          context,
+          title: "Leave without saving?",
+          text: "Your changes to ${_alter.name} are lost.",
+          button: "Leave",
+        )) {
+          setState(() {
+            _before = _state();
+            _groups = {..._groupsBefore};
+          });
+          // After this frame, when leaving is allowed.
+          WidgetsBinding.instance.addPostFrameCallback((_) => navigator.pop());
+        }
+      },
+      child: SimplePage(
+        title: _preview ? "Preview" : "Edit",
         actions: [
           IconButton(
-            onPressed: () {
-              setState(() {
-                previewMode = !previewMode;
-              });
-            },
-            icon: Icon(Icons.preview),
+            tooltip: _preview ? "Back to editing" : "Preview",
+            onPressed: () => setState(() {
+              _collect();
+              _preview = !_preview;
+            }),
+            icon: Icon(_preview ? Icons.edit : Icons.visibility),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton(
+              onPressed: _saving || system == null ? null : _save,
+              child: Text(_saving ? "Saving…" : "Save"),
+            ),
+          ),
+        ],
+        children: [
+          if (_error != null)
+            Notice(
+              icon: Icons.cloud_off,
+              text: _error!,
+              button: "Try again",
+              onPressed: _load,
+            )
+          else if (system == null)
+            const Center(child: CircularProgressIndicator())
+          else if (_preview)
+            AlterProfile(alter: _alter, system: system, groups: _groups)
+          else
+            ..._form(system),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _form(SystemData system) {
+    final all = system.organization;
+    return [
+      ProfileHeader(
+        avatar: _alter.avatarAddress,
+        banner: _alter.bannerAddress,
+        onAvatar: () => _imageMenu(
+          ImageCollection.avatars,
+          "Avatar",
+          _alter.avatarAddress,
+          (v) => _alter.avatarUrl = v,
+        ),
+        onBanner: () => _imageMenu(
+          ImageCollection.images,
+          "Banner",
+          _alter.bannerAddress,
+          (v) => _alter.bannerUrl = v,
+        ),
+      ),
+      const SizedBox(height: 24),
+      TextField(
+        controller: _name,
+        decoration: const InputDecoration(labelText: "Name"),
+        // Whether leaving needs a question depends on it.
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 24),
+      for (final field in [
+        ...system.fields,
+      ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: AlterFieldData(
+            key: ValueKey(field.fieldID.toString()),
+            field: field,
+            alter: _alter,
+            onChanged: () => setState(() {}),
+          ),
+        ),
+      const SizedBox(height: 8),
+      Section(
+        title: "Folders and tags",
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in [
+                  for (final (f, _) in all.tree()) f,
+                  ...all.tags,
+                ])
+                  FilterChip(
+                    avatar: Icon(groupIcon(g), size: 18, color: groupColor(g)),
+                    label: Text(g.name),
+                    selected: _groups.contains(g.id),
+                    onSelected: (v) => setState(
+                      () => v ? _groups.add(g.id) : _groups.remove(g.id),
+                    ),
+                  ),
+                if (all.folders.isEmpty && all.tags.isEmpty)
+                  const Text(
+                    "You have none yet. Make some under Folders and tags.",
+                  ),
+              ],
+            ),
           ),
         ],
       ),
-      floatingActionButton: previewMode
-          ? ElevatedButton.icon(
-              onPressed: () {
-                previewMode = false;
-                setState(() {});
-              },
-              label: Text("Leave Preview"),
-              icon: Icon(Icons.close),
-            )
-          : ElevatedButton.icon(
-              onPressed: () async {
-                alter.name = alterNameController.text;
-                print(alter.encode());
-
-                FocusManager.instance.primaryFocus?.unfocus();
-
-                setState(() {});
-
-                var reply = await NetworkInterface.updateAlter(alter);
-                if (reply.success) {
-                  flushImageCaches();
-                  Navigator.pop(context);
-                }
-              },
-              label: Text("Save"),
-              icon: Icon(Icons.done_outline_rounded),
-            ),
-      body: Padding(
-        padding: EdgeInsetsGeometry.all(8),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              Center(
-                child: InkWell(
-                  child: AlterImage.defaults(
-                    alter: alter,
-                    width: 200,
-                    height: 200,
-                    useCacheBusting: true,
-                  ),
-                  onTap: () async {
-                    if (previewMode) {
-                      return;
-                    }
-                    print("Display image customize menu");
-
-                    await showCupertinoDialog(
-                      context: context,
-                      builder: (bldr) {
-                        return CupertinoAlertDialog(
-                          title: Text("What would you like to do?"),
-                          actions: [
-                            CupertinoDialogAction(
-                              child: Text(
-                                "Upload Image",
-                                style: TextStyle(fontSize: 22),
-                              ),
-                              onPressed: () async {
-                                Uint8List? result = await FileLoader.getFile(
-                                  allowedExtensions: [
-                                    "png",
-                                    "jpg",
-                                    "jpeg",
-                                    "tif",
-                                    "tiff",
-                                  ],
-                                  photos: true,
-                                  camera: false,
-                                );
-
-                                if (result != null) {
-                                  var b64Img = base64Encoder.base64EncBytes(
-                                    result,
-                                  );
-                                  await NetworkInterface.updateAvatar(
-                                    alter,
-                                    b64Img,
-                                  );
-                                  alter.avatarUrl = alter.id.toString();
-                                  await NetworkInterface.updateAlter(alter);
-
-                                  flushImageCaches();
-                                  Navigator.pop(context);
-
-                                  setState(() {});
-                                } else {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        "Aborting profile upload...",
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
-                            CupertinoDialogAction(
-                              child: Text(
-                                "Set URL",
-                                style: TextStyle(fontSize: 22),
-                              ),
-                              onPressed: () async {
-                                var reply = await showDialog(
-                                  context: context,
-                                  builder: (bldr) {
-                                    return InputPrompt(
-                                      title: "What is the URL?",
-                                      prompt:
-                                          "Please input the image's direct URL. It needs to be a raw image link.",
-                                      type: InputPromptType.Text,
-                                    );
-                                  },
-                                );
-
-                                var url = reply as String;
-
-                                var success =
-                                    await NetworkInterface.migrateAvatar(
-                                      url,
-                                      alter.id,
-                                    );
-                                if (success) {
-                                  alter.avatarUrl = alter.id.toString();
-                                }
-                                // update the alter's preferred image URL!
-                                await NetworkInterface.updateAlter(alter);
-
-                                Navigator.pop(context);
-                                flushImageCaches();
-                                setState(() {});
-                              },
-                            ),
-                            CupertinoDialogAction(
-                              child: Text(
-                                "Clear Image",
-                                style: TextStyle(fontSize: 22),
-                              ),
-                              onPressed: () async {
-                                var reply = await NetworkInterface.deleteAvatar(
-                                  alter,
-                                );
-                                if (reply.success) {
-                                  alter.avatarUrl = UUID_ZERO;
-                                  await NetworkInterface.updateAlter(alter);
-                                  flushImageCaches();
-                                  setState(() {});
-                                } else {
-                                  if (reply.reason == "No such image found") {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          "There is already no image set.",
-                                        ),
-                                      ),
-                                    );
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          "FATAL: Could not delete the alter profile image.\nReason: ${reply.reason}\nRequest ID: ${reply.id.toString()}",
-                                        ),
-                                      ),
-                                    );
-                                  }
-
-                                  setState(() {});
-                                }
-
-                                Navigator.pop(context);
-                              },
-                            ),
-                            CupertinoDialogAction(
-                              child: Text(
-                                "Copy Permalink URL",
-                                style: TextStyle(fontSize: 22),
-                              ),
-                              onPressed: () {
-                                Clipboard.setData(
-                                  ClipboardData(text: alter.getAvatarURL()),
-                                );
-                                Navigator.pop(context);
-                              },
-                            ),
-                            CupertinoDialogAction(
-                              child: Text(
-                                "Cancel",
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  color: const Color.fromARGB(255, 209, 0, 0),
-                                ),
-                              ),
-                              onPressed: () {
-                                Navigator.pop(context);
-                              },
-                            ),
-                          ],
-                        );
-                      },
-                    );
-
-                    flushImageCaches();
-                    await alter.pullUpdates();
-
-                    setState(() {});
-                  },
-                ),
-              ),
-              if (!previewMode)
-                ElevatedButton.icon(
-                  icon: Icon(Icons.perm_identity),
-                  label: Text("Show Alter ID"),
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (builder) {
-                        return AlertDialog(
-                          title: Text("Alter ID"),
-                          content: Text(
-                            "The Alter ID is: ${alter.id.toString()}",
-                          ),
-                          actions: [
-                            ElevatedButton(
-                              onPressed: () {
-                                Clipboard.setData(
-                                  ClipboardData(text: alter.id.toString()),
-                                );
-                              },
-                              child: Text("Copy"),
-                            ),
-                            ElevatedButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                              },
-                              child: Text("Dismiss"),
-                            ),
-                          ],
-                        );
-                      },
-                    );
-                  },
-                ),
-
-              SizedBox(height: 25),
-              if (!previewMode)
+      Section(
+        title: "Discord proxying",
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              spacing: 16,
+              children: [
                 TextField(
-                  controller: alterNameController,
+                  controller: _proxyName,
                   decoration: InputDecoration(
-                    hintText: "Alter Name",
-                    border: OutlineInputBorder(),
+                    labelText: "Name on Discord",
+                    hintText: _name.text,
                   ),
+                  onChanged: (_) => setState(() {}),
                 ),
-              if (previewMode) ListTile(title: Text(alterNameController.text)),
-              SizedBox(height: 25),
-              Divider(),
-              FutureBuilder(
-                future: getFieldList(alter),
-                builder: (bldr, snapFields) {
-                  if (!snapFields.hasData) {
-                    return CircularProgressIndicator();
-                  } else {
-                    if (snapFields.data == null) {
-                      return SizedBox();
-                    }
-                    return snapFields.data!;
-                  }
-                },
-              ),
-              SizedBox(height: 20),
-              if (!previewMode)
-                ListTile(
-                  title: Text("Delete Alter"),
-                  subtitle: Text(
-                    "Delete this alter from the system. Cannot be undone!",
+                TextField(
+                  controller: _proxies,
+                  minLines: 2,
+                  maxLines: null,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: "Proxy tags, one for each line",
+                    hintText: "A: text",
+                    helperText:
+                        "Write “text” where the message goes, as in “A: text” "
+                        "or “[text]”",
+                    helperMaxLines: 2,
                   ),
-                  onTap: () async {
-                    var reply = await showDialog(
-                      context: context,
-                      builder: (bldr) {
-                        return confirmDeleteAlter(context);
-                      },
-                    );
-
-                    if (reply is bool) {
-                      if (reply == true) {
-                        var resp = await NetworkInterface.deleteAlter(alter.id);
-                        if (resp.success) {
-                          Switchboard.rebuild();
-                          Navigator.pop(context);
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                "Fatal Error: Could not delete alter. Request ID [${resp.id}]\nReason: ${resp.reason}",
-                              ),
-                            ),
-                          );
-                        }
-                      }
-                    }
-                  },
-                  tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
-                  leading: Icon(Icons.delete_forever),
+                  onChanged: (_) => setState(() {}),
                 ),
-              SizedBox(height: 150),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
-    );
-  }
-
-  Future<Widget?> getFieldList(Alter alter) async {
-    List<Widget> widgets = [];
-    var fields = S2CFieldsResponse(
-      id: UUID_ZERO,
-      path: "/",
-      reason: "reason",
-      success: false,
-      type: "",
-      data: [],
-    );
-
-    if (fields.reason == "reason") {
-      fields.reason = "NUL";
-      fields = await NetworkInterface.getDataFields();
-    }
-
-    List<Field> fieldVals = fields.data;
-    fieldVals.sort((F1, F2) {
-      return F1.order.compareTo(F2.order);
-    });
-
-    for (var field in fieldVals) {
-      widgets.add(Text(field.name, style: TextStyle(fontSize: 22)));
-      widgets.add(
-        AlterFieldData(
-          data: alter.getDataByFieldID(field.id),
-          type: field.type,
-          alter: alter,
-          order: field.order,
-          fieldName: field.name,
-          preview: previewMode,
-        ),
-      );
-
-      widgets.add(Divider());
-    }
-    return Column(children: widgets);
+      Section(
+        title: "More",
+        children: [
+          ListTile(
+            leading: const Icon(Icons.fingerprint),
+            title: const Text("Alter ID"),
+            subtitle: Text(_alter.id.toString()),
+            trailing: const Icon(Icons.copy, size: 18),
+            onTap: () async {
+              await Clipboard.setData(
+                ClipboardData(text: _alter.id.toString()),
+              );
+              if (mounted) showMessage(context, "Copied");
+            },
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.delete,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            title: const Text("Delete"),
+            onTap: _delete,
+          ),
+        ],
+      ),
+    ];
   }
 }
 
-class AlterFieldData extends StatefulWidget {
-  FieldData data;
-  FieldType type;
-  Alter alter;
-  int order;
-  String fieldName;
-  bool preview;
-
-  AlterFieldData({
-    super.key,
-    required this.data,
-    required this.type,
-    required this.alter,
-    required this.order,
-    required this.fieldName,
-    required this.preview,
-  });
-
-  @override
-  State<StatefulWidget> createState() {
-    return _alterFieldData();
-  }
+/// Asks for one line of text. Null if the person changed their mind.
+Future<String?> askText(
+  BuildContext context, {
+  required String title,
+  required String button,
+}) {
+  final controller = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        autocorrect: false,
+        onSubmitted: (v) => Navigator.pop(dialog, v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: const Text("Cancel"),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, controller.text.trim()),
+          child: Text(button),
+        ),
+      ],
+    ),
+  );
 }
 
 abstract class FieldStorage {
@@ -471,12 +484,6 @@ abstract class FieldStorage {
   void decode(Map<String, dynamic> js);
 
   FieldStorageType get dataType;
-}
-
-class FieldRegistry {
-  static final Map<String, FieldStorage> _registry = {};
-
-  static void fromJson(Map<String, dynamic> js) {}
 }
 
 enum FieldStorageType {
@@ -529,7 +536,7 @@ class TextFieldStorage extends FieldStorage {
 
   @override
   void decode(Map<String, dynamic> js) {
-    _data = js['data'];
+    _data = "${js['data'] ?? ""}";
     controller.text = _data;
   }
 }
@@ -578,8 +585,6 @@ class DateFieldStorage extends FieldStorage {
 
     DateTime dt = TimeUtils.parseTimestamp(date);
     controller.text = "${dt.month}/${dt.day}/${dt.year}";
-
-    print(js);
   }
 
   @override
@@ -600,7 +605,7 @@ class DateFieldStorage extends FieldStorage {
 class NumberFieldStorage extends FieldStorage {
   TextEditingController controller = TextEditingController();
   String get text => controller.text;
-  int get data => int.parse(text);
+  int get data => int.tryParse(text) ?? 0;
 
   @override
   FieldStorageType get dataType => FieldStorageType.Number;
@@ -639,338 +644,191 @@ class ColorFieldStorage extends FieldStorage {
   }
 }
 
-class _alterFieldData extends State<AlterFieldData> {
-  Map<String, Object> controlHolders = {};
+/// Edits what [alter] has in [field], right in [alter].
+class AlterFieldData extends StatefulWidget {
+  final ServerField field;
+  final Alter alter;
+  final void Function() onChanged;
 
-  _alterFieldData();
+  const AlterFieldData({
+    super.key,
+    required this.field,
+    required this.alter,
+    required this.onChanged,
+  });
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  State<StatefulWidget> createState() => _AlterFieldState();
+}
 
-    if (widget.type == FieldType.PlainText ||
-        widget.type == FieldType.Markdown ||
-        widget.type == FieldType.Description ||
-        widget.type == FieldType.Pronouns) {
-      if (widget.data.data["type"] != FieldStorageType.Text.id) {
-        widget.data.data = {};
-      }
+class _AlterFieldState extends State<AlterFieldData> {
+  late final FieldStorage _store = _read();
 
-      if (widget.data.data.isEmpty) {
-        widget.data.data = {"type": FieldStorageType.Text.id, "data": ""};
-      }
-      FieldStorage store = FieldStorage.fromJson(widget.data.data);
-
-      controlHolders[widget.data.id.toString()] = store;
-    } else if (widget.type == FieldType.Color ||
-        widget.type == FieldType.ColorSys) {
-      if (widget.data.data["type"] != FieldStorageType.Color.id) {
-        widget.data.data = {};
-      }
-
-      if (widget.data.data.isEmpty) {
-        widget.data.data = {
-          "type": FieldStorageType.Color.id,
-          "data": [255, 0, 0, 0],
-        };
-      }
-      FieldStorage store = FieldStorage.fromJson(widget.data.data);
-
-      controlHolders[widget.data.id.toString()] = store;
-    } else if (widget.type == FieldType.Date) {
-      if (widget.data.data["type"] != FieldStorageType.Date.id) {
-        widget.data.data = {};
-      }
-
-      if (widget.data.data.isEmpty) {
-        widget.data.data = {"type": FieldStorageType.Date.id, "data": 0};
-      }
-
-      FieldStorage store = FieldStorage.fromJson(widget.data.data);
-      controlHolders[widget.data.id.toString()] = store;
-    } else if (widget.type == FieldType.Number) {
-      if (widget.data.data["type"] != FieldStorageType.Number.id) {
-        widget.data.data = {};
-      }
-
-      if (widget.data.data.isEmpty) {
-        widget.data.data = {"type": FieldStorageType.Number.id, "data": 0};
-      }
-
-      FieldStorage store = FieldStorage.fromJson(widget.data.data);
-      controlHolders[widget.data.id.toString()] = store;
-    } else if (widget.type == FieldType.Boolean) {
-      if (widget.data.data["type"] != FieldStorageType.Boolean.id) {
-        widget.data.data = {};
-      }
-
-      if (widget.data.data.isEmpty) {
-        widget.data.data = {"type": FieldStorageType.Boolean.id, "data": false};
-      }
-
-      FieldStorage store = FieldStorage.fromJson(widget.data.data);
-      controlHolders[widget.data.id.toString()] = store;
+  FieldStorage _read() {
+    final type = switch (widget.field.fieldType) {
+      ServerFieldType.Color ||
+      ServerFieldType.ColorSys => FieldStorageType.Color,
+      ServerFieldType.Date => FieldStorageType.Date,
+      ServerFieldType.Number => FieldStorageType.Number,
+      ServerFieldType.Boolean => FieldStorageType.Boolean,
+      _ => FieldStorageType.Text,
+    };
+    final data = widget.alter.getDataByFieldID(widget.field.fieldID).data;
+    // What is there may be of another type, if that of the field was changed.
+    if (data["type"] == type.id && data["data"] != null) {
+      return FieldStorage.fromJson(data);
     }
+    return type.init();
+  }
+
+  void _write() {
+    widget.alter.addOrUpdateField(
+      ServerFieldData(id: widget.field.fieldID, data: _store.toJson()),
+    );
+    setState(() {});
+    widget.onChanged();
+  }
+
+  Future<void> _insertImage(TextEditingController controller) async {
+    final image = await pickImage(context, ImageCollection.images);
+    if (image == null || !mounted) return;
+    final text = controller.text;
+    final at = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: text.length);
+    final markdown = "![](${image.url})";
+    controller.value = TextEditingValue(
+      text: text.replaceRange(at.start, at.end, markdown),
+      selection: TextSelection.collapsed(offset: at.start + markdown.length),
+    );
+    _write();
+  }
+
+  Future<void> _pickColor(ColorFieldStorage store) async {
+    var color = store.data.a == 0 ? Colors.deepPurple : store.data;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(widget.field.fieldName),
+        content: SingleChildScrollView(
+          child: ColorPicker(
+            pickerColor: color,
+            hexInputBar: true,
+            onColorChanged: (c) => color = c,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text("Cancel"),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text("Choose"),
+          ),
+        ],
+      ),
+    );
+    if (done != true) return;
+    store.data = color;
+    _write();
+  }
+
+  Future<void> _pickDate(DateFieldStorage store) async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: store.controller.text.isEmpty
+          ? DateTime.now()
+          : DateTime.tryParse(store.formattedDate),
+      firstDate: DateTime(1),
+      lastDate: DateTime(2500),
+    );
+    if (date == null) return;
+    store.controller.text = "${date.month}/${date.day}/${date.year}";
+    _write();
   }
 
   @override
   Widget build(BuildContext context) {
-    switch (widget.type) {
-      case FieldType.Pronouns:
-      case FieldType.PlainText:
-        {
-          if (!widget.preview) {
-            return TextField(
-              controller:
-                  (controlHolders[widget.data.id.toString()]
-                          as TextFieldStorage)
-                      .controller,
-              decoration: InputDecoration(border: OutlineInputBorder()),
-              onChanged: (value) {
-                TextFieldStorage tfs =
-                    (controlHolders[widget.data.id.toString()]
-                        as TextFieldStorage);
-
-                widget.alter.addOrUpdateField(
-                  FieldData(id: widget.data.id, data: tfs.toJson()),
-                );
-
-                setState(() {});
-              },
-              onTapOutside: (event) {
-                FocusManager.instance.primaryFocus?.unfocus();
-              },
-            );
-          } else {
-            return ListTile(
-              title: Text(
-                (controlHolders[widget.data.id] as TextFieldStorage)
-                    .controller
-                    .text,
-              ),
-            );
-          }
-        }
-      case FieldType.Color:
-      case FieldType.ColorSys:
-        {
-          // Both color and Color System have the same controls for editing. So we'll just preserve that here, and reduce the redundancy.
-          return ListTile(
-            leading: Icon(
-              Icons.circle,
-              color:
-                  (controlHolders[widget.data.id.toString()]
-                          as ColorFieldStorage)
-                      .data,
+    final name = widget.field.fieldName;
+    switch (_store) {
+      case final TextFieldStorage store:
+        final long =
+            widget.field.fieldType == ServerFieldType.Markdown ||
+            widget.field.fieldType == ServerFieldType.Description;
+        return TextField(
+          controller: store.controller,
+          minLines: long ? 5 : 1,
+          maxLines: long ? null : 1,
+          keyboardType: long ? TextInputType.multiline : null,
+          decoration: InputDecoration(
+            labelText: name,
+            alignLabelWithHint: true,
+            helperText: long ? "Can have Markdown and images" : null,
+            suffixIcon: long
+                ? IconButton(
+                    tooltip: "Insert an image",
+                    onPressed: () => _insertImage(store.controller),
+                    icon: const Icon(Icons.add_photo_alternate),
+                  )
+                : null,
+          ),
+          onChanged: (_) => _write(),
+        );
+      case final NumberFieldStorage store:
+        return TextField(
+          controller: store.controller,
+          keyboardType: const TextInputType.numberWithOptions(signed: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'^-?\d{0,15}')),
+          ],
+          decoration: InputDecoration(labelText: name),
+          onChanged: (_) => _write(),
+        );
+      case final ColorFieldStorage store:
+        return Panel(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: store.data.a == 0 ? Colors.white12 : store.data,
             ),
-            title: Text(widget.preview ? "Color" : "Pick A Color"),
+            title: Text(name),
             subtitle: Text(
-              widget.preview
-                  ? "#${colorToHex((controlHolders[widget.data.id] as ColorFieldStorage).data)}"
-                  : "Tap here to change the color selection",
+              store.data.a == 0
+                  ? "None chosen"
+                  : "#${colorToHex(store.data).toUpperCase()}",
             ),
-            onTap: () async {
-              if (widget.preview) {
-                return;
-              }
-              ColorFieldStorage Cfs =
-                  controlHolders[widget.data.id.toString()]
-                      as ColorFieldStorage;
-              var a = AlertDialog(
-                title: Text("Pick A Color"),
-                actions: [
-                  ElevatedButton(
-                    onPressed: () async {
-                      widget.alter.addOrUpdateField(
-                        FieldData(id: widget.data.id, data: Cfs.toJson()),
-                      );
-                      setState(() {});
-                      Navigator.of(context).pop();
-                    },
-                    child: Text("Confirm"),
-                  ),
-                ],
-                content: SingleChildScrollView(
-                  child: ColorPicker(
-                    pickerColor: Cfs.data,
-                    hexInputBar: true,
-                    onColorChanged: (Cv) {
-                      Cfs.data = Cv;
-
-                      setState(() {});
-                    },
-                  ),
-                ),
-              );
-              await showDialog(context: context, builder: (B) => a);
-              setState(() {});
+            onTap: () => _pickColor(store),
+          ),
+        );
+      case final DateFieldStorage store:
+        return Panel(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.event),
+            title: Text(name),
+            subtitle: Text(
+              store.controller.text.isEmpty
+                  ? "None chosen"
+                  : store.controller.text,
+            ),
+            onTap: () => _pickDate(store),
+          ),
+        );
+      case final BooleanFieldStorage store:
+        return Panel(
+          padding: EdgeInsets.zero,
+          child: SwitchListTile(
+            title: Text(name),
+            value: store.data,
+            onChanged: (v) {
+              store.data = v;
+              _write();
             },
-          );
-        }
-      case FieldType.Markdown:
-      case FieldType.Description:
-        {
-          return Column(
-            children: [
-              widget.preview
-                  ? Card(
-                      child: SingleChildScrollView(
-                        child: MarkdownWidget(
-                          data:
-                              (controlHolders[widget.data.id.toString()]
-                                      as TextFieldStorage)
-                                  .data,
-                          shrinkWrap: true,
-                        ),
-                      ),
-                    )
-                  : TextField(
-                      keyboardType: TextInputType.multiline,
-                      maxLines: null,
-                      minLines: 4,
-                      onTapOutside: (event) {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                      },
-                      controller:
-                          (controlHolders[widget.data.id.toString()]
-                                  as TextFieldStorage)
-                              .controller,
-                      decoration: InputDecoration(border: OutlineInputBorder()),
-                      onChanged: (value) {
-                        var tfs =
-                            (controlHolders[widget.data.id.toString()]
-                                as TextFieldStorage);
-
-                        widget.alter.addOrUpdateField(
-                          FieldData(id: widget.data.id, data: tfs.toJson()),
-                        );
-
-                        setState(() {});
-                      },
-                    ),
-            ],
-          );
-        }
-      case FieldType.Date:
-        {
-          return Column(
-            children: [
-              ListTile(
-                leading: Icon(Icons.cake),
-                title: Text(
-                  (controlHolders[widget.data.id.toString()]
-                          as DateFieldStorage)
-                      .data,
-                ),
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (bldr) {
-                      return CupertinoDatePicker(
-                        onDateTimeChanged: (dt) {
-                          var tfs =
-                              (controlHolders[widget.data.id.toString()]
-                                  as DateFieldStorage);
-                          tfs.controller.text =
-                              "${dt.month}/${dt.day}/${dt.year}";
-
-                          widget.alter.addOrUpdateField(
-                            FieldData(id: widget.data.id, data: tfs.toJson()),
-                          );
-
-                          setState(() {});
-                        },
-                        maximumDate: DateTime(2500),
-                        mode: CupertinoDatePickerMode.date,
-                        initialDateTime: DateTime.parse(
-                          (controlHolders[widget.data.id.toString()]
-                                  as DateFieldStorage)
-                              .formattedDate,
-                        ),
-                      );
-                    },
-                  );
-
-                  return;
-                },
-              ),
-            ],
-          );
-        }
-      case FieldType.Number:
-        {
-          return TextField(
-            controller:
-                (controlHolders[widget.data.id.toString()]
-                        as NumberFieldStorage)
-                    .controller,
-            decoration: InputDecoration(border: OutlineInputBorder()),
-            keyboardType: TextInputType.number,
-            onTapOutside: (event) {
-              FocusManager.instance.primaryFocus?.unfocus();
-              NumberFieldStorage store =
-                  controlHolders[widget.data.id.toString()]
-                      as NumberFieldStorage;
-              store.controller.text = "${store.data}";
-              setState(() {});
-            },
-            onChanged: (value) {
-              NumberFieldStorage store =
-                  controlHolders[widget.data.id.toString()]
-                      as NumberFieldStorage;
-              store.controller.text = "${store.data}";
-
-              NumberFieldStorage tfs =
-                  (controlHolders[widget.data.id.toString()]
-                      as NumberFieldStorage);
-
-              widget.alter.addOrUpdateField(
-                FieldData(id: widget.data.id, data: tfs.toJson()),
-              );
-
-              setState(() {});
-            },
-          );
-        }
-      case FieldType.Boolean:
-        {
-          return CheckboxListTile(
-            title: Text(widget.fieldName),
-            value:
-                (controlHolders[widget.data.id.toString()]
-                        as BooleanFieldStorage)
-                    .data,
-            onChanged: (B) {
-              bool x = B ?? false;
-              (controlHolders[widget.data.id.toString()] as BooleanFieldStorage)
-                      .data =
-                  x;
-
-              widget.alter.addOrUpdateField(
-                FieldData(
-                  id: widget.data.id,
-                  data:
-                      (controlHolders[widget.data.id.toString()]
-                              as BooleanFieldStorage)
-                          .toJson(),
-                ),
-              );
-
-              setState(() {});
-            },
-          );
-        }
+          ),
+        );
       default:
-        {
-          return SizedBox();
-        }
+        return const SizedBox();
     }
   }
-}
-
-class EditAlterArguments {
-  String alterId;
-  Alter instance;
-
-  EditAlterArguments({required this.alterId, required this.instance});
 }

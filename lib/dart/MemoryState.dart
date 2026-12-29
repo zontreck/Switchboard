@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:switchboard/dart/globalHelpers.dart';
-import 'package:switchboard/dart/storage.dart';
+import 'package:switchboardd/funcs.dart';
+import 'package:switchboardd/payloads.dart';
 
 class MemoryState {
   static final MemoryState _state = MemoryState._init();
@@ -15,9 +16,6 @@ class MemoryState {
 
   MemoryState._init();
 
-  String serverBotPSK = "";
-  String botToken = "";
-  String authenticationToken = "";
   String lastErrorRay = "";
 
   Timer? flushTimer;
@@ -29,14 +27,27 @@ class MemoryState {
   bool flushPictures = false;
   bool roundedBorder = true;
   bool squarePicture = false;
-  bool rememberMe = false;
   bool disableGlowAnimations = false;
-  String username = "";
-  String password = "";
   String applicationVersion = "";
+
+  /// Liquid glass, instead of plain cards.
+  bool glassTheme = false;
+
+  /// How the alters are sorted: a name of [AlterSort].
+  String alterSort = "custom";
+
+  /// Folders and tags as buttons above the alters, instead of among them.
+  bool groupsAsButtons = false;
+
+  /// Alters in a folder or tag are only shown in there.
+  bool hideGrouped = false;
+  bool foldersFirst = true;
+  bool foldersByName = false;
+  bool frontingFirst = false;
+  bool frontingAboveFolders = false;
+
   bool useCustomFont = false;
   String customFontFamily = "";
-  AdSettings adSettings = AdSettings(onNavigate: false);
 
   bool prideGlow = false;
   bool transGlow = false;
@@ -101,7 +112,7 @@ class MemoryState {
   List<int> NavSelColor = [255, 0, 183, 255];
   List<int> NavUnSelColor = [255, 105, 105, 205];
 
-  User currentUser = User.NUL();
+  ClientUser currentUser = ClientUser.NUL();
 
   void fromJson(Map<String, dynamic> js, {bool theme = false}) {
     js = typeCorrectJson(js); // Fix the types real fast.
@@ -122,12 +133,6 @@ class MemoryState {
       squarePicture = true;
     } else {
       squarePicture = _defaults.squarePicture;
-    }
-
-    if (js.containsKey("ads")) {
-      adSettings = AdSettings.decode(js['ads']);
-    } else {
-      adSettings = AdSettings(onNavigate: false);
     }
 
     if (js.containsKey("alterBackground")) {
@@ -154,18 +159,19 @@ class MemoryState {
       NavUnSelColor = _defaults.NavUnSelColor;
     }
 
-    if (!theme && js.containsKey("rememberMe")) {
-      rememberMe = js['rememberMe'];
-      if (rememberMe) {
-        username = js['username'];
-        password = js['password'];
-      }
-    } else {
-      if (!js.containsKey("rememberMe")) {
-        username = "";
-        password = "";
-        rememberMe = false;
-      }
+    glassTheme = js['glass'] == true;
+
+    if (!theme) {
+      alterSort = "${js['sort'] ?? _defaults.alterSort}";
+      final list = js['list'] is Map ? js['list'] as Map : const {};
+      bool on(String name, bool usual) =>
+          list[name] is bool ? list[name] as bool : usual;
+      groupsAsButtons = on('buttons', _defaults.groupsAsButtons);
+      hideGrouped = on('hide', _defaults.hideGrouped);
+      foldersFirst = on('folders_first', _defaults.foldersFirst);
+      foldersByName = on('folders_by_name', _defaults.foldersByName);
+      frontingFirst = on('fronting_first', _defaults.frontingFirst);
+      frontingAboveFolders = on('fronting_top', _defaults.frontingAboveFolders);
     }
 
     if (js.containsKey("prideGlow")) {
@@ -372,13 +378,21 @@ class MemoryState {
       js['navUnSelColor'] = NavUnSelColor;
     }
 
-    if (rememberMe && !theme) {
-      js['rememberMe'] = true;
-      js['username'] = username;
-      js['password'] = password;
+    if (glassTheme) {
+      js['glass'] = true;
     }
 
-    js['ads'] = adSettings.toJson();
+    if (!theme) {
+      js['sort'] = alterSort;
+      js['list'] = {
+        'buttons': groupsAsButtons,
+        'hide': hideGrouped,
+        'folders_first': foldersFirst,
+        'folders_by_name': foldersByName,
+        'fronting_first': frontingFirst,
+        'fronting_top': frontingAboveFolders,
+      };
+    }
 
     int prideGlows = 0;
 
@@ -485,71 +499,5 @@ class MemoryState {
 
   void reset() {
     fromJson(_defaults.toJson());
-  }
-}
-
-class AdSettings {
-  bool onNavigate = false;
-  int navCount = 4;
-  int _pageViews = 0;
-
-  Map<String, dynamic> toJson() {
-    return {"nav": onNavigate, "navCount": navCount, "view": _pageViews};
-  }
-
-  factory AdSettings.decode(Map<String, dynamic> js) {
-    return AdSettings(
-      onNavigate: js['nav'],
-      navCount: js['navCount'],
-      pageViews: js['view'],
-    );
-  }
-
-  AdSettings({
-    required this.onNavigate,
-    this.navCount = 4,
-    this._pageViews = 0,
-  });
-
-  bool shouldShowAd() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return false;
-    }
-
-    if (_pageViews >= navCount) {
-      return true;
-    }
-
-    return false;
-  }
-
-  bool willShowAd() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return false;
-    }
-
-    if (_pageViews + 1 >= navCount) {
-      return true;
-    }
-
-    return false;
-  }
-
-  int getPageViews() {
-    return _pageViews;
-  }
-
-  void resetPageCounter() {
-    _pageViews = 0;
-  }
-
-  void navigated() {
-    if (!onNavigate) {
-      _pageViews = 0;
-      return;
-    }
-    _pageViews++;
   }
 }

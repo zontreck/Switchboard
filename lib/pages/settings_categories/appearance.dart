@@ -1,14 +1,13 @@
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/Constants.dart';
 import 'package:switchboard/dart/MemoryState.dart';
-import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/sb.dart';
@@ -31,18 +30,7 @@ class _visual extends State<AppearanceSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text("Switchboard"),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(25),
-          child: Column(
-            children: [
-              Text("Appearance Settings", style: TextStyle(fontSize: 20)),
-              Divider(),
-            ],
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text("Appearance Settings")),
       body: Padding(
         padding: EdgeInsetsGeometry.all(8),
         child: SingleChildScrollView(
@@ -51,7 +39,23 @@ class _visual extends State<AppearanceSettings> {
             crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-              SizedBox(height: 50),
+              Card(
+                child: SwitchListTile(
+                  secondary: Icon(Icons.water_drop),
+                  title: Text("Liquid Glass"),
+                  subtitle: Text(
+                    "See-through surfaces that bend what is behind them. Takes more power than the standard theme.",
+                  ),
+                  value: ms.glassTheme,
+                  onChanged: (v) async {
+                    ms.glassTheme = v;
+                    await setAppSettings();
+                    Switchboard.rebuild();
+                    setState(() {});
+                  },
+                ),
+              ),
+              SizedBox(height: 25),
               Center(child: Text("Alters", style: TextStyle(fontSize: 22))),
               Divider(),
               Card(
@@ -63,21 +67,9 @@ class _visual extends State<AppearanceSettings> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       AlterWidget(
-                        flush: ms.flushPictures,
-                        withFronterElement: false,
-                        onTap: () {},
-                        frontStartTime: TimeUtils.getUnixTimestamp() - 61195,
-                        frontEndTime: 0,
-                        frontID: UUID_ZERO,
-                        roundedElement: ms.roundedBorder,
-                        squarePics: ms.squarePicture,
-                        backgroundColor: getAlterBackgroundColor(),
-                        textColor: getAlterTextColor(),
-                        alterID: UUID_ZERO,
-                        alterName: "Sample Alter",
-                        url: "null",
-                        alter: null,
-                        showFrontingTime: true,
+                        name: "Sample Alter",
+                        pronouns: "they/them",
+                        frontStart: TimeUtils.getUnixTimestamp() - 61195,
                       ),
                       SizedBox(height: 25),
 
@@ -434,8 +426,6 @@ class _visual extends State<AppearanceSettings> {
                               );
                             },
                           );
-
-                          print(data);
                         },
                       ),
                       Divider(),
@@ -468,6 +458,7 @@ class _visual extends State<AppearanceSettings> {
                                         setState(() {});
 
                                         setAppSettings();
+                                        Switchboard.rebuild();
                                         importErrorHint = false;
                                         Navigator.pop(context);
                                       } catch (E) {
@@ -511,7 +502,9 @@ class _visual extends State<AppearanceSettings> {
                       ListTile(
                         title: Text("Restore Default Theme"),
                         leading: Icon(Icons.restore_from_trash),
-                        subtitle: Text("Reset all defaults for the app theme"),
+                        subtitle: Text(
+                          "Restore all defaults for the app theme",
+                        ),
                         tileColor: LibACFlutterConstants.TITLEBAR_COLOR,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadiusGeometry.circular(16),
@@ -532,6 +525,8 @@ class _visual extends State<AppearanceSettings> {
                                   ElevatedButton(
                                     onPressed: () async {
                                       ms.reset();
+                                      await setAppSettings();
+                                      Switchboard.rebuild();
                                       await clearApplicationFont();
 
                                       setState(() {});
