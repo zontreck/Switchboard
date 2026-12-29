@@ -43,6 +43,20 @@ class AlterGroup {
         order: js['order'] ?? 0,
         alters: [for (final a in js['alters'] as List) "$a"],
       );
+
+  /// Whether every word of [query] is in the name, or in [inside], the names of
+  /// the folders that it is in. `#word` only finds tags.
+  bool matches(String query, [String inside = ""]) {
+    final text = "$name\n$inside".toLowerCase();
+    return query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .every(
+          (w) => w.startsWith("#")
+              ? kind == GroupKind.tag && text.contains(w.substring(1))
+              : text.contains(w),
+        );
+  }
 }
 
 class Organization {

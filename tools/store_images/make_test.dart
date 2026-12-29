@@ -29,7 +29,9 @@ import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/mainPage.dart';
 import 'package:switchboard/pages/settings_categories/editFields.dart';
 import 'package:switchboard/pages/settings_categories/exportPage.dart';
+import 'package:switchboard/pages/supportUs.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/support.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/network.dart';
 
@@ -454,6 +456,21 @@ const _shots = [
   ),
 ];
 
+/// Offers the subscriptions as the store would, at the prices in dollars.
+class _ExampleSupport extends Support {
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> refresh() async {}
+  @override
+  Future<List<SupportOffer>> offers() async => [
+    for (final (i, id) in supportTiers.keys.indexed)
+      SupportOffer(id, "\$${5 << i}.00"),
+  ];
+  @override
+  Future<void> choose(SupportOffer offer) async {}
+}
+
 /// The time that the app sees as well, and full bars. The stores want nothing else up there.
 class _StatusBar extends StatelessWidget {
   final TargetPlatform platform;
@@ -849,6 +866,36 @@ void main() {
       });
     }
   }
+
+  // For those who review the subscriptions: people never see it.
+  testWidgets("apple/subscription-review", (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    MemoryState.A.reset();
+    const size = Size(1320, 2868);
+    await _show(
+      t,
+      size,
+      _picture(
+        const _Shot("", size, Size(440, 956), 3, TargetPlatform.iOS),
+        _Scene(
+          "",
+          "",
+          _ink,
+          "",
+          page: SupportUsPage(support: _ExampleSupport()),
+        ),
+        0,
+      ),
+    );
+    for (var n = 0; n < 5; n++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text("Subscribe"), findsNWidgets(4));
+    expect(t.takeException(), null);
+    await _save(t, "apple/subscription-review", size);
+    await t.pumpWidget(const SizedBox());
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   const four = ["Juniper", "Wren", "Atlas", "Echo"];
   for (final (path, size, art) in const [

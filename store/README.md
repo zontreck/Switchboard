@@ -17,11 +17,14 @@ Flutter. The app in them is the real one, with made-up people from
 | `apple/product-page-header.png` | 3840 × 1646 | Header of the product page |
 | `apple/search-results.png` | 3840 × 2560 | Search results |
 | `apple/universal-header-and-search.png` | 5244 × 2950 | One for both, instead of the two above |
+| `apple/subscription-review.png` | 1320 × 2868 | Review screenshot of each subscription. Only the reviewers see it |
 | `google-play/app-icon.png` | 512 × 512 | App icon |
 | `google-play/feature-graphic.png` | 1024 × 500 | Feature graphic |
 | `google-play/phone` | 1080 × 1920 | Phone screenshots |
 | `google-play/tablet-7-inch` | 1080 × 1920 | 7-inch tablet screenshots |
 | `google-play/tablet-10-inch` | 2560 × 1440 | 10-inch tablet and Chromebook screenshots |
+
+The texts for the subscriptions are in `subscriptions.md`.
 
 ## What to keep to
 

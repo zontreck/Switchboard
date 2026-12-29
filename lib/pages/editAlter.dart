@@ -345,7 +345,8 @@ class _EditAlterState extends State<EditAlterPage> {
       Section(
         title: "Folders and tags",
         children: [
-          Padding(
+          Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(8),
             child: Wrap(
               spacing: 8,
@@ -355,17 +356,32 @@ class _EditAlterState extends State<EditAlterPage> {
                   for (final (f, _) in all.tree()) f,
                   ...all.tags,
                 ])
-                  FilterChip(
-                    avatar: Icon(groupIcon(g), size: 18, color: groupColor(g)),
-                    label: Text(g.name),
-                    selected: _groups.contains(g.id),
-                    onSelected: (v) => setState(
-                      () => v ? _groups.add(g.id) : _groups.remove(g.id),
+                  if (_groups.contains(g.id))
+                    InputChip(
+                      avatar: Icon(
+                        groupIcon(g),
+                        size: 18,
+                        color: groupColor(g),
+                      ),
+                      label: Text(g.name),
+                      deleteButtonTooltipMessage: "Remove",
+                      onDeleted: () => setState(() => _groups.remove(g.id)),
                     ),
-                  ),
                 if (all.folders.isEmpty && all.tags.isEmpty)
                   const Text(
                     "You have none yet. Make some under Folders and tags.",
+                  )
+                else
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 18),
+                    label: const Text("Add"),
+                    tooltip: "Add folders and tags",
+                    onPressed: () => chooseGroups(
+                      context,
+                      all,
+                      _groups,
+                      () => setState(() {}),
+                    ),
                   ),
               ],
             ),

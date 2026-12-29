@@ -155,21 +155,6 @@ class AlterProfile extends StatelessWidget {
         if (front != null) FrontTimer(since: front.front.start),
         if (actions != null)
           Padding(padding: const EdgeInsets.only(top: 16), child: actions),
-        if (inside.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final g in inside)
-                  Chip(
-                    avatar: Icon(groupIcon(g), size: 18, color: groupColor(g)),
-                    label: Text(g.name),
-                  ),
-              ],
-            ),
-          ),
         for (final field in [
           ...system.fields,
         ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
@@ -196,6 +181,21 @@ class AlterProfile extends StatelessWidget {
             child: Text(
               "Proxies: ${alter.proxies.join("   ")}",
               style: theme.textTheme.bodySmall,
+            ),
+          ),
+        if (inside.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in inside)
+                  Chip(
+                    avatar: Icon(groupIcon(g), size: 18, color: groupColor(g)),
+                    label: Text(g.name),
+                  ),
+              ],
             ),
           ),
       ],

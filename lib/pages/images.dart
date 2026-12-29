@@ -102,10 +102,8 @@ class _ImagesState extends State<ImagesPage> {
   Future<void> _upload() async {
     final collection = _collection;
     final bytes = await FileLoader.getFile(
-      context: context,
       allowedExtensions: Images.extensions,
       photos: true,
-      camera: false,
     );
     if (bytes == null || !mounted) return;
     setState(() => _uploading = true);

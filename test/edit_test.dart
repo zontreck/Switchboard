@@ -112,6 +112,67 @@ void main() {
 
   Iterable<Call> changes() => server.calls.where((c) => c.method != "GET");
 
+  group("folders and tags", () {
+    testWidgets("are below everything else in a profile", (tester) async {
+      await open(tester, phone, const AccountPage());
+      await tap(tester, find.text("Atlas"));
+      Finder within(Finder f) =>
+          find.descendant(of: find.byType(AlterProfile), matching: f);
+      final chips = tester.getTopLeft(within(find.byType(Chip)).first).dy;
+      for (final text in within(find.byType(Text)).evaluate()) {
+        final box = text.renderObject! as RenderBox;
+        final inChip = text.findAncestorWidgetOfExactType<Chip>() != null;
+        if (!inChip) {
+          expect(box.localToGlobal(Offset.zero).dy, lessThan(chips));
+        }
+      }
+    });
+
+    testWidgets("are found with a search, and added", (tester) async {
+      await open(tester, phone, const AccountPage());
+      await tap(tester, find.text("Atlas"));
+      await tap(tester, find.byTooltip("Edit"));
+      final before = tester.widgetList(find.byType(InputChip)).length;
+      expect(find.widgetWithText(InputChip, "little"), findsNothing);
+
+      await tap(tester, find.byTooltip("Add folders and tags"));
+      expect(find.byType(CheckboxListTile), findsNWidgets(5));
+      final search = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      // A folder is also found by the one that it is in.
+      await tester.enterText(search, "garden");
+      await tester.pump();
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      await tester.enterText(search, "nothing like it");
+      await tester.pump();
+      expect(find.text("Nothing matches that."), findsOneWidget);
+      await tester.enterText(search, "#LITT");
+      await tester.pump();
+      await tap(tester, find.byType(CheckboxListTile));
+      await tap(tester, find.text("Done"));
+
+      expect(find.widgetWithText(InputChip, "little"), findsOneWidget);
+      expect(find.byType(InputChip), findsNWidgets(before + 1));
+      await tap(tester, find.text("Save"));
+      expect(
+        changes().map((c) => "${c.method} ${c.uri.path}"),
+        contains(contains("0d991444-2aea-45b7-bfdc-774f443a1add")),
+      );
+    });
+
+    testWidgets("can be taken off", (tester) async {
+      await open(tester, phone, const AccountPage());
+      await tap(tester, find.text("Atlas"));
+      await tap(tester, find.byTooltip("Edit"));
+      final before = tester.widgetList(find.byType(InputChip)).length;
+      expect(before, greaterThan(0));
+      await tap(tester, find.byTooltip("Remove").first);
+      expect(find.byType(InputChip), findsNWidgets(before - 1));
+    });
+  });
+
   group("saving an alter shows them", () {
     Future<void> rename(WidgetTester tester, String to) async {
       await tester.enterText(find.widgetWithText(TextField, "Name"), to);

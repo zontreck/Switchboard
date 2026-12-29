@@ -11,7 +11,6 @@ import 'package:libac_dart/utils/StringUtils.dart';
 import 'package:libacflutter/Constants.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:switchboard/push.dart';
 import 'package:switchboard/dart/MemoryState.dart';
@@ -42,7 +41,22 @@ Future<String> getPackageVersion() async {
   return "${inf.version}+${inf.buildNumber}";
 }
 
+/// Whether this is a font that the app can show, by how the file starts:
+/// TrueType, OpenType, or a collection of them.
+bool isFont(Uint8List bytes) =>
+    bytes.length > 12 &&
+    const {
+      "\x00\x01\x00\x00",
+      "OTTO",
+      "true",
+      "ttcf",
+    }.contains(String.fromCharCodes(bytes, 0, 4));
+
+/// Throws if [binary] isn't a font, and keeps the font from before.
 Future<void> setApplicationFont(Uint8List binary) async {
+  if (!isFont(binary)) {
+    throw const FormatException("That isn't a TTF or OTF font.");
+  }
   SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.setString("curFont", base64.encode(binary));
 
@@ -146,44 +160,6 @@ Future<Uint8List> getApplicationFont() async {
   MemoryState.A.useCustomFont = true;
 
   return fontBytes;
-}
-
-/// Checks for and requests relevant permissions.
-///
-/// Uses the supplied arguments, but checks against the Capabilities to see what permission is most appropriate.
-///
-/// [camera] Indicates whether the camera permission may be needed
-/// [photos] Indicates whether the photos permission may be needed
-Future<bool> checkStoragePermissions({
-  required bool camera,
-  required bool photos,
-}) async {
-  if (photos || camera) {
-    if (Capabilities.requiresMedia) {
-      Permission store = Capabilities.macOS
-          ? Permission.manageExternalStorage
-          : camera
-          ? Permission.camera
-          : Permission.photos;
-      if (await store.isDenied) {
-        await store.request();
-      }
-
-      return await store.isGranted;
-    } else {
-      return true;
-    }
-  } else {
-    if (!Capabilities.isMobile) {
-      return true;
-    } else {
-      Permission store = Permission.manageExternalStorage;
-      if (await store.isDenied) {
-        await store.request();
-      }
-      return await store.isGranted;
-    }
-  }
 }
 
 Future<String> convertRawBytesToString(Uint8List bytes) async {

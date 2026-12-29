@@ -4,13 +4,15 @@ import 'package:dio/dio.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:libacflutter/Constants.dart';
-import 'package:libacflutter/Prompt.dart';
 import 'package:switchboard/file_picker.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/pages/editAlter.dart';
 import 'package:switchboard/theme.dart';
 
 class FontPage extends StatefulWidget {
-  const FontPage({super.key});
+  /// Lets somebody choose a font file.
+  final Future<Uint8List?> Function() choose;
+  const FontPage({super.key, this.choose = FileLoader.font});
 
   @override
   State<StatefulWidget> createState() {
@@ -21,39 +23,55 @@ class FontPage extends StatefulWidget {
 class _fontPage extends State<FontPage> {
   TextEditingController URLController = TextEditingController();
 
-  void showSaveFont(Uint8List fontBytes) {
-    showDialog(
-      context: context,
-      builder: (bldr) {
-        return InputPrompt(
-          title: "Font Name",
-          prompt: "If you want, you can give the font a nickname to save it.",
-          type: InputPromptType.Text,
-          cancelAction: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text("Font will not be saved to the font library."),
-              ),
-            );
-          },
-          successAction: (p0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text("Saving font to Font Library...")),
-            );
-            if (p0.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text("Font will not be saved to the font library."),
-                ),
-              );
-              return;
-            }
+  bool _busy = false;
 
-            saveFont(p0, fontBytes);
-          },
-        );
-      },
+  @override
+  void dispose() {
+    URLController.dispose();
+    super.dispose();
+  }
+
+  /// Uses the font that [get] brings, and offers to save it. Null changes
+  /// nothing.
+  Future<void> _use(Future<Uint8List?> Function() get) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final font = await get();
+      if (font != null) {
+        await setApplicationFont(font);
+        if (mounted) await _offerToSave(font);
+      }
+    } on FormatException catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } catch (_) {
+      if (mounted) showMessage(context, "That font could not be loaded.");
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<Uint8List?> _download() async {
+    final url = Uri.tryParse(URLController.text.trim());
+    if (url == null || !url.isScheme("https") && !url.isScheme("http")) {
+      throw const FormatException("Enter the web address of a font.");
+    }
+    final reply = await Dio().getUri<List<int>>(
+      url,
+      options: Options(responseType: ResponseType.bytes),
     );
+    return Uint8List.fromList(reply.data!);
+  }
+
+  /// Offers to keep [font] in the library, under a name.
+  Future<void> _offerToSave(Uint8List font) async {
+    final name = await askText(
+      context,
+      title: "Name the font to keep it",
+      button: "Save",
+    );
+    if (name == null || name.isEmpty) return;
+    await saveFont(name, font);
+    if (mounted) showMessage(context, "Saved");
   }
 
   @override
@@ -98,27 +116,7 @@ class _fontPage extends State<FontPage> {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(16),
                           ),
-                          onTap: () async {
-                            var result = await FileLoader.getFile(
-                              context: context,
-                              allowedExtensions: ["ttf", "otf"],
-                              camera: false,
-                              photos: false,
-                            );
-
-                            if (result != null) {
-                              await setApplicationFont(result);
-                              setState(() {});
-
-                              showSaveFont(result);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text("Aborting changing font..."),
-                                ),
-                              );
-                            }
-                          },
+                          onTap: () => _use(widget.choose),
                         ),
 
                         Divider(),
@@ -164,16 +162,7 @@ class _fontPage extends State<FontPage> {
                           ),
                           leading: Icon(Icons.download),
                           tileColor: Color.fromARGB(75, 10, 10, 10),
-                          onTap: () async {
-                            Dio dio = Dio();
-                            var result = await dio.get(URLController.text);
-                            Uint8List data = result.data;
-
-                            await setApplicationFont(data);
-                            setState(() {});
-
-                            showSaveFont(data);
-                          },
+                          onTap: () => _use(_download),
                         ),
                       ],
                     ),

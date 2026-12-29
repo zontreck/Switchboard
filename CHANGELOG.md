@@ -1,3 +1,15 @@
+# 0.4.2
+
+## ADD:
+
+- [x] When editing an alter, only the folders and tags they are in are shown. "Add" lists all of them, with a search
+
+## CHANGE:
+
+- [x] Fonts can be chosen again. The app asked for access to all files, which phones don't give. The system's file dialog needs no permission, so the app no longer asks for any, and Android's `MANAGE_EXTERNAL_STORAGE` is gone
+- [x] Fonts can be loaded from a web address again, and a file that isn't a font is refused
+- [x] The folders and tags of an alter are at the very bottom of their profile
+
 # 0.4.1
 
 ## ADD:

@@ -367,6 +367,123 @@ class _EditGroupState extends State<_EditGroup> {
   }
 }
 
+/// Shows every folder and tag, with a search. What is ticked goes into
+/// [chosen] at once, and [onChanged] is called.
+Future<void> chooseGroups(
+  BuildContext context,
+  Organization organization,
+  Set<String> chosen,
+  VoidCallback onChanged,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _ChooseGroups(organization, chosen, onChanged),
+);
+
+class _ChooseGroups extends StatefulWidget {
+  final Organization organization;
+  final Set<String> chosen;
+  final VoidCallback onChanged;
+  const _ChooseGroups(this.organization, this.chosen, this.onChanged);
+
+  @override
+  State<StatefulWidget> createState() => _ChooseGroupsState();
+}
+
+class _ChooseGroupsState extends State<_ChooseGroups> {
+  final _search = TextEditingController();
+
+  /// Each with the names of the folders that it is in.
+  late final List<(AlterGroup, String)> _all = [
+    for (final (f, _) in widget.organization.tree())
+      (
+        f,
+        [
+          for (final g in widget.organization.path(f.id))
+            if (g.id != f.id) g.name,
+        ].join(" / "),
+      ),
+    for (final t in widget.organization.tags) (t, ""),
+  ];
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final found = [
+      for (final (g, inside) in _all)
+        if (g.matches(_search.text, inside)) (g, inside),
+    ];
+    return AlertDialog(
+      title: const Text("Folders and tags"),
+      contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      content: SizedBox(
+        width: 440,
+        height: 480,
+        child: Column(
+          spacing: 8,
+          children: [
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: "Search folders and #tags",
+                prefixIcon: const Icon(Icons.search),
+                isDense: true,
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: "Clear",
+                        onPressed: () => setState(_search.clear),
+                        icon: const Icon(Icons.close),
+                      ),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            Expanded(
+              child: found.isEmpty
+                  ? const Center(child: Text("Nothing matches that."))
+                  : ListView.builder(
+                      itemCount: found.length,
+                      itemBuilder: (context, i) {
+                        final (g, inside) = found[i];
+                        return CheckboxListTile(
+                          key: ValueKey(g.id),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                          ),
+                          secondary: Icon(groupIcon(g), color: groupColor(g)),
+                          title: Text(g.name),
+                          subtitle: inside.isEmpty ? null : Text(inside),
+                          value: widget.chosen.contains(g.id),
+                          onChanged: (v) {
+                            setState(
+                              () => v!
+                                  ? widget.chosen.add(g.id)
+                                  : widget.chosen.remove(g.id),
+                            );
+                            widget.onChanged();
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text("Done"),
+        ),
+      ],
+    );
+  }
+}
+
 /// Folders and tags: making, changing, sorting and filling them.
 class OrganizePage extends StatefulWidget {
   const OrganizePage({super.key});
