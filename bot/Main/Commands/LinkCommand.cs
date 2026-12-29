@@ -14,6 +14,7 @@ public enum ProxyModeChoice
     [SlashCommandChoice(Name = "off")] Off,
     [SlashCommandChoice(Name = "tags")] Tags,
     [SlashCommandChoice(Name = "front")] Front,
+    [SlashCommandChoice(Name = "sticky")] Sticky,
 }
 
 public class LinkCommandModule : ApplicationCommandModule<ApplicationCommandContext>
@@ -65,7 +66,7 @@ public class LinkCommandModule : ApplicationCommandModule<ApplicationCommandCont
         IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
         Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
     public Task ProxyMode(
-        [SlashCommandParameter(Description = "off: none. tags: those with proxy tags. front: all, as whoever is fronting")] ProxyModeChoice mode)
+        [SlashCommandParameter(Description = "off: none. tags: only with proxy tags. front: all, as who fronts. sticky: all, as who was last")] ProxyModeChoice mode)
         => Replies.Private(Context.Interaction, async () =>
     {
         var user = Context.User.Id;
@@ -73,6 +74,7 @@ public class LinkCommandModule : ApplicationCommandModule<ApplicationCommandCont
         {
             ProxyModeChoice.Tags => (ProxyModes.Tags, "Messages with the proxy tags of an alter are now sent as that alter."),
             ProxyModeChoice.Front => (ProxyModes.Front, "Your messages are now sent as the alter who came to the front last, unless they have the proxy tags of another one. Start a message with `\\` to send it as yourself."),
+            ProxyModeChoice.Sticky => (ProxyModes.Sticky, "Your messages are now sent as the alter who was proxied last, whether or not they are fronting. Use the proxy tags of another one to switch to them. Start a message with `\\` to send it as yourself."),
             _ => (ProxyModes.Off, "Your messages are no longer proxied. `/proxy` still works."),
         };
         await BotServices.Current.Api.SetProxyMode(DataStore.ServerFor(user, Context.Interaction.GuildId), user, name);

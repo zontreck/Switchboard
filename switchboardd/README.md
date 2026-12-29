@@ -19,6 +19,17 @@ dart pub get
 dart compile exe -o switchboardd cli/switchboardd.dart
 ```
 
+# Docker
+
+Jenkins makes the image `git.zontreck.com/packages/switchboardd`:
+
+| Tag | |
+|---|---|
+| `latest` | The stable version, from `master` |
+| `dev` | The newest build of `develop`, for the testing server |
+
+Give each a database of its own. The server updates the tables when it starts, and there is no way back to an older version from that but a backup.
+
 # Settings
 
 Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. The API is described in [API.md](API.md).

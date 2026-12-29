@@ -173,7 +173,7 @@ public class BotTests
     {
         var world = await FakeWorld.Start();
         var choices = world.Commands.Single(c => (string?)c["name"] == "proxymode").SelectToken("options[0].choices")!;
-        Assert.Equal(["off", "tags", "front"], choices.Select(c => (string?)c["name"]));
+        Assert.Equal(["off", "tags", "front", "sticky"], choices.Select(c => (string?)c["name"]));
         world.Command("proxymode", [new { name = "mode", type = (int)choices.Parent!.Parent!["type"]!, value = choices[2]!["value"] }]);
         Assert.Equal("front", (await world.Api.WaitFor("PATCH", "/discord")).Json["proxy_mode"]);
         world.Command("unlink");
@@ -197,6 +197,70 @@ public class BotTests
         world.Command("proxy", [new { name = "message", type = 3, value = "hi" }], guild: true, permissions: "1024");
         Assert.Contains("permission", (string?)(await world.Discord.WaitFor("POST", "/callback")).Json.SelectToken("data.content"));
         Assert.DoesNotContain(world.Discord.Requests, r => r.Path.Contains("/wtoken"));
+    }
+
+    [Fact]
+    public async Task Sends_the_avatar_with_the_card()
+    {
+        object[] options = [new { name = "message", type = 3, value = "hi" }, new { name = "alter", type = 3, value = FakeWorld.Ann }];
+        var world = await FakeWorld.Start();
+        world.Images = "https://cdn.systemswitchboard.com/files/avatars/x/";
+        world.Files.MediaType = "image/png";
+        world.Command("p", options);
+        var answer = await world.Discord.WaitFor("PATCH", "/itoken");
+        Assert.Equal("attachment://alter-avatar.png", answer.Json.SelectToken("embeds[0].thumbnail.url"));
+        Assert.Contains("file content", answer.Body);
+        Assert.Equal("/files/avatars/x/Ann", Assert.Single(world.Files.Requests).Path);
+
+        // Discord tries by itself if the CDN gives no image.
+        world = await FakeWorld.Start();
+        world.Images = "https://cdn.systemswitchboard.com/files/avatars/x/";
+        world.Command("p", options);
+        Assert.Equal(world.Images + "Ann", (await world.Discord.WaitFor("PATCH", "/itoken")).Json.SelectToken("embeds[0].thumbnail.url"));
+
+        // The bot opens no other addresses.
+        world = await FakeWorld.Start();
+        world.Images = "https://cdn.systemswitchboard.com.example.com/";
+        world.Command("p", options);
+        Assert.Equal(world.Images + "Ann", (await world.Discord.WaitFor("PATCH", "/itoken")).Json.SelectToken("embeds[0].thumbnail.url"));
+        Assert.Empty(world.Files.Requests);
+    }
+
+    private static async Task<List<string?>> Names(FakeWorld world, int count)
+    {
+        for (int i = 0; i < 300 && world.Api.Requests.Count(r => r.Path == "/discord/messages") < count; i++) await Task.Delay(10);
+        return [.. world.Discord.Requests.Where(r => r.Path.Contains("/wtoken")).Select(r => (string?)r.Json["username"])];
+    }
+
+    [Fact]
+    public async Task Sticky_mode_stays_with_whoever_was_last()
+    {
+        var world = await FakeWorld.Start();
+        world.ProxyMode = "sticky";
+        world.Write("one"); // Nobody was last, and Bo came to the front last.
+        world.Write("A: two");
+        world.Write("three");
+        world.Write("\\not proxied");
+        world.Write("four");
+        world.Write("B: five");
+        world.Write("six");
+        Assert.Equal(["Bo", "Ann", "Ann", "Ann", "Bo", "Bo"], await Names(world, 6));
+
+        // The command switches too, and goes on as whoever was last.
+        world.Command("proxy", [new { name = "message", type = 3, value = "hi" }, new { name = "alter", type = 3, value = FakeWorld.Ann }]);
+        Assert.Equal("Ann", (await world.Discord.WaitFor("PATCH", "/itoken")).Json.SelectToken("embeds[0].author.name"));
+        world.Write("seven");
+        Assert.Equal("Ann", (await Names(world, 8)).Last());
+    }
+
+    [Fact]
+    public async Task Sticky_mode_survives_a_restart()
+    {
+        var world = await FakeWorld.Start();
+        world.ProxyMode = "sticky";
+        world.Last = FakeWorld.Ann;
+        world.Write("one");
+        Assert.Equal(["Ann"], await Names(world, 1));
     }
 
     [Fact]
@@ -232,6 +296,7 @@ public class BotTests
     [Fact]
     public async Task Only_the_author_can_delete_a_proxied_message()
     {
+        await switchboard.Commands.SentAnswers.Delete(FakeWorld.Copy); // Of another test, which had the same ID.
         var world = await FakeWorld.Start();
         world.Command("Delete proxied message", commandType: 3, target: FakeWorld.MessageJson(FakeWorld.Copy, FakeWorld.Channel));
         await world.Discord.WaitFor("DELETE", $"/messages/{FakeWorld.Copy}");
@@ -249,12 +314,14 @@ public class BotTests
     public async Task Commands_work_in_guilds_and_for_users()
     {
         var world = await FakeWorld.Start();
-        foreach (var name in new[] { "proxy", "whois", "front", "link", "unlink", "proxymode", "connect", "disconnect", "Who is this?", "Delete proxied message" })
+        foreach (var name in new[] { "proxy", "p", "whois", "front", "link", "unlink", "proxymode", "connect", "disconnect", "Who is this?", "Delete proxied message" })
         {
             var command = world.Commands.Single(c => (string?)c["name"] == name);
             Assert.Equal([0, 1], command["integration_types"]!.Select(t => (int)t));
             Assert.Equal([0, 1, 2], command["contexts"]!.Select(t => (int)t));
         }
         Assert.Contains(world.Commands, c => (string?)c["name"] == "server");
+        // Discord refuses all commands if one of them is longer.
+        Assert.All(world.Commands.SelectTokens("$..description"), d => Assert.InRange(((string?)d ?? "").Length, 0, 100));
     }
 }

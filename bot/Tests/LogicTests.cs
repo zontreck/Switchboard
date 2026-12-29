@@ -51,6 +51,15 @@ public class ProxyTagTests
         Assert.Null(ProxyTags.Pick("front", "hi", false, alters, []));
         Assert.Null(ProxyTags.Pick("tags", "A:", false, alters, fronting));
         Assert.Equal("", ProxyTags.Pick("tags", "A:", true, alters, fronting)?.Text);
+        // Sticky: tags, then who was last, and then who is fronting.
+        string ann = alters[0].Id;
+        Assert.Equal("Ann", ProxyTags.Pick("sticky", "hi", false, alters, [alters[1]], ann)?.Alter.Name);
+        Assert.Equal("Ann", ProxyTags.Pick("sticky", "hi", false, alters, [], ann)?.Alter.Name);
+        Assert.Equal("Ann", ProxyTags.Pick("sticky", "A:hi", false, alters, [], alters[1].Id)?.Alter.Name);
+        Assert.Equal("Bo", ProxyTags.Pick("sticky", "hi", false, alters, fronting, "deleted")?.Alter.Name);
+        Assert.Null(ProxyTags.Pick("sticky", "hi", false, alters, []));
+        Assert.Null(ProxyTags.Pick("sticky", "\\hi", false, alters, fronting, ann));
+        Assert.Equal("Bo", ProxyTags.Pick("front", "hi", false, alters, fronting, ann)?.Alter.Name);
     }
 }
 

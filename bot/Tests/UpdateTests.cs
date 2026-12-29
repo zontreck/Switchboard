@@ -25,7 +25,9 @@ sealed class FakeRegistry : HttpMessageHandler
         return data.ToArray();
     }
 
-    public FakeRegistry(params byte[][] layers)
+    public FakeRegistry(params byte[][] layers) : this("latest", layers) { }
+
+    public FakeRegistry(string tag, params byte[][] layers)
     {
         string Add(string kind, byte[] data)
         {
@@ -36,7 +38,7 @@ sealed class FakeRegistry : HttpMessageHandler
         byte[] Json(object data) => Encoding.UTF8.GetBytes(Newtonsoft.Json.JsonConvert.SerializeObject(data));
         var described = layers.Select(l => new { size = l.Length, digest = Add("blobs", l) }).ToArray();
         var manifest = Add("manifests", Json(new { layers = described }));
-        _answers["manifests/latest"] = Json(new { manifests = new[] { new { digest = manifest, platform = new { os = "linux" } } } });
+        _answers[$"manifests/{tag}"] = Json(new { manifests = new[] { new { digest = manifest, platform = new { os = "linux" } } } });
     }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -66,14 +68,14 @@ public sealed class UpdateTests : IDisposable
 
     private async Task Add(long build)
     {
-        var source = new ImageRegistry(new HttpClient(new FakeRegistry(Program)));
+        var source = new ImageRegistry(new HttpClient(new FakeRegistry(Program)), "latest");
         await source.Find("");
         await _updates.Prepare(source);
         _updates.Install(build);
     }
 
-    private Updater Make(FakeRegistry registry, string version, List<string> log, string found = "0.4.1+7") =>
-        new(new ImageRegistry(new HttpClient(registry)), _updates, version, _ => Task.FromResult(found),
+    private Updater Make(FakeRegistry registry, string version, List<string> log, string found = "0.4.1+7", string tag = "latest") =>
+        new(new ImageRegistry(new HttpClient(registry), tag), _updates, version, _ => Task.FromResult(found),
             announce: () => { log.Add("announce"); return Task.CompletedTask; },
             restart: () => { log.Add("restart"); return Task.CompletedTask; })
         { FirstCheck = TimeSpan.Zero, BetweenChecks = TimeSpan.Zero, BeforeRestart = TimeSpan.Zero };
@@ -99,6 +101,33 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal(7, _updates.NewestAfter(5));
         var folder = Path.GetDirectoryName(_updates.PathOf(7))!;
         Assert.Equal(["runtimes/x", "switchboard.dll"], Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).Order());
+    }
+
+    [Theory]
+    [InlineData("dev", "dev")]
+    [InlineData("latest", "latest")]
+    [InlineData(null, "latest")]
+    [InlineData("something", "latest")]
+    public async Task Follows_the_tag_of_its_image(string? image, string tag)
+    {
+        Assert.Equal(tag, ImageRegistry.TagOf(image));
+        Assert.NotNull(await Make(new FakeRegistry(tag, Program), "0.1.0+5", [], tag: ImageRegistry.TagOf(image)).FindUpdate());
+        var other = tag == "dev" ? "latest" : "dev";
+        await Assert.ThrowsAsync<HttpRequestException>(() => Make(new FakeRegistry(other, Program), "0.1.0+5", [], tag: ImageRegistry.TagOf(image)).FindUpdate());
+    }
+
+    [Fact]
+    public async Task Does_not_go_on_with_a_build_of_another_tag()
+    {
+        InstalledUpdates For(string? image) => new(ImageRegistry.FolderFor(_folder, image), "switchboard.dll");
+        await Add(11); // From before there were two tags.
+        var source = new ImageRegistry(new HttpClient(new FakeRegistry(Program)), "latest");
+        await source.Find("");
+        await For("dev").Prepare(source);
+        For("dev").Install(12);
+        Assert.Null(For("latest").NewestAfter(9));
+        Assert.Equal(12, For("dev").NewestAfter(9));
+        Assert.Equal(11, For(null).NewestAfter(9));
     }
 
     [Fact]

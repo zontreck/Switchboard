@@ -38,13 +38,27 @@ public class AlterAutocomplete : IAutocompleteProvider<AutocompleteInteractionCo
 
 public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandContext>
 {
+    private const string WhoSends = "Who sends it. Otherwise it goes by proxy tags, and then by who fronts or, if sticky, was last";
+
     [SlashCommand("proxy", "Send a message as an alter",
         IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
         Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
-    public async Task Proxy(
+    public Task Proxy(
         [SlashCommandParameter(Description = "What to send", MaxLength = DiscordText.MaxContent)] string message,
-        [SlashCommandParameter(Description = "Who sends it. Otherwise it's decided by proxy tags, and then by who is fronting", AutocompleteProviderType = typeof(AlterAutocomplete))] string? alter = null,
+        [SlashCommandParameter(Description = WhoSends, AutocompleteProviderType = typeof(AlterAutocomplete))] string? alter = null,
         [SlashCommandParameter(Description = "A file to send with it")] Attachment? attachment = null)
+        => SendAs(message, alter, attachment);
+
+    [SlashCommand("p", "Send a message as an alter. The same as /proxy",
+        IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
+        Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
+    public Task P(
+        [SlashCommandParameter(Description = "What to send", MaxLength = DiscordText.MaxContent)] string message,
+        [SlashCommandParameter(Description = WhoSends, AutocompleteProviderType = typeof(AlterAutocomplete))] string? alter = null,
+        [SlashCommandParameter(Description = "A file to send with it")] Attachment? attachment = null)
+        => SendAs(message, alter, attachment);
+
+    private async Task SendAs(string message, string? alter, Attachment? attachment)
     {
         var interaction = Context.Interaction;
         var permissions = (Context.User as GuildInteractionUser)?.Permissions;
@@ -96,10 +110,15 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
                 }
             }
 
+            var avatar = await BotServices.Current.Proxy.DownloadAvatar(match.Alter);
+            // Sent along, or else Discord has to fetch it.
+            var avatarUrl = avatar != null ? "attachment://" + avatar.Name : DiscordText.ImageUrl(match.Alter.Avatar);
+            FileCopy[] copies = [.. new[] { avatar, file }.OfType<FileCopy>()];
+
             var sent = await interaction.ModifyResponseAsync(m =>
             {
-                m.Embeds = [Cards.Message(match.Alter, match.Text, image)];
-                m.Attachments = file != null ? [file.ToProperties()] : null;
+                m.Embeds = [Cards.Message(match.Alter, match.Text, avatarUrl, image)];
+                m.Attachments = copies.Length > 0 ? copies.Select(c => c.ToProperties()) : null;
                 m.AllowedMentions = AllowedMentionsProperties.None;
             });
             SentAnswers.Add(sent.Id, interaction);
@@ -121,6 +140,7 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
         var user = Context.User.Id;
         var server = DataStore.ServerFor(user, Context.Interaction.GuildId);
         var links = BotServices.Current.Links;
+        var proxy = BotServices.Current.Proxy;
         if (await links.GetAlters(server, user) is not { } alters || await links.GetUser(server, user) is not { } link)
             throw new ProxyProblemException(Replies.NotLinked);
 
@@ -130,10 +150,15 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
             var chosen = alters.FirstOrDefault(a => a.Id == wanted)
                 ?? alters.FirstOrDefault(a => a.Name.Equals(wanted, StringComparison.CurrentCultureIgnoreCase))
                 ?? throw new ProxyProblemException("You have no alter with that name.");
+            proxy.Remember(server, user, chosen.Id);
             return (server, new(chosen, message, false));
         }
-        return (server, ProxyTags.Pick(ProxyModes.Front, message, hasFile, alters, link.Fronting)
-            ?? throw new ProxyProblemException("Nobody is fronting, and the message has no proxy tags. Choose an alter with the `alter` option."));
+        // The command proxies in every mode, also when messages aren't.
+        var mode = link.ProxyMode == ProxyModes.Sticky ? ProxyModes.Sticky : ProxyModes.Front;
+        var match = ProxyTags.Pick(mode, message, hasFile, alters, link.Fronting, proxy.LastOf(server, user, link))
+            ?? throw new ProxyProblemException("Nobody is fronting, and the message has no proxy tags. Choose an alter with the `alter` option.");
+        proxy.Remember(server, user, match.Alter.Id);
+        return (server, match);
     }
 }
 

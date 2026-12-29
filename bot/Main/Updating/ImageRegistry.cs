@@ -8,9 +8,21 @@ namespace switchboard.Updating;
 /// <summary>
 /// For the bot in a container: reads the program out of the bot's newest Docker image, without Docker.
 /// </summary>
-public class ImageRegistry(HttpClient http) : IUpdateSource
+/// <param name="tag">Which image, see <see cref="TagOf"/>.</param>
+public class ImageRegistry(HttpClient http, string tag) : IUpdateSource
 {
-    private const string Registry = "https://git.zontreck.com", Image = "packages/switchboard", Tag = "latest";
+    private const string Registry = "https://git.zontreck.com", Image = "packages/switchboard", Latest = "latest", Dev = "dev";
+
+    /// <summary>
+    /// The tag that a container was made from: "dev" for develop, and "latest" for master.
+    /// </summary>
+    /// <param name="imageTag">What the image says, see the Dockerfile. Null in those from before there were two.</param>
+    public static string TagOf(string? imageTag) => imageTag?.Trim() == Dev ? Dev : Latest;
+
+    /// <summary>
+    /// Where to keep what was downloaded. Each tag has a folder of its own, or else a container that is changed from "dev" to "latest" would go on with the newer build of develop that it finds there.
+    /// </summary>
+    public static string FolderFor(string updates, string? imageTag) => string.IsNullOrWhiteSpace(imageTag) ? updates : Path.Combine(updates, TagOf(imageTag));
 
     /// <summary>Where the program is in the image, see the Dockerfile.</summary>
     private const string Folder = "app/bin/";
@@ -26,7 +38,7 @@ public class ImageRegistry(HttpClient http) : IUpdateSource
     public async Task<string?> Find(string ownVersion)
     {
         var token = await GetToken();
-        var (id, manifest) = await GetManifest(Tag, token);
+        var (id, manifest) = await GetManifest(tag, token);
         if (manifest["manifests"] is JArray systems)
         {
             var first = systems.FirstOrDefault(m => (string?)m["platform"]?["os"] == "linux") ?? throw new InvalidDataException("The image has nothing for Linux.");

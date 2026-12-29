@@ -11,6 +11,11 @@ const _modes = {
     "Whoever fronts",
     "Every message, as who is fronting. Tags still choose somebody else",
   ),
+  "sticky": (
+    "Whoever was last",
+    "Every message, as who was proxied last, also if they aren't fronting. "
+        "Tags switch to somebody else",
+  ),
 };
 
 /// Discord accounts that the proxy bot works for.

@@ -12,7 +12,7 @@ import 'package:switchboardd/server/context.dart';
 
 const int LINK_CODE_SECONDS = 10 * 60;
 const int _maxAttempts = 5;
-const Set<String> _proxyModes = {"off", "tags", "front"};
+const Set<String> _proxyModes = {"off", "tags", "front", "sticky"};
 
 final RegExp _snowflake = RegExp(r'^[0-9]{1,20}$');
 
@@ -347,6 +347,7 @@ Future<void> _user(RequestContext ctx, String discord) async {
     "user": user.toString(),
     "username": dbString(link['UserName'] ?? link['DisplayName']),
     "proxy_mode": dbString(link['ProxyMode']),
+    "last": link['LastAlter'],
     "fronting": [
       for (final r in res.rows.map((r) => r.assoc()))
         alterCard(
@@ -408,6 +409,11 @@ Future<void> _saveMessage(RequestContext ctx) async {
       "alter": alter.toString(),
       "now": TimeUtils.getUnixTimestamp(),
     },
+  );
+  // For the sticky mode. Unlike the message, this isn't forgotten after 90 days.
+  await ctx.pool.execute(
+    "UPDATE `DiscordLinks` SET `LastAlter` = :alter WHERE `DiscordID` = :discord;",
+    {"alter": alter.toString(), "discord": discord},
   );
   ctx.sendOk();
 }

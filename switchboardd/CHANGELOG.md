@@ -4,7 +4,7 @@
 - Images are on the Atlantis sub-CDN. Removed `/images` and `/avatar`, and added `--migrate-images` and `--delete-old-images`
 - Alters have a banner and an order: `PUT /alters/order`
 - Folders are a real tree, an alter can be in several, and there are tags: `/organize`, `/folder`, `/tag`. Replaces `/folders`
-- `/discord` for the proxy bot
+- `/discord` for the proxy bot, with the proxy mode `sticky`, which goes on as whoever was proxied last
 - Whoever deletes their Atlantis account is erased here too, within about ten minutes. `--list-deleted` shows who that would be
 - `/import` takes a whole system as the app exports it
 - What is filled in for an alter can have 1 MiB, as was meant, instead of 64 KiB. `GET /alters` ends a page early if it gets too large, so go by `done`

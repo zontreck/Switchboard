@@ -790,6 +790,11 @@ void main() {
       "proxy_mode": "front",
     });
     expect((await ok("ann", "GET", "/discord")).single['proxy_mode'], "front");
+    await ok("ann", "PATCH", "/discord", {
+      "discord_id": discord,
+      "proxy_mode": "sticky",
+    });
+    expect(user['last'], isNull);
 
     final message = {
       "message_id": "99",
@@ -803,6 +808,8 @@ void main() {
     await ok("bot", "POST", "/discord/messages", {...message, "alter": a1});
     final m = await ok("bot", "GET", "/discord/messages/99");
     expect((m['discord_id'], m['alter']['name']), (discord, "Zed"));
+    final now = await ok("bot", "GET", "/discord/users/$discord");
+    expect((now['proxy_mode'], now['last']), ("sticky", a1));
     await executeCronJobs(pool);
     await ok("ann", "DELETE", "/discord", {"discord_id": discord});
     await refused("E3A00", "bot", "GET", "/discord/messages/99");

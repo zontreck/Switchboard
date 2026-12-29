@@ -45,6 +45,9 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
     /// <summary>The most that is held in memory for one message.</summary>
     private const long MaxTotalFiles = 100 * MiB;
 
+    /// <summary>Larger ones are left to Discord.</summary>
+    private const long MaxAvatar = 8 * MiB;
+
     private const Permissions Needed = Permissions.ViewChannel | Permissions.ManageWebhooks | Permissions.ManageMessages;
 
     [GeneratedRegex(@"<@!?(\d{15,20})>")]
@@ -57,6 +60,7 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
     private readonly KeyedLocks _order = new();
     private readonly SemaphoreSlim _transfers = new(2, 2);
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _noticed = new();
+    private readonly ConcurrentDictionary<string, string> _last = new();
     private readonly ConcurrentDictionary<ulong, string> _sentThrough = new();
     private readonly ConcurrentQueue<ulong> _sentOrder = new();
 
@@ -98,13 +102,15 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
         var server = DataStore.ServerFor(user, guildId);
         if (await links.GetUser(server, user) is not { } link || link.ProxyMode == ProxyModes.Off) return;
         if (await links.GetAlters(server, user) is not { } alters) return;
-        if (ProxyTags.Pick(link.ProxyMode, content, hasFiles, alters, link.Fronting) is not { } match) return;
+        if (ProxyTags.Pick(link.ProxyMode, content, hasFiles, alters, link.Fronting, LastOf(server, user, link)) is not { } match) return;
 
         if (message.Stickers.Count > 0 || message.Poll != null || message.MessageSnapshots is { Count: > 0 } || message.Flags.HasFlag(MessageFlags.IsVoiceMessage))
         {
             if (match.ByTag) throw new ProxyProblemException("Stickers, polls, forwarded and voice messages can't be proxied, so I left your message as it was.");
             return;
         }
+        // Before it is sent, as the next message may be here already.
+        Remember(server, user, match.Alter.Id);
 
         RestMessage sent;
         using (await _order.Enter(message.ChannelId))
@@ -264,6 +270,48 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
         }
         return copies;
     }
+
+    /// <summary>
+    /// The avatar of an alter, to send along with a card, so that it doesn't depend on Discord fetching it. Null if there is none, or if Discord has to fetch it after all.
+    /// </summary>
+    public async Task<FileCopy?> DownloadAvatar(AlterCard alter)
+    {
+        // Only from the CDN: people can enter any address, and the bot must not open those from where it runs.
+        if (DiscordText.ImageUrl(alter.Avatar) is not { } url || !url.StartsWith(GlobalConsts.OfficialCdn + "/", StringComparison.Ordinal)) return null;
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var reply = await files.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            reply.EnsureSuccessStatusCode();
+            var ending = reply.Content.Headers.ContentType?.MediaType switch
+            {
+                "image/png" => "png",
+                "image/gif" => "gif",
+                "image/jpeg" => "jpg",
+                "image/webp" => "webp",
+                var other => throw new HttpRequestException($"It isn't an image, but {other}"),
+            };
+            await reply.Content.LoadIntoBufferAsync(MaxAvatar, limit.Token);
+            return new("alter-avatar." + ending, null, await reply.Content.ReadAsByteArrayAsync(limit.Token));
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            Log.Problem("Could not get an avatar from the CDN", e);
+            return null;
+        }
+    }
+
+    private static string LastKey(string server, ulong user) => $"{user} {server}";
+
+    /// <summary>
+    /// The ID of the alter that someone was proxied as last. What the bot saw itself counts before what the server says, as that is up to a minute old.
+    /// </summary>
+    public string? LastOf(string server, ulong user, LinkedUser link) => _last.TryGetValue(LastKey(server, user), out var id) ? id : link.Last;
+
+    /// <summary>
+    /// Remembers who someone is proxied as. The server keeps it for longer, see <see cref="Record"/>.
+    /// </summary>
+    public void Remember(string server, ulong user, string alter) => _last[LastKey(server, user)] = alter;
 
     private static long FileLimit(Guild guild) => guild.PremiumTier switch
     {

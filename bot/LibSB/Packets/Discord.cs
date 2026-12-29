@@ -45,7 +45,9 @@ public record LinkedUser(
     [property: JsonProperty("user")] string User,
     [property: JsonProperty("username")] string Username,
     [property: JsonProperty("proxy_mode")] string ProxyMode,
-    [property: JsonProperty("fronting")] IReadOnlyList<AlterCard>? Fronting);
+    [property: JsonProperty("fronting")] IReadOnlyList<AlterCard>? Fronting,
+    // The ID of the alter who was proxied last. Null if nobody was, or the server is too old to say.
+    [property: JsonProperty("last")] string? Last = null);
 
 public record FrontChanges(
     [property: JsonProperty("now")] long Now,
@@ -61,4 +63,6 @@ public static class ProxyModes
     public const string Off = "off";
     public const string Tags = "tags";
     public const string Front = "front";
+    /// <summary>As whoever was proxied last, whether or not they are fronting.</summary>
+    public const string Sticky = "sticky";
 }

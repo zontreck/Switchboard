@@ -33,7 +33,8 @@ class Program
     if (user.HasArg("docker")) ms.DockerEnv = true;
     ms.LoadFromEnvironment(ms.DockerEnv ? Environment.GetEnvironmentVariable : SettingsFile.Read());
     if (user.HasArg("token") && user.GetArgument("token")?.GetValue() is string { Length: > 0 } token) ms.DiscordToken = token;
-    var updates = new InstalledUpdates(Path.Combine(DataStore.GetDataPath(), "updates"), ms.DockerEnv ? "switchboard.dll" : AtlantisReleases.Program);
+    var updatesFolder = Path.Combine(DataStore.GetDataPath(), "updates");
+    var updates = new InstalledUpdates(ms.DockerEnv ? ImageRegistry.FolderFor(updatesFolder, ms.ImageTag) : updatesFolder, ms.DockerEnv ? "switchboard.dll" : AtlantisReleases.Program);
     // Without a token no version gets online, which says nothing about whether it works.
     if (AutoUpdate(ms) && ms.DiscordToken != null && !user.HasArg("help")) Launcher.HandOver(updates, args);
 
@@ -142,7 +143,7 @@ class Program
     });
 
     var updateHttp = new HttpClient() { Timeout = TimeSpan.FromMinutes(5) };
-    IUpdateSource? source = ms.DockerEnv ? new ImageRegistry(updateHttp) : AtlantisReleases.Platform is { } platform ? new AtlantisReleases(updateHttp, platform) : null;
+    IUpdateSource? source = ms.DockerEnv ? new ImageRegistry(updateHttp, ImageRegistry.TagOf(ms.ImageTag)) : AtlantisReleases.Platform is { } platform ? new AtlantisReleases(updateHttp, platform) : null;
     if (AutoUpdate(ms) && source != null)
     {
       var updater = new Updater(source, updates, GlobalConsts.Version, Launcher.AskVersion,

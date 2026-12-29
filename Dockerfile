@@ -27,6 +27,10 @@ VOLUME ["/app/data"]
 ENV HTTP_PORT=8080
 EXPOSE 8080
 
+# The tag of this image, from which the bot updates itself: "latest" for master, "dev" for develop.
+ARG IMAGE_TAG=latest
+ENV IMAGE_TAG=$IMAGE_TAG
+
 # Set these when starting the container (docker run --env-file, or a secret store). They are not declared here, so that they never end up in an image.
 #   BOT_TOKEN              Required. The token of the Discord bot.
 #   SWITCHBOARD_TOKEN      Required for linking and proxying. A personal access token with admin access.

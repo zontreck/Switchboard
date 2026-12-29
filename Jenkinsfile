@@ -19,7 +19,14 @@
 //            What is published can't be replaced: raise the version for new files
 //   develop  that version with "-dev", in the channel "dev", for staff only.
 //            Every build replaces the one before
-// This uses the "Secret text" credential "atlantis-cdn-token", the same as the
+//
+// Docker images, in git.zontreck.com/packages:
+//   switchboard     the Discord bot
+//   switchboardd    the API server
+// Both have the tag "latest" from master, and "dev" from develop. No other
+// branch makes any.
+//
+// The upload uses the "Secret text" credential "atlantis-cdn-token", the same as the
 // other projects. Its access token needs "Upload builds" for both products.
 
 pipeline {
@@ -42,7 +49,10 @@ pipeline {
             parallel {
                 stage("Docker") {
                     when {
-                        branch "develop" // The switchboard bot will always be built from the develop branch. This is to ensure that the bot can communicate with both databases. 
+                        anyOf {
+                            branch "develop"
+                            branch "master"
+                        }
                     }
 
                     stages {
@@ -83,14 +93,24 @@ pipeline {
                     
                                     git checkout "$BRANCH_NAME"
 
-                                    docker build --pull -t git.zontreck.com/packages/switchboard:builder docker/build-helper
-                                    docker push git.zontreck.com/packages/switchboard:builder
+                                    case "$BRANCH_NAME" in
+                                        master) tag=latest ;;
+                                        develop) tag=dev ;;
+                                        *) echo "There is no image for $BRANCH_NAME"; exit 1 ;;
+                                    esac
 
-                                    docker build --pull -t git.zontreck.com/packages/switchboard:latest "$(pwd)"
-                                    docker push git.zontreck.com/packages/switchboard:latest
+                                    # Only a tool for building, so one is enough.
+                                    if [ "$tag" = dev ]; then
+                                        docker build --pull -t git.zontreck.com/packages/switchboard:builder docker/build-helper
+                                        docker push git.zontreck.com/packages/switchboard:builder
+                                    fi
 
-                                    docker build --pull -t git.zontreck.com/packages/switchboard:server switchboardd/
-                                    docker push git.zontreck.com/packages/switchboard:server
+                                    # The bot updates itself from the tag it is told here.
+                                    docker build --pull --build-arg IMAGE_TAG="$tag" -t "git.zontreck.com/packages/switchboard:$tag" "$(pwd)"
+                                    docker push "git.zontreck.com/packages/switchboard:$tag"
+
+                                    docker build --pull -t "git.zontreck.com/packages/switchboardd:$tag" switchboardd/
+                                    docker push "git.zontreck.com/packages/switchboardd:$tag"
 
                                     # Only what is old, so that the next build can reuse this one's layers.
                                     docker system prune -f --filter until=168h

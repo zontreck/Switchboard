@@ -34,6 +34,7 @@ public class FakeHttp : HttpMessageHandler
 {
     public ConcurrentQueue<Sent> Requests { get; } = new();
     public Func<Sent, (int Status, string Body)?> Answer { get; set; } = _ => null;
+    public string MediaType { get; set; } = "application/json";
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -41,7 +42,7 @@ public class FakeHttp : HttpMessageHandler
         var sent = new Sent(request.Method.Method, request.RequestUri!.Host, request.RequestUri.PathAndQuery, request.Headers.Authorization?.ToString(), body);
         Requests.Enqueue(sent);
         var (status, text) = Answer(sent) ?? (404, "{\"message\": \"Unknown\", \"code\": 0}");
-        return new((HttpStatusCode)status) { Content = new StringContent(text, Encoding.UTF8, "application/json"), RequestMessage = request };
+        return new((HttpStatusCode)status) { Content = new StringContent(text, Encoding.UTF8, MediaType), RequestMessage = request };
     }
 
     public async Task<Sent> WaitFor(string method, string pathPart)
@@ -70,6 +71,9 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
     public FakeHttp Api { get; } = new();
     public FakeHttp Files { get; } = new();
     public string ProxyMode { get; set; } = "tags";
+    public string? Last { get; set; }
+    /// <summary>Where the avatars are.</summary>
+    public string Images { get; set; } = "https://cdn.example.com/";
     public int WebhookStatus { get; set; } = 200;
     public int DeleteStatus { get; set; } = 204;
     public bool ApiDown { get; set; }
@@ -228,10 +232,10 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
     private (int, string)? AnswerApi(Sent request)
     {
         static (int, string) Ok(object? data) => (200, new JObject { ["success"] = true, ["reason"] = "", ["data"] = data == null ? null : JToken.FromObject(data) }.ToString());
-        static object Card(string id, string name, string tag) => new { id, name, proxy_name = "", proxies = new[] { tag }, pronouns = "she/her", color = "FF336699", avatar = "https://cdn.example.com/" + name, banner = "https://cdn.example.com/banner", bio = "Hello", start = 1760000000 };
+        object Card(string id, string name, string tag) => new { id, name, proxy_name = "", proxies = new[] { tag }, pronouns = "she/her", color = "FF336699", avatar = Images + name, banner = "https://cdn.example.com/banner", bio = "Hello", start = 1760000000 };
 
         if (ApiDown) return (502, "<html>Bad gateway</html>");
-        if (request.Path == $"/discord/users/{Author}") return Ok(new { user = "u", username = "system", proxy_mode = ProxyMode, fronting = new[] { Card(Bo, "Bo", "B:text"), Card(Ann, "Ann", "A:text") } });
+        if (request.Path == $"/discord/users/{Author}") return Ok(new { user = "u", username = "system", proxy_mode = ProxyMode, last = Last, fronting = new[] { Card(Bo, "Bo", "B:text"), Card(Ann, "Ann", "A:text") } });
         if (request.Path == $"/discord/alters/{Author}") return Ok(new[] { Card(Ann, "Ann", "A:text"), Card(Bo, "Bo", "B:text") });
         if (request.Path == $"/discord/messages/{Copy}" && request.Method == "GET") return Ok(new { discord_id = Author.ToString(), channel_id = Channel.ToString(), alter = Card(Ann, "Ann", "A:text") });
         if (request.Path == "/discord/link" && request.Method == "POST") return Ok(new { code = "ABCD2345", expires = 1760000000 });

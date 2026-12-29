@@ -74,14 +74,14 @@ Linking takes both sides, so that nobody links an account that isn't theirs: the
 | `GET /discord` | Own links: `[{discord_id, discord_name, linked_at, proxy_mode}]` |
 | `PATCH /discord` | `{discord_id, proxy_mode}`. Own, or admin |
 | `DELETE /discord` | `{discord_id}`. Own, or admin |
-| `GET /discord/users/{discord_id}` (admin) | `{user, username, proxy_mode, fronting: [card]}`, newest front first. `E3A00` if not linked |
+| `GET /discord/users/{discord_id}` (admin) | `{user, username, proxy_mode, last, fronting: [card]}`, newest front first. `last` is the ID of the alter who was proxied last, or null; they may be deleted since. `E3A00` if not linked |
 | `GET /discord/alters/{discord_id}` (admin) | `[card]`, all of them, without `bio` |
 | `GET /discord/fronting?since={unix}` (admin) | `{now, changed: [discord_id]}`: whose front changed since. Ask with the last `now` |
 | `POST /discord/messages` (admin) | `{message_id, channel_id, guild_id?, discord_id, alter}` after proxying |
 | `GET /discord/messages/{message_id}` (admin) | `{discord_id, channel_id, alter: card}`. Kept for 90 days |
 | `DELETE /discord/messages/{message_id}` (admin) | |
 
-`proxy_mode` is `off`, `tags` (only messages with an alter's proxy tags), or `front` (those, and otherwise as the alter who has been fronting shortest).
+`proxy_mode` is `off`, `tags` (only messages with an alter's proxy tags), `front` (those, and otherwise as the alter who has been fronting shortest), or `sticky` (those, and otherwise as `last`, or like `front` while there is none).
 
 Discord IDs are strings. A `card` is
 

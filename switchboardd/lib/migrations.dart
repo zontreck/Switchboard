@@ -706,6 +706,19 @@ class MIGLongFields implements Migration {
   String get migrationID => "0013_LongFields";
 }
 
+/// Who was proxied last, for the bot's sticky mode. They may be deleted since.
+class MIGSticky implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute(
+      "ALTER TABLE `DiscordLinks` ADD COLUMN IF NOT EXISTS `LastAlter` VARCHAR(64) DEFAULT NULL;",
+    );
+  }
+
+  @override
+  String get migrationID => "0014_Sticky";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -724,6 +737,7 @@ class Migrator {
     MIGPush(),
     MIGMovedAccounts(),
     MIGLongFields(),
+    MIGSticky(),
   ];
 
   /// Executes all pending migrations.

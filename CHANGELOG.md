@@ -4,6 +4,7 @@
 
 - [x] Whoever was in Atlantis before the old accounts were imported finds their alters again
 - [x] The Discord bot updates itself, also in Docker. It says so in its activity, and restarts 30 seconds later
+- [x] The Docker images of the bot and of the server, which is now `switchboardd`, have the tags `latest` for master and `dev` for develop. The bot updates itself from the tag it was started from
 - [x] The Discord bot has its own icon, installers for Windows and Macs, and a program for Linux
 - [x] Server Endpoint : `/discord`, which will handle all actions and operations related to linking a discord account.
   - [x] Bot Link Code
@@ -32,6 +33,7 @@
 - [x] Sort alters by name or by fronting, or arrange them by hand
 - [x] Liquid Glass theme, in the appearance settings
 - [x] Computers have a layout of their own: a sidebar, a grid, a profile next to it, dragging, and keyboard shortcuts
+- [x] ProxyBot: the new proxy mode “sticky” goes on as whoever was proxied last, whether or not they are fronting, until the tags of somebody else are used. `/p` is short for `/proxy`, and its answers in DMs show the avatar
 - [x] ProxyBot: proxying in servers and DMs, profile cards, and who is fronting as a linked connection. See `bot/README.md`
 - [x] Notifications on phones for what Astara Studios announces in Atlantis, about Switchboard or system-wide. Each can be turned off in the settings
 - [x] "Support Us" in the menu: four monthly subscriptions to support development

@@ -56,6 +56,11 @@ class MemoryState
     public bool AutoUpdate = true;
 
     /// <summary>
+    /// The tag of the Docker image that this runs in. The image sets it. (IMAGE_TAG)
+    /// </summary>
+    public string? ImageTag;
+
+    /// <summary>
     /// Used to indicate where we find the persistent data files
     /// </summary>
     public bool DockerEnv;
@@ -76,6 +81,7 @@ class MemoryState
         ClientSecret = Get("DISCORD_CLIENT_SECRET");
         PublicUrl = Get("PUBLIC_URL");
         HttpPort = int.TryParse(Get("HTTP_PORT"), out int port) && port is > 0 and < 65536 ? port : 8080;
+        ImageTag = Get("IMAGE_TAG");
         AutoUpdate = Get("AUTO_UPDATE")?.ToLowerInvariant() is not ("false" or "0" or "no" or "off");
     }
 }

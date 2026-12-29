@@ -58,13 +58,16 @@ public static partial class ProxyTags
     }
 
     /// <summary>
-    /// Decides who a message is from, or null to leave it alone.
+    /// Decides who a message is from, or null to leave it alone. Proxy tags come first in every mode, also those of alters who aren't fronting.
     /// </summary>
-    public static ProxyMatch? Pick(string mode, string content, bool hasAttachments, IEnumerable<AlterCard> alters, IReadOnlyList<AlterCard>? fronting)
+    /// <param name="last">The ID of the alter who was proxied last, for the sticky mode. While there is none, that goes by who is fronting.</param>
+    public static ProxyMatch? Pick(string mode, string content, bool hasAttachments, IReadOnlyCollection<AlterCard> alters, IReadOnlyList<AlterCard>? fronting, string? last = null)
     {
-        if (mode is not (ProxyModes.Tags or ProxyModes.Front) || IsEscaped(content)) return null;
+        if (mode is not (ProxyModes.Tags or ProxyModes.Front or ProxyModes.Sticky) || IsEscaped(content)) return null;
         var match = Match(content, alters);
-        if (match == null && mode == ProxyModes.Front && fronting is { Count: > 0 })
+        if (match == null && mode == ProxyModes.Sticky && last != null && alters.FirstOrDefault(a => a.Id == last) is { } stuck)
+            match = new(stuck, content, false);
+        if (match == null && mode is (ProxyModes.Front or ProxyModes.Sticky) && fronting is { Count: > 0 })
             match = new(fronting[0], content, false);
         return match is null || (match.Text.Length == 0 && !hasAttachments) ? null : match;
     }

@@ -47,13 +47,15 @@ static class Cards
     /// <summary>
     /// A message as an alter, for places without webhooks.
     /// </summary>
-    public static EmbedProperties Message(AlterCard alter, string text, string? image) => new()
+    /// <param name="alter">Who it is from.</param>
+    /// <param name="text">What they say.</param>
+    /// <param name="avatar">The address of their avatar, which can be a file of the message.</param>
+    /// <param name="image">The same for a picture that they send.</param>
+    public static EmbedProperties Message(AlterCard alter, string text, string? avatar, string? image) => new()
     {
-        Author = new()
-        {
-            Name = DiscordText.Truncate(string.IsNullOrWhiteSpace(alter.DisplayName) ? "Unnamed" : alter.DisplayName, 256),
-            IconUrl = DiscordText.ImageUrl(alter.Avatar),
-        },
+        Author = new() { Name = DiscordText.Truncate(string.IsNullOrWhiteSpace(alter.DisplayName) ? "Unnamed" : alter.DisplayName, 256) },
+        // The icon next to the name would be tiny.
+        Thumbnail = avatar != null ? new(avatar) : null,
         Description = text,
         Color = Color(alter),
         Image = image != null ? new(image) : null,
