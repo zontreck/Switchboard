@@ -16,7 +16,7 @@ Create an application at <https://discord.com/developers/applications>.
 - **Installation**: allow both **User Install** and **Guild Install**. User Install is what makes `/proxy` work in DMs.
   - Guild Install scopes: `bot`, `applications.commands`. Permissions: View Channels, Manage Messages, Manage Webhooks (`536880128`).
   - User Install scope: `applications.commands`.
-- **OAuth2** (only for linked connections): copy the client secret for `DISCORD_CLIENT_SECRET`, and add the redirect `<PUBLIC_URL>/callback`.
+- **OAuth2** (only for linked connections): copy the client secret for `DISCORD_CLIENT_SECRET`, and add the redirect `<PUBLIC_URL>/callback`. The bot sets **Linked Roles Verification URL** under General Information to `<PUBLIC_URL>/connect` itself when it starts.
 
 ### 2. Administrator token
 
@@ -83,7 +83,7 @@ For releases to reach them, `switchboardbot` has to be a product in Atlantis, an
 | `/front [user]` | Who is fronting for someone |
 | `/whois`, and **Who is this?** in the menu of a message | The profile of the alter who sent it |
 | **Delete proxied message** in the menu of a message | Only for the person who sent it |
-| `/connect`, `/disconnect` | Show who is fronting on the Discord profile |
+| `/connect`, `/disconnect` | Show who is fronting on the Discord profile, in servers with a [linked role](#who-is-fronting-on-the-profile) |
 | `/server` | Choose another API server |
 
 | Mode | Messages without proxy tags |
@@ -108,9 +108,21 @@ People have to add the bot to their **account**, not only to a server: open its 
 
 The only way around that would be the login token of the person's own account. Discord forbids apps to ask for it, and may close accounts that are used that way, so the bot doesn't.
 
+## Who is fronting on the profile
+
+Discord shows what a bot connected only on the profile of people who have a role that is linked to that bot, so `/connect` alone doesn't show anything. It takes three steps:
+
+1. Once for each server, by somebody who can manage roles: **Server Settings → Roles**, choose or create a role, then **Links → Add requirement**, and choose the bot. It has to be in the server. The role needs no permissions.
+2. Each person uses `/connect`, opens the link and allows it.
+3. They open the menu at the name of the server, choose **Linked Roles**, and get the role.
+
+If the bot isn't offered in step 1, look in its log for "Could not tell Discord where people connect", and see if `DISCORD_CLIENT_SECRET` and `PUBLIC_URL` are set.
+
+This isn't one of Discord's profile widgets. Those are only for games that were claimed on Discord, which takes a page on Steam, so the bot can't have one.
+
 ## Limits
 
-- **Bots can't change anyone's bio, avatar or banner**, with or without Nitro. Programs that do use the person's own login token, which breaks Discord's terms and can get the account banned. So who is fronting is shown as a linked connection on the profile, and an alter's banner is the large image on their card.
+- **Bots can't change anyone's bio, avatar or banner**, with or without Nitro. Programs that do use the person's own login token, which breaks Discord's terms and can get the account banned. So who is fronting is shown as a linked connection on the profile, in servers with a linked role, and an alter's banner is the large image on their card.
 - The linked connection follows the front within about a minute. Renamed alters, and accounts unlinked in the app, can take an hour.
 - In DMs, bots can't create webhooks or delete other people's messages. `/proxy` answers there with a card instead, and that answer can only be deleted in the first 15 minutes.
 - Stickers, polls, forwarded messages and voice messages can't be sent through a webhook. They stay as they are, and so do messages over 2000 characters, and the first post of a forum thread.

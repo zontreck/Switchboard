@@ -12,6 +12,7 @@
 - [x] Fonts can be loaded from a web address again, and a file that isn't a font is refused
 - [x] The folders and tags of an alter are at the very bottom of their profile
 - [x] The website always shows the links to the privacy policy and the terms, and has them at the end of every page
+- [x] ProxyBot: servers can link a role to the bot, which Discord needs to show who is fronting on a profile. `/connect` says how
 
 # 0.4.1
 

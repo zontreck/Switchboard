@@ -99,6 +99,19 @@ public class ConnectionTests
     }
 
     [Fact]
+    public async Task Tells_Discord_where_people_connect()
+    {
+        // Without that, no server can link a role, and no profile shows anything.
+        var (world, web, _) = await Start();
+        await web.Register(world.Rest, FakeWorld.Bot);
+        var set = world.Discord.Requests.Single(r => r.Method == "PATCH" && r.Path.EndsWith("/applications/@me"));
+        Assert.Equal("https://bot.example.com/sb/connect", set.Json["role_connections_verification_url"]);
+        Assert.Single(set.Json); // Everything else stays as it was set in the portal.
+        // Also when the first didn't work.
+        Assert.Contains(world.Discord.Requests, r => r.Method == "PUT" && r.Path.EndsWith("/role-connections/metadata"));
+    }
+
+    [Fact]
     public async Task Updates_only_changes_and_survives_expired_and_revoked_tokens()
     {
         var (world, _, _) = await Start();

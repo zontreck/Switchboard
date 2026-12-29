@@ -86,7 +86,10 @@ public class LinkCommandModule : ApplicationCommandModule<ApplicationCommandCont
         IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
         Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
     public Task Connect() => Replies.Private(Context.Interaction, () => Task.FromResult(BotServices.Current.Web is { } web
-        ? new Reply("Discord can show who is fronting as a connection on your profile. Everybody who can see your profile can see it. Open this link and allow it:")
+        ? new Reply("Discord can show who is fronting as a connection on your profile, in servers where you have a role that is linked to this bot. Everybody who can see your profile there can see it.\n\n" +
+            "1. Open the link below and allow it.\n" +
+            "2. In the server, open the menu at its name, choose **Linked Roles**, and get the role.\n\n" +
+            "If the server has no such role, somebody who can manage roles there can make one: **Server Settings → Roles**, choose or create a role, then **Links → Add requirement**, and choose this bot.")
         {
             Components = [new ActionRowProperties([new LinkButtonProperties(web.ConnectUrl, "Connect")])]
         }

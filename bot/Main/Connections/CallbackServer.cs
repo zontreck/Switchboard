@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using LibSwitchboard.Api;
+using NetCord.Rest;
 
 namespace switchboard.Connections;
 
@@ -22,6 +23,31 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
     public string ConnectUrl { get; } = publicUrl + "/connect";
 
     public static string RedirectUri(string publicUrl) => publicUrl + "/callback";
+
+    /// <summary>
+    /// Lets servers link a role to the bot. Discord only shows a connection on the profile of people who have such a role,
+    /// and only offers the bot for one while it knows the address where people sign in.
+    /// </summary>
+    public async Task Register(RestClient rest, ulong applicationId)
+    {
+        try
+        {
+            await rest.ModifyCurrentApplicationAsync(a => a.WithRoleConnectionsVerificationUrl(ConnectUrl));
+        }
+        catch (Exception e)
+        {
+            Log.Problem($"Could not tell Discord where people connect. Set \"Linked Roles Verification URL\" to {ConnectUrl} in the Developer Portal", e);
+        }
+        try
+        {
+            // There is nothing that a role could compare, so it is empty.
+            await rest.UpdateApplicationRoleConnectionMetadataRecordsAsync(applicationId, []);
+        }
+        catch (Exception e)
+        {
+            Log.Problem("Could not register the linked connection", e);
+        }
+    }
 
     /// <summary>
     /// Answers requests until it is stopped.
@@ -152,7 +178,7 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
         try
         {
             if (await connections.Connect(query["code"]!))
-                await Page(response, 200, "Connected", "Your Discord profile now shows who is fronting. You can close this page. Use /disconnect on Discord to stop.");
+                await Page(response, 200, "Connected", "One more step: Discord shows who is fronting on your profile in servers where you have a role that is linked to this bot. In such a server, open the menu at its name, choose Linked Roles, and get the role. Use /disconnect on Discord to stop.");
             else
                 await Page(response, 200, "Link your account first", "This Discord account isn't linked to Switchboard. Use /link on Discord, and then /connect again.");
         }

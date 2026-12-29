@@ -83,6 +83,7 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
     private byte[] _rest = [];
     private int _sequence;
     private GatewayClient _client = null!;
+    public RestClient Rest => _client.Rest;
 
     public static async Task<FakeWorld> Start(long botPermissions = 0x7FFFFFFF, Action<MemoryState>? configure = null)
     {

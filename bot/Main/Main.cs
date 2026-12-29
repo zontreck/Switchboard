@@ -112,15 +112,7 @@ class Program
 
     if (services is { Web: { } web, Connections: { } connections })
     {
-      try
-      {
-        // Discord only offers the connection for roles once this is set. There is nothing to compare, so it is empty.
-        await client.Rest.UpdateApplicationRoleConnectionMetadataRecordsAsync(client.Id, []);
-      }
-      catch (Exception e)
-      {
-        Log.Problem("Could not register the linked connection", e);
-      }
+      await web.Register(client.Rest, client.Id);
       _ = KeepRunning("The web server", () => web.Run(default));
       _ = KeepRunning("Updating linked connections", () => connections.Run(default));
       print($"Linked connections: {web.ConnectUrl}, listening on port {ms.HttpPort}");
