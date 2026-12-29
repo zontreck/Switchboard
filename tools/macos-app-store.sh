@@ -104,6 +104,16 @@ entitlement() { /usr/libexec/PlistBuddy -c "Print :$1" "$out/entitlements.plist"
   fail "The app isn't sandboxed, which the Mac App Store requires."
 [ "$(entitlement com.apple.security.network.client)" = true ] ||
   fail "The app isn't allowed to use the network."
+# Apple refuses names that don't exist, such as assets.downloads.read-only. After
+# adding one to Release.entitlements that is in Apple's documentation, add it here.
+while IFS= read -r key; do
+  case "$key" in
+    com.apple.application-identifier|com.apple.developer.team-identifier) ;;
+    com.apple.security.app-sandbox|com.apple.security.network.client) ;;
+    com.apple.security.files.user-selected.read-write) ;;
+    *) fail "The app has the entitlement $key, which this script doesn't know." ;;
+  esac
+done < <(plutil -convert xml1 -o - "$out/entitlements.plist" | sed -n 's:.*<key>\(.*\)</key>.*:\1:p')
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist" 2>/dev/null || true; }
 [ "$(entitlement com.apple.application-identifier)" = "$team.$(info CFBundleIdentifier)" ] ||
   fail "The app's signature doesn't carry its identifier."
