@@ -39,6 +39,7 @@ void main() {
   late Set<String> faces;
   late FakeServer server;
   late _Support support;
+  late bool employee;
   int people = 0;
   final tiers = supportTiers.keys.toList();
   final usual = Images.limits;
@@ -51,10 +52,19 @@ void main() {
     MemoryState.A.currentUser.ID = UUID.parse(
       "00000000-0000-4000-8000-${'${++people}'.padLeft(12, '0')}",
     );
+    employee = false;
     files = {"a", "b"};
     faces = {};
     server = FakeServer((c) {
       final name = c.uri.pathSegments.last;
+      if (c.uri.path == "/auth/me") {
+        return (
+          200,
+          {
+            "account": {"employee": employee},
+          },
+        );
+      }
       if (c.uri.path.startsWith("/auth")) {
         final exp = DateTime.now().add(const Duration(hours: 1));
         final claims = base64Url.encode(
@@ -194,6 +204,36 @@ void main() {
       throwsA(isA<ImageLimitException>()),
     );
     expect(files, hasLength(6));
+  });
+
+  test("employees have no limit, until somebody else signs in", () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    employee = true;
+    for (int i = 0; i < 4; i++) {
+      await Images.upload(images, gif);
+    }
+    expect(files, hasLength(6));
+    expect(Images.limit, null);
+
+    employee = false;
+    await Atlantis.A.signOut();
+    expect(Images.limit, 3);
+    await Atlantis.A.signIn("finn", "secret");
+    await expectLater(
+      Images.upload(images, gif),
+      throwsA(isA<ImageLimitException>()),
+    );
+  });
+
+  test("who isn't known to be an employee keeps the limit", () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final usually = server.answer;
+    server.answer = (c) => c.uri.path == "/auth/me" ? (503, {}) : usually(c);
+    await Images.upload(images, gif);
+    await expectLater(
+      Images.upload(images, gif),
+      throwsA(isA<ImageLimitException>()),
+    );
   });
 
   for (final platform in [

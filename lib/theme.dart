@@ -3,6 +3,7 @@ import 'package:flutter/material.dart'
     show DefaultMaterialLocalizations, Theme, ThemeData;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 
@@ -322,6 +323,33 @@ class Notice extends StatelessWidget {
             FilledButton.tonal(onPressed: onPressed, child: Text(button!)),
         ],
       ),
+    ),
+  );
+}
+
+/// The name of whoever is signed in, with the Seal of Astara behind it for
+/// employees, as in BugVault.
+class AccountName extends StatelessWidget {
+  const AccountName({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Atlantis.A.employee,
+    builder: (context, _) => Row(
+      spacing: 5,
+      children: [
+        Flexible(child: Text(MemoryState.A.currentUser.Name)),
+        if (Atlantis.A.isEmployee)
+          const Tooltip(
+            message: "Astara employee",
+            child: Image(
+              image: AssetImage("assets/seal.png"),
+              width: 16,
+              height: 16,
+              filterQuality: FilterQuality.medium,
+            ),
+          ),
+      ],
     ),
   );
 }

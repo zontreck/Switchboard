@@ -129,7 +129,7 @@ class _AccountState extends State<AccountSettings> {
           children: [
             ListTile(
               leading: const Icon(Icons.person),
-              title: Text(user.Name),
+              title: const AccountName(),
               subtitle: Text(getAccountLevel(user.AccountLevel)),
             ),
             ListTile(

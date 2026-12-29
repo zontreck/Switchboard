@@ -1081,7 +1081,7 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _who({void Function()? before}) => ListTile(
     leading: const Icon(Icons.account_circle, size: 36),
-    title: Text(MemoryState.A.currentUser.Name),
+    title: const AccountName(),
     subtitle: const Text("Account"),
     onTap: () {
       before?.call();

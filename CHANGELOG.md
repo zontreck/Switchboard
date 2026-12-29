@@ -3,6 +3,8 @@
 ## ADD:
 
 - [x] When editing an alter, only the folders and tags they are in are shown. "Add" lists all of them, with a search
+- [x] Employees of Astara Studios have no limit on images, and Support Us tells them that a subscription gives them nothing more
+- [x] Employees have the Seal of Astara next to their name, as in BugVault
 
 ## CHANGE:
 

@@ -116,8 +116,10 @@ class Images {
     "com.zontreck.switchboard.support4": null,
   };
 
-  /// The one that applies here and now.
-  static int? get limit => isStoreEdition ? limits[Support.A?.active] : null;
+  /// The one that applies here and now. Employees have none.
+  static int? get limit => isStoreEdition && !Atlantis.A.isEmployee
+      ? limits[Support.A?.active]
+      : null;
 
   static String describe(int? limit) => limit == null
       ? "as many avatars and other images as you like"
@@ -142,6 +144,8 @@ class Images {
     if (_counts[collection]!.$2 < limit!) return;
     // Some may be gone by now, or somebody subscribed on another device.
     await Support.A?.refresh();
+    if (limit == null) return;
+    await Atlantis.A.checkEmployee();
     if (limit == null) return;
     await list(collection);
     if (limit case final most? when _counts[collection]!.$2 >= most) {

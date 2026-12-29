@@ -26,6 +26,7 @@ Future<void> openAccount() async {
     });
   }
   MemoryState.A.currentUser = reply.data!;
+  unawaited(Atlantis.A.checkEmployee());
   unawaited(Push.A.signUp());
 }
 

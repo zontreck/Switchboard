@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:synchronized/synchronized.dart';
 
@@ -121,6 +122,14 @@ class Atlantis {
   DateTime? _accessUntil;
   String? _refresh;
 
+  /// Counts sign-ins and sign-outs, to know if an answer is about somebody else.
+  int _session = 0;
+
+  /// Whether they work for Astara Studios, as administrators of Atlantis mark
+  /// it. False until [checkEmployee] found out.
+  final employee = ValueNotifier(false);
+  bool get isEmployee => employee.value;
+
   /// Called when the session ended without the person asking for it.
   void Function() onSignedOut = () {};
 
@@ -151,6 +160,21 @@ class Atlantis {
         },
       ),
     );
+    _session++;
+    employee.value = false;
+  }
+
+  /// Asks for [isEmployee]. If nobody can be asked, it stays as it was known.
+  Future<void> checkEmployee() async {
+    final session = _session;
+    try {
+      final js = await _signedIn("GET", "/auth/me");
+      if (session != _session) return;
+      final account = js['account'];
+      employee.value = account is Map && account['employee'] == true;
+    } on AtlantisException catch (e) {
+      print("Whether this is an employee isn't known: $e");
+    }
   }
 
   Future<void> register(String username, String email, String password) => call(
@@ -225,6 +249,8 @@ class Atlantis {
   }
 
   Future<void> _forget() async {
+    _session++;
+    employee.value = false;
     _access = null;
     _accessUntil = null;
     _refresh = null;

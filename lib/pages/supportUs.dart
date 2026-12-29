@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/support.dart';
@@ -28,6 +29,7 @@ class _SupportUsState extends State<SupportUsPage> {
     _lifecycle = AppLifecycleListener(onResume: widget.support?.refresh);
     widget.support?.refresh();
     _load();
+    Atlantis.A.checkEmployee();
   }
 
   @override
@@ -82,8 +84,10 @@ class _SupportUsState extends State<SupportUsPage> {
       leading: Icon(mine ? Icons.favorite : Icons.favorite_border),
       title: Text(offer.name),
       subtitle: Text(
-        "${offer.price} per month\n"
-        "${toBeginningOfSentence(Images.describe(Images.limits[offer.id]))}",
+        Atlantis.A.isEmployee
+            ? "${offer.price} per month"
+            : "${offer.price} per month\n"
+                  "${toBeginningOfSentence(Images.describe(Images.limits[offer.id]))}",
       ),
       trailing: mine
           ? const Text("Yours now")
@@ -184,49 +188,68 @@ class _SupportUsState extends State<SupportUsPage> {
   Widget build(BuildContext context) {
     final support = widget.support;
     return ListenableBuilder(
-      listenable: support ?? const _Never(),
+      listenable: Listenable.merge([support, Atlantis.A.employee]),
       builder: (context, _) => SimplePage(
         title: "Support Us",
         children: [
-          Section(
-            title: "Support the development of Switchboard",
-            children: support != null
-                ? [
-                    ListTile(
-                      leading: const Icon(Icons.photo_library),
-                      title: const Text("Room for more images"),
-                      subtitle: Text(
-                        "Without a subscription, you can have "
-                        "${Images.describe(Images.limits[null])}, such as "
-                        "banners. Each tier gives you more of both in the "
-                        "apps that you get from $storeName.",
+          if (Atlantis.A.isEmployee)
+            Section(
+              title: "You're on the team",
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.badge),
+                  title: const Text("You already have unlimited images"),
+                  subtitle: Text(
+                    "As an employee of Astara Studios, you can have "
+                    "${Images.describe(null)}, as part of working on the "
+                    "team. You can still "
+                    "${support == null ? "donate" : "subscribe"} if you "
+                    "really want to, but it gives you no extra benefit.",
+                  ),
+                ),
+              ],
+            ),
+          // What it says about limits isn't true for employees.
+          if (support == null || !Atlantis.A.isEmployee)
+            Section(
+              title: "Support the development of Switchboard",
+              children: support != null
+                  ? [
+                      ListTile(
+                        leading: const Icon(Icons.photo_library),
+                        title: const Text("Room for more images"),
+                        subtitle: Text(
+                          "Without a subscription, you can have "
+                          "${Images.describe(Images.limits[null])}, such as "
+                          "banners. Each tier gives you more of both in the "
+                          "apps that you get from $storeName.",
+                        ),
                       ),
-                    ),
-                    const ListTile(
-                      leading: Icon(Icons.volunteer_activism),
-                      title: Text("The rest is support for us"),
-                      subtitle: Text(
-                        "Everything else in Switchboard is free for everyone, "
-                        "without ads. If you stop subscribing or choose a "
-                        "smaller tier, you keep all your images, but can only "
-                        "add more once you are below the limit.",
+                      const ListTile(
+                        leading: Icon(Icons.volunteer_activism),
+                        title: Text("The rest is support for us"),
+                        subtitle: Text(
+                          "Everything else in Switchboard is free for everyone, "
+                          "without ads. If you stop subscribing or choose a "
+                          "smaller tier, you keep all your images, but can only "
+                          "add more once you are below the limit.",
+                        ),
                       ),
-                    ),
-                  ]
-                : [
-                    const ListTile(
-                      leading: Icon(Icons.volunteer_activism),
-                      title: Text("This is a donation"),
-                      subtitle: Text(
-                        "You get no features or functionality in exchange. "
-                        "This copy of Switchboard has everything, and no limit "
-                        "on images. Donations don't lift the limit in the "
-                        "apps from the App Store and Google Play, which have "
-                        "a subscription for that.",
+                    ]
+                  : [
+                      const ListTile(
+                        leading: Icon(Icons.volunteer_activism),
+                        title: Text("This is a donation"),
+                        subtitle: Text(
+                          "You get no features or functionality in exchange. "
+                          "This copy of Switchboard has everything, and no limit "
+                          "on images. Donations don't lift the limit in the "
+                          "apps from the App Store and Google Play, which have "
+                          "a subscription for that.",
+                        ),
                       ),
-                    ),
-                  ],
-          ),
+                    ],
+            ),
           if (support != null)
             ..._store(support)
           else
@@ -253,11 +276,3 @@ class _SupportUsState extends State<SupportUsPage> {
 }
 
 String toBeginningOfSentence(String s) => s[0].toUpperCase() + s.substring(1);
-
-class _Never implements Listenable {
-  const _Never();
-  @override
-  void addListener(VoidCallback listener) {}
-  @override
-  void removeListener(VoidCallback listener) {}
-}
