@@ -199,6 +199,14 @@ class SystemData {
     this.history = const [],
   }) : organization = organization ?? Organization();
 
+  SystemData withAlters(List<Alter> alters) => SystemData(
+    alters: alters,
+    fronting: fronting,
+    fields: fields,
+    organization: organization,
+    history: history,
+  );
+
   static Future<SystemData> load({bool history = false}) async {
     final alters = NetworkInterface.requestAltersList(null);
     final fronting = NetworkInterface.getFronters(false);

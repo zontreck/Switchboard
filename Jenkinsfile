@@ -206,7 +206,7 @@ pipeline {
                                     dart run cli/generate_build_inf.dart
                                     flutter build macos
 
-                                    tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
+                                    tools/macos-sign.sh build/macos/Build/Products/Release/Switchboard.app macos/Runner/Release.entitlements
                                     tools/macos-dmg.sh
                                     tools/macos-installer.sh
                                     mv build/macos-installer/switchboard-macos-installer.pkg .
@@ -215,13 +215,13 @@ pipeline {
                                     // Flutter can be set to build only for Apple silicon, and
                                     // Intel Macs can't run that.
                                     def archs = sh(returnStdout: true, script:
-                                        'lipo -archs build/macos/Build/Products/Release/switchboard.app/Contents/MacOS/switchboard').trim()
+                                        'lipo -archs build/macos/Build/Products/Release/Switchboard.app/Contents/MacOS/Switchboard').trim()
                                     stash name: "macos", includes: "switchboard-macos-installer.pkg"
                                     env.MACOS_PLATFORMS = archs.contains("x86_64") ? "macos-arm64,macos-x64" : "macos-arm64"
 
                                     // The scripts go on without Apple's ticket when Apple is too slow.
                                     if (sh(returnStatus: true, script: '''
-                                            xcrun stapler validate build/macos/Build/Products/Release/switchboard.app &&
+                                            xcrun stapler validate build/macos/Build/Products/Release/Switchboard.app &&
                                             xcrun stapler validate Switchboard.dmg &&
                                             xcrun stapler validate switchboard-macos-installer.pkg
                                             ''') != 0) {

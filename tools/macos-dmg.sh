@@ -3,7 +3,7 @@
 # build/macos/Build/Products/Release, and signs it.
 #
 #   flutter build macos
-#   tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
+#   tools/macos-sign.sh build/macos/Build/Products/Release/Switchboard.app macos/Runner/Release.entitlements
 #   tools/macos-dmg.sh
 #
 # The app in it is taken as it is, so sign (and notarize) it first.

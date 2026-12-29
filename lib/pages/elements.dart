@@ -6,7 +6,6 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/theme.dart';
-import 'package:switchboardd/payloads.dart';
 import 'package:text_scroll/text_scroll.dart';
 
 /// `2d 3h 5m`, or seconds if it is less than a minute.
@@ -344,64 +343,4 @@ class AlterImage extends StatelessWidget {
             ),
     );
   }
-}
-
-class FieldWidget extends StatelessWidget {
-  bool roundedElement = true;
-  ServerField field;
-  Color backgroundColor;
-  Color textColor;
-  Function() onTap;
-  bool enableReorder = false;
-
-  FieldWidget({
-    super.key,
-    required this.field,
-    required this.onTap,
-    this.roundedElement = true,
-    this.enableReorder = false,
-    this.backgroundColor = Colors.grey,
-    this.textColor = Colors.white70,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 8,
-      shape: roundedElement ? null : BoxBorder.all(),
-      margin: roundedElement ? null : EdgeInsetsGeometry.zero,
-      color: backgroundColor,
-
-      child: SizedBox(
-        height: field.fieldType.value() <= -1 ? 95 : 75,
-        child: ListTile(
-          leading: Icon(Icons.edit),
-          title: Text(
-            field.fieldName,
-            style: TextStyle(fontSize: 22, color: textColor),
-          ),
-          onTap: onTap,
-          trailing: enableReorder ? Icon(Icons.menu) : null,
-          subtitle: Text(
-            "Order: ${field.sortOrder}${field.fieldType.value() <= -1 ? "\n(REQUIRED FIELD)" : ""}",
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-Future<List<DropdownMenuEntry<ServerFieldType>>> getFieldMenuEntries({
-  bool includeSystem = false,
-}) async {
-  List<DropdownMenuEntry<ServerFieldType>> entries = [];
-  for (var val in ServerFieldType.values) {
-    if (val != ServerFieldType.Unknown) {
-      if (includeSystem || val.value() >= 0) {
-        entries.add(DropdownMenuEntry(value: val, label: val.toString()));
-      }
-    }
-  }
-
-  return entries;
 }

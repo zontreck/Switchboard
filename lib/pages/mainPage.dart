@@ -63,6 +63,9 @@ class _AccountPageState extends State<AccountPage> {
   final _searchFocus = FocusNode();
 
   SystemData? _system;
+
+  /// The same as [_system], for the profile that is open above this page.
+  final _live = ValueNotifier<SystemData?>(null);
   String? _error;
   int _loading = 0;
 
@@ -79,6 +82,9 @@ class _AccountPageState extends State<AccountPage> {
   /// The alter next to the grid.
   String? _selected;
 
+  /// Whether there is room for the alter next to the grid.
+  bool _wide = false;
+
   /// Sorting by hand, on a phone.
   bool _arranging = false;
 
@@ -94,6 +100,7 @@ class _AccountPageState extends State<AccountPage> {
   @override
   void dispose() {
     systemChanged.removeListener(_load);
+    _live.dispose();
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -113,7 +120,7 @@ class _AccountPageState extends State<AccountPage> {
       if (!mounted || turn != _loading) return;
       setState(() {
         _singlet = singlet;
-        _system = system;
+        _system = _live.value = system;
         _error = null;
         if (system.organization.find(_group) == null) _moveTo(null);
         if (singlet) _tab = _Tab.alters;
@@ -146,17 +153,60 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
-  Future<void> _open(String route, {Object? arguments}) async {
-    if (route == _feedback) return openFeedback(context);
+  /// Answers what the page did.
+  Future<Object?> _open(String route, {Object? arguments}) async {
+    if (route == _feedback) {
+      await openFeedback(context);
+      return null;
+    }
     pageChanged();
-    await Navigator.pushNamed(context, route, arguments: arguments);
+    final result = await Navigator.pushNamed(
+      context,
+      route,
+      arguments: arguments,
+    );
     pageChanged();
     // Settings may have changed how things look.
-    if (mounted) await _load();
+    if (mounted) unawaited(_load());
+    return result;
   }
 
-  Future<void> _edit(Alter alter) =>
-      _open("/editAlter", arguments: EditAlterArguments(instance: alter));
+  /// After saving, the alter is shown. [viewing] says that its profile is what
+  /// the editor opens from. False if it was deleted.
+  Future<bool> _edit(Alter alter, {bool viewing = false}) async {
+    final result = await _open(
+      "/editAlter",
+      arguments: EditAlterArguments(
+        instance: alter,
+        onSaved: (editor, saved) {
+          final id = saved.id.toString();
+          _takeOver(saved);
+          if (viewing || _wide) {
+            if (_wide) setState(() => _selected = id);
+            Navigator.pop(editor, true);
+          } else {
+            Navigator.pushReplacement(editor, _profile(id), result: true);
+          }
+        },
+      ),
+    );
+    return result != false;
+  }
+
+  /// Shows what was saved right away. The server is asked soon after.
+  void _takeOver(Alter saved) {
+    final system = _system;
+    if (system == null) return;
+    final i = system.alters.indexWhere(
+      (a) => a.id.toString() == saved.id.toString(),
+    );
+    setState(() {
+      _system = _live.value = system.withAlters([
+        for (final (n, a) in system.alters.indexed) n == i ? saved : a,
+        if (i < 0) saved,
+      ]);
+    });
+  }
 
   Future<void> _add() async {
     try {
@@ -735,8 +785,10 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, size) =>
-        size.maxWidth >= 900 && !_singlet ? _desktop(size.maxWidth) : _phone(),
+    builder: (context, size) {
+      _wide = size.maxWidth >= 900 && !_singlet;
+      return _wide ? _desktop(size.maxWidth) : _phone();
+    },
   );
 
   // ------------------------------------------------------------------ phone
@@ -971,31 +1023,49 @@ class _AccountPageState extends State<AccountPage> {
     ),
   );
 
-  Future<void> _showProfile(Alter alter) async {
-    final edit = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (page) => SimplePage(
+  Future<void> _showProfile(Alter alter) =>
+      Navigator.push(context, _profile(alter.id.toString()));
+
+  /// The page about an alter. It keeps up with changes.
+  Route<void> _profile(String id) => MaterialPageRoute(
+    builder: (page) => ValueListenableBuilder(
+      valueListenable: _live,
+      builder: (_, system, _) {
+        final alter = system?.alters
+            .where((a) => a.id.toString() == id)
+            .firstOrNull;
+        if (alter == null) {
+          return const SimplePage(
+            title: "",
+            children: [
+              Notice(icon: Icons.person_off, text: "This alter is gone."),
+            ],
+          );
+        }
+        return SimplePage(
           title: "",
           actions: [
             IconButton(
               tooltip: "Edit",
-              onPressed: () => Navigator.pop(page, true),
+              onPressed: () async {
+                if (!await _edit(alter, viewing: true) && page.mounted) {
+                  Navigator.pop(page);
+                }
+              },
               icon: const Icon(Icons.edit),
             ),
           ],
           children: [
             AlterProfile(
               alter: alter,
-              system: _system!,
+              system: system!,
               actions: _frontButton(alter, then: () => Navigator.pop(page)),
             ),
           ],
-        ),
-      ),
-    );
-    if (edit == true && mounted) await _edit(alter);
-  }
+        );
+      },
+    ),
+  );
 
   Widget _frontButton(Alter alter, {void Function()? then}) =>
       FilledButton.tonalIcon(

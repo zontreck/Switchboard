@@ -6,8 +6,8 @@
 # of it. It then runs no scripts, so nothing may depend on one.
 #
 #   flutter build macos --release
-#   tools/macos-sign.sh build/macos/Build/Products/Release/switchboard.app macos/Runner/Release.entitlements
-#   tools/macos-installer.sh [switchboard.app [package.pkg [title]]]
+#   tools/macos-sign.sh build/macos/Build/Products/Release/Switchboard.app macos/Runner/Release.entitlements
+#   tools/macos-installer.sh [Switchboard.app [package.pkg [title]]]
 #
 # tools/bot-macos.sh makes that of the Discord bot with it.
 #
@@ -27,7 +27,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app="${1:-build/macos/Build/Products/Release/switchboard.app}"
+app="${1:-build/macos/Build/Products/Release/Switchboard.app}"
 identity_name="${MACOS_INSTALLER_IDENTITY:-Developer ID Installer}"
 package="${2:-build/macos-installer/switchboard-macos-installer.pkg}"
 title="${3:-Switchboard}"

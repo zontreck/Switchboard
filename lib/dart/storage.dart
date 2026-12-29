@@ -294,12 +294,16 @@ class NetworkInterface {
   /// Create a new field
   ///
   /// [name] The name to give the new field.
-  static Future<S2CFieldResponse> newField(String name) async {
+  static Future<S2CFieldResponse> newField(
+    String name, {
+    ServerFieldType type = ServerFieldType.PlainText,
+    int order = 999,
+  }) async {
     final field = ServerField(
       fieldID: UUID.ZERO,
       fieldName: name,
-      fieldType: ServerFieldType.PlainText,
-      sortOrder: 999,
+      fieldType: type,
+      sortOrder: order,
     );
     return S2CFieldResponse.decode(
       await _change("POST", "/field/new", field.encode()),

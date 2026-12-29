@@ -212,6 +212,7 @@ class AlterProfile extends StatelessWidget {
         return null;
       case ServerFieldType.Markdown:
       case ServerFieldType.Description:
+        if (value is List) return null;
         return MarkdownBlock(data: "$value", config: MarkdownConfig.darkConfig);
       case ServerFieldType.Color:
         if (value is! List || value.length != 4) return null;
@@ -225,8 +226,11 @@ class AlterProfile extends StatelessWidget {
         final d = DateTime.fromMillisecondsSinceEpoch(value.round() * 1000);
         return Text("${d.month}/${d.day}/${d.year}");
       case ServerFieldType.Boolean:
-        return Text(value == true ? "Yes" : "No");
+        // It is of another type if that of the field was changed.
+        if (value is! bool) return null;
+        return Text(value ? "Yes" : "No");
       default:
+        if (value is List) return null;
         return SelectableText("$value");
     }
   }

@@ -16,7 +16,10 @@
 - [x] Folders in folders, and tags. An alter can be in several
 - [x] Folders and tags are in the list of alters, to open, with the path to where you are. They slide in and out, and on phones the first in the list goes up a level. A setting shows them as buttons above the list instead
 - [x] Settings for the list of alters: only show alters in their folders, folders at the top, folders by name, and whoever is fronting at the top, also above the folders
+- [x] Saving an alter shows their profile, not the list
+- [x] A new page for fields: drag them into order, and choose the type when making one. It says when what is filled in won't fit a new type
 - [x] Search by name, text, folder or `#tag`
+- [x] The app icon fills its whole shape on every system, and the desktop app is called “Switchboard” with a capital S
 - [x] Sort alters by name or by fronting, or arrange them by hand
 - [x] Liquid Glass theme, in the appearance settings
 - [x] Computers have a layout of their own: a sidebar, a grid, a profile next to it, dragging, and keyboard shortcuts

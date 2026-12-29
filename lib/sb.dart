@@ -95,7 +95,6 @@ class _switchboard extends State<Switchboard> {
             "/images": (ctx) => ImagesPage(),
             "/organize": (ctx) => OrganizePage(),
             "/settings/account/fields": (ctx) => EditFieldsPage(),
-            "/settings/account/fields/edit": (ctx) => EditField(),
             "/settings/3pjson": (ctx) => ThirdPartyImport(),
             "/settings/3p/migrate": (ctx) => ThirdPartyMigrationProgress(),
             "/settings/glow": (ctx) => GlowSettingsPage(),

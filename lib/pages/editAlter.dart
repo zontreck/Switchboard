@@ -18,7 +18,11 @@ import 'package:switchboardd/payloads.dart';
 
 class EditAlterArguments {
   final Alter instance;
-  const EditAlterArguments({required this.instance});
+
+  /// Leaves the editor after saving. Without it, that goes back to where it was
+  /// opened. The page answers with true if it saved, and false if it deleted.
+  final void Function(BuildContext editor, Alter saved)? onSaved;
+  const EditAlterArguments({required this.instance, this.onSaved});
 }
 
 class EditAlterPage extends StatefulWidget {
@@ -128,7 +132,11 @@ class _EditAlterState extends State<EditAlterPage> {
           _before = _state();
           _groupsBefore = {..._groups};
         });
-        Navigator.pop(context, true);
+        final args =
+            ModalRoute.of(context)!.settings.arguments! as EditAlterArguments;
+        args.onSaved == null
+            ? Navigator.pop(context, true)
+            : args.onSaved!(context, _alter);
       }
     } catch (e) {
       if (mounted) {
@@ -157,7 +165,7 @@ class _EditAlterState extends State<EditAlterPage> {
           _before = _state();
           _groups = {..._groupsBefore};
         });
-        Navigator.pop(context, true);
+        Navigator.pop(context, false);
       }
     } catch (e) {
       if (mounted) showMessage(context, explain(e));
