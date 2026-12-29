@@ -280,23 +280,14 @@ class _AccountPageState extends State<AccountPage> {
 
   void _up() => _enter(_above?.id);
 
-  /// Out of this folder, near the thumb.
-  Widget _upButton() => FloatingActionButton.extended(
-    key: ValueKey(_group),
-    // Two of these are there while one replaces the other.
-    heroTag: null,
-    tooltip: "Up a level",
-    onPressed: _up,
-    icon: const Icon(Icons.arrow_back),
-    label: Text(
-      _above?.name ?? "Everyone",
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
+  /// Out of this folder. It is the first in the list, above everything.
+  Widget _upTile() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: UpTile(to: _above?.name ?? "Everyone", onTap: _up),
   );
 
   /// Where in the folders this is, to go back to any of them. Phones have
-  /// [_upButton] instead of [arrow].
+  /// [_upTile] instead of [arrow].
   Widget _path({bool arrow = false}) {
     final all = _system!.organization;
     if (all.folders.isEmpty && all.tags.isEmpty) return const SizedBox();
@@ -798,39 +789,16 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ),
         ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         floatingActionButton:
             _tab == _Tab.alters &&
                 !_arranging &&
                 notReady == null &&
                 (shown.isNotEmpty || _inFolder) &&
                 !_singlet
-            ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        heightFactor: 1,
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          layoutBuilder: (current, previous) => Stack(
-                            alignment: Alignment.centerLeft,
-                            children: [...previous, ?current],
-                          ),
-                          child: _inFolder ? _upButton() : const SizedBox(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    FloatingActionButton(
-                      tooltip: "Add an alter",
-                      onPressed: _add,
-                      child: const Icon(Icons.add),
-                    ),
-                  ],
-                ),
+            ? FloatingActionButton(
+                tooltip: "Add an alter",
+                onPressed: _add,
+                child: const Icon(Icons.add),
               )
             : null,
         bottomNavigationBar: _singlet ? null : _bottomBar(),
@@ -913,61 +881,73 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _swipeList(List<Object> shown) => RefreshIndicator(
-    onRefresh: _refresh,
-    child: shown.isEmpty
-        ? ListView(children: [const SizedBox(height: 80), _nobody()])
-        : ListView.builder(
-            // Where it was scrolled to is still there on the way back.
-            key: PageStorageKey("$_tab $_group"),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
-            itemCount: shown.length,
-            itemBuilder: (context, i) {
-              final item = shown[i];
-              if (item is AlterGroup) {
+  Widget _swipeList(List<Object> shown) {
+    // Made here, as this list stays for a moment when another folder opens.
+    final up = _inFolder ? _upTile() : null;
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: shown.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
+              children: [?up, const SizedBox(height: 80), _nobody()],
+            )
+          : ListView.builder(
+              // Where it was scrolled to is still there on the way back.
+              key: PageStorageKey("$_tab $_group"),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
+              itemCount: shown.length + (up == null ? 0 : 1),
+              itemBuilder: (context, i) {
+                if (up != null) {
+                  if (i == 0) return up;
+                  i--;
+                }
+                final item = shown[i];
+                if (item is AlterGroup) {
+                  return Padding(
+                    key: ValueKey(item.id),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: _groupTile(item),
+                  );
+                }
+                final alter = item as Alter;
+                final fronts = _fronts(alter);
+                Widget hint(Alignment side, IconData icon, String text) =>
+                    Align(
+                      alignment: side,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [Icon(icon), Text(text)],
+                        ),
+                      ),
+                    );
                 return Padding(
-                  key: ValueKey(item.id),
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: _groupTile(item),
+                  padding: EdgeInsets.symmetric(vertical: fronts ? 10 : 5),
+                  child: Dismissible(
+                    key: ValueKey(alter.id.toString()),
+                    // Right to front out, left to front in.
+                    direction: fronts
+                        ? DismissDirection.startToEnd
+                        : DismissDirection.endToStart,
+                    background: hint(
+                      fronts ? Alignment.centerLeft : Alignment.centerRight,
+                      fronts ? Icons.download : Icons.upload,
+                      fronts ? "Take out of front" : "Set as fronting",
+                    ),
+                    confirmDismiss: (_) async {
+                      await _toggleFront(alter);
+                      return false;
+                    },
+                    child: _card(alter, onTap: () => _showProfile(alter)),
+                  ),
                 );
-              }
-              final alter = item as Alter;
-              final fronts = _fronts(alter);
-              Widget hint(Alignment side, IconData icon, String text) => Align(
-                alignment: side,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [Icon(icon), Text(text)],
-                  ),
-                ),
-              );
-              return Padding(
-                padding: EdgeInsets.symmetric(vertical: fronts ? 10 : 5),
-                child: Dismissible(
-                  key: ValueKey(alter.id.toString()),
-                  // Right to front out, left to front in.
-                  direction: fronts
-                      ? DismissDirection.startToEnd
-                      : DismissDirection.endToStart,
-                  background: hint(
-                    fronts ? Alignment.centerLeft : Alignment.centerRight,
-                    fronts ? Icons.download : Icons.upload,
-                    fronts ? "Take out of front" : "Set as fronting",
-                  ),
-                  confirmDismiss: (_) async {
-                    await _toggleFront(alter);
-                    return false;
-                  },
-                  child: _card(alter, onTap: () => _showProfile(alter)),
-                ),
-              );
-            },
-          ),
-  );
+              },
+            ),
+    );
+  }
 
   Widget _arrangeList(List<Alter> shown) => ReorderableListView.builder(
     buildDefaultDragHandles: false,

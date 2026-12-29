@@ -36,9 +36,60 @@ class GroupTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String count(int n, String what) => "$n $what${n == 1 ? "" : "s"}";
+    return _Tile(
+      icon: groupIcon(group),
+      color: groupColor(group),
+      title: group.name,
+      note: [
+        if (folders > 0) count(folders, "folder"),
+        count(group.alters.length, "alter"),
+      ].join(", "),
+      trailing: const Icon(Icons.chevron_right),
+      over: over,
+      onTap: onTap,
+    );
+  }
+}
+
+/// Out of the folder that is shown, in the list of alters.
+class UpTile extends StatelessWidget {
+  /// Where that goes.
+  final String to;
+  final void Function() onTap;
+  const UpTile({super.key, required this.to, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => _Tile(
+    icon: Icons.drive_folder_upload,
+    title: "Go back",
+    note: "To $to",
+    onTap: onTap,
+  );
+}
+
+class _Tile extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  final String title;
+  final String note;
+  final Widget? trailing;
+  final bool over;
+  final void Function() onTap;
+  const _Tile({
+    required this.icon,
+    required this.title,
+    required this.note,
+    required this.onTap,
+    this.color,
+    this.trailing,
+    this.over = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final radius = MemoryState.A.roundedBorder ? RADIUS : 0.0;
-    String count(int n, String what) => "$n $what${n == 1 ? "" : "s"}";
     return Panel(
       radius: radius,
       padding: EdgeInsets.zero,
@@ -58,23 +109,20 @@ class GroupTile extends StatelessWidget {
             child: Row(
               spacing: 20,
               children: [
-                Icon(groupIcon(group), size: 40, color: groupColor(group)),
+                Icon(icon, size: 40, color: color),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        group.name,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge,
                       ),
                       Text(
-                        [
-                          if (folders > 0) count(folders, "folder"),
-                          count(group.alters.length, "alter"),
-                        ].join(", "),
+                        note,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall,
@@ -82,7 +130,7 @@ class GroupTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right),
+                ?trailing,
               ],
             ),
           ),

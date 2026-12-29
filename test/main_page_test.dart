@@ -163,9 +163,11 @@ void main() {
     expect(step("Garden house"), findsNothing);
   });
 
-  testWidgets("a button goes up a level, and the list slides", (tester) async {
+  testWidgets("the first in the list goes up a level, and the list slides", (
+    tester,
+  ) async {
     await open(tester, phone);
-    final up = find.byTooltip("Up a level");
+    final up = find.byType(UpTile);
     double x(String text) => tester.getCenter(find.text(text)).dx;
     expect(up, findsNothing);
     final still = x("Wren");
@@ -179,14 +181,16 @@ void main() {
     expect(tester.getCenter(wren.last).dx, greaterThan(still));
     await tester.pumpAndSettle();
     expect(x("Wren"), still);
-    final add = tester.getRect(find.byTooltip("Add an alter"));
-    expect(add.top, greaterThan(phone.height * .75));
-    expect(tester.getRect(up).center.dy, closeTo(add.center.dy, 1));
+    // Above everything, also whoever fronts.
+    expect(
+      tester.getRect(up).bottom,
+      lessThan(tester.getRect(find.byType(GroupTile).first).top),
+    );
 
     await tester.tap(find.text("Greenhouse"));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: up, matching: find.text("Garden house")),
+      find.descendant(of: up, matching: find.text("To Garden house")),
       findsOneWidget,
     );
     await tester.tap(up);
@@ -195,7 +199,7 @@ void main() {
     expect(x("Juniper"), lessThan(still));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: up, matching: find.text("Everyone")),
+      find.descendant(of: up, matching: find.text("To Everyone")),
       findsOneWidget,
     );
     await tester.tap(up);

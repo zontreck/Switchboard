@@ -14,7 +14,7 @@
 - [x] Access tokens from Atlantis can be made and deleted in the account settings
 - [x] An image browser. Images can go into descriptions, avatars and banners, which alters now have
 - [x] Folders in folders, and tags. An alter can be in several
-- [x] Folders and tags are in the list of alters, to open, with the path to where you are. They slide in and out, and phones have a button to go up a level. A setting shows them as buttons above the list instead
+- [x] Folders and tags are in the list of alters, to open, with the path to where you are. They slide in and out, and on phones the first in the list goes up a level. A setting shows them as buttons above the list instead
 - [x] Settings for the list of alters: only show alters in their folders, folders at the top, folders by name, and whoever is fronting at the top, also above the folders
 - [x] Search by name, text, folder or `#tag`
 - [x] Sort alters by name or by fronting, or arrange them by hand
