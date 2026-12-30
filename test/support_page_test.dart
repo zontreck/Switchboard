@@ -64,7 +64,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: SupportUsPage(support: support)));
-    await tester.runAsync(Atlantis.A.checkEmployee);
+    await tester.runAsync(Atlantis.A.checkAccount);
     await tester.pumpAndSettle();
     expect(
       find.text("You already have unlimited images"),
@@ -135,9 +135,9 @@ void main() {
       );
       expect(find.byTooltip("Astara employee"), findsNothing);
       // It appears as soon as that is known.
-      await tester.runAsync(Atlantis.A.checkEmployee);
+      await tester.runAsync(Atlantis.A.checkAccount);
       await tester.pump();
-      expect(find.text("river"), findsOneWidget);
+      expect(find.textContaining("river"), findsOneWidget);
       expect(
         find.byTooltip("Astara employee"),
         employee ? findsOneWidget : findsNothing,

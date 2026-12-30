@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:switchboardd/background.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
@@ -216,7 +217,25 @@ Future<void> wipeAccount(MySQLConnectionPool pool, UUID userID) async {
     );
     await conn.execute("DELETE FROM `DiscordLinks` WHERE `User`=:user;", user);
     await conn.execute(
+      "DELETE FROM `DiscordSettings` WHERE `User`=:user;",
+      user,
+    );
+    for (final sql in const [
+      "DELETE FROM `PermissionGroups` WHERE `User`=:user;",
+      "DELETE FROM `Friends` WHERE `User`=:user OR `Friend`=:user;",
+      // Whoever they declined stays declined.
+      "DELETE FROM `FriendRequests` WHERE `Sender`=:user AND `State`=0;",
+      "DELETE FROM `FriendRequests` WHERE `Receiver`=:user AND `State`=0;",
+      "DELETE FROM `ImportedFriends` WHERE `User`=:user;",
+    ]) {
+      await conn.execute(sql, user);
+    }
+    await conn.execute(
       "DELETE FROM `DiscordPending` WHERE `User`=:user;",
+      user,
+    );
+    await conn.execute(
+      "UPDATE `users` SET `Background` = NULL, `Bio` = NULL WHERE `ID`=:user;",
       user,
     );
   });
@@ -232,6 +251,8 @@ Future<bool> eraseAccount(MySQLConnectionPool pool, UUID userID) async {
   );
   if (known.rows.isEmpty) return false;
   await wipeAccount(pool, userID);
+  // Their name can also be in what others imported.
+  await pool.execute("DELETE FROM `ImportedFriends` WHERE `Friend` = :id;", id);
   // Whatever else there is goes along with it.
   await pool.execute("DELETE FROM `users` WHERE `ID` = :id;", id);
   return true;
@@ -247,6 +268,30 @@ List<String> _decodeProxies(dynamic raw) {
   return [];
 }
 
+/// What [user] has behind the app.
+Future<Background?> getBackground(MySQLConnection conn, UUID user) async {
+  final res = await conn.execute(
+    "SELECT `Background` FROM `users` WHERE `ID` = :user;",
+    {"user": user.toString()},
+  );
+  return storedBackground(res.rows.firstOrNull?.colByName('Background'));
+}
+
+/// What [user] wrote about their system, or null.
+Future<String?> getBio(MySQLConnection conn, UUID user) async {
+  final res = await conn.execute(
+    "SELECT `Bio` FROM `users` WHERE `ID` = :user;",
+    {"user": user.toString()},
+  );
+  return dbStringOrNull(res.rows.firstOrNull?.colByName('Bio'));
+}
+
+/// What is in a column for one.
+Background? storedBackground(dynamic column) {
+  final text = dbString(column);
+  return text.isEmpty ? null : Background.read(json.decode(text));
+}
+
 ServerAlter rowToServerAlter(Map<String, dynamic> row) {
   return ServerAlter(
     id: dbUUID(row['ID']),
@@ -254,6 +299,7 @@ ServerAlter rowToServerAlter(Map<String, dynamic> row) {
     name: dbString(row['Name']),
     avatarUrl: dbString(row['Avatar']),
     bannerUrl: dbString(row['Banner']),
+    background: storedBackground(row['Background']),
     sortOrder: dbInt(row['SortOrder']),
     subid: dbInt(row['SubID']),
     parent: dbUUID(row['ParentID']),
@@ -312,21 +358,100 @@ Future<int> getAlterCount(MySQLConnectionPool pool, UUID user) async {
   return dbInt(res.rows.first.colByName("c"));
 }
 
-/// Number of alters with flag 1 ("Allow Tracking"), as shown on public profiles.
-Future<int> getTrackedAlterCount(MySQLConnectionPool pool, UUID user) async {
-  var res = await pool.execute(
-    "SELECT COUNT(*) AS c FROM `Alters` WHERE `User` = :user AND (`Flags` & 1) = 1;",
-    {"user": user.toString()},
+/// The alters that somebody has in the count that others see.
+///
+/// An alter is left out by itself, or by any folder that it is in. What a
+/// folder says is also for those below it, up to one that says otherwise. For
+/// whoever is in a folder and in one below it, only the lower one matters.
+Future<Set<String>> getCountedAlters(MySQLConnection conn, UUID user) async {
+  final id = {"user": user.toString()};
+  final folders = await conn.execute(
+    "SELECT `ID`, `ParentFolder`, `Counted` FROM `Folders` WHERE `UserID` = :user;",
+    id,
   );
-  if (res.rows.isEmpty) return 0;
-  return dbInt(res.rows.first.colByName("c"));
+  final above = <String, String?>{};
+  final said = <String, bool>{};
+  for (final r in folders.rows) {
+    final folder = dbString(r.colByName('ID'));
+    above[folder] = dbStringOrNull(r.colByName('ParentFolder'));
+    final counted = r.colByName('Counted');
+    if (counted != null) said[folder] = dbBool(counted);
+  }
+  // The folder, and all above it. Folders can't go in circles, but this must
+  // end whatever is in there.
+  Set<String> path(String folder) {
+    final path = <String>{};
+    for (String? at = folder; at != null && path.add(at); at = above[at]) {}
+    return path;
+  }
+
+  bool counts(String folder) =>
+      path(folder).map((f) => said[f]).nonNulls.firstOrNull ?? true;
+
+  final out = <String>{};
+  final inside = await conn.execute(
+    "SELECT m.`AlterID`, m.`FolderID` FROM `AlterFolders` m "
+    "JOIN `Folders` f ON f.`ID` = m.`FolderID` WHERE f.`UserID` = :user;",
+    id,
+  );
+  final foldersOf = <String, Set<String>>{};
+  for (final r in inside.rows) {
+    (foldersOf[dbString(r.colByName('AlterID'))] ??= {}).add(
+      dbString(r.colByName('FolderID')),
+    );
+  }
+  foldersOf.forEach((alter, all) {
+    final higher = {for (final f in all) ...path(f)..remove(f)};
+    if (!all.difference(higher).every(counts)) out.add(alter);
+  });
+
+  final alters = await conn.execute(
+    "SELECT `ID` FROM `Alters` WHERE `User` = :user AND (`Flags` & $ALTER_NOT_COUNTED) = 0;",
+    id,
+  );
+  return {for (final r in alters.rows) dbString(r.colByName('ID'))}
+      .difference(out);
 }
 
 /// Notes that who is fronting, or how they are shown, changed. The Discord bot
 /// asks for that.
-Future<void> touchFront(MySQLConnectionPool pool, UUID user) async {
+///
+/// Friends who want to know are told a while later: see server/news.dart. With
+/// [quiet], they aren't, such as after an import.
+Future<void> touchFront(
+  MySQLConnectionPool pool,
+  UUID user, {
+  bool quiet = false,
+}) async {
+  final id = {"id": user.toString()};
+  final now = TimeUtils.getUnixTimestamp();
   await pool.execute(
     "UPDATE `users` SET `FrontChanged` = :now WHERE `ID` = :id;",
-    {"now": TimeUtils.getUnixTimestamp(), "id": user.toString()},
+    {"now": now, ...id},
+  );
+  if (!quiet) {
+    await pool.execute(
+      "INSERT INTO `FrontNews` (`User`, `Told`, `DueAt`) VALUES (:id, '[]', :due) "
+      "ON DUPLICATE KEY UPDATE `DueAt` = VALUES(`DueAt`);",
+      {...id, "due": now + FRONT_REST_SECONDS},
+    );
+    return;
+  }
+  final fronts = await pool.execute(
+    "SELECT `AlterID` FROM `Fronting` WHERE `User` = :id AND `EndTime` = 0;",
+    id,
+  );
+  await pool.execute(
+    "REPLACE INTO `FrontNews` (`User`, `Told`, `DueAt`) VALUES (:id, :told, NULL);",
+    {
+      ...id,
+      "told": json.encode([
+        for (final f in fronts.rows) dbString(f.colByName('AlterID')),
+      ]),
+    },
   );
 }
+
+/// Switching is often taking somebody out and putting somebody in, or undoing a
+/// mistake. That is announced once, when nothing changed for that long.
+const int FRONT_REST_SECONDS = 60;

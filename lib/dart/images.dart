@@ -6,12 +6,13 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/support.dart';
+import 'package:switchboardd/background.dart';
 
 /// What the CDN keeps apart. Each has its own limit, see [Images.limits].
 enum ImageCollection {
   avatars("Avatars"),
 
-  /// Everything else: banners, and what is in descriptions.
+  /// Everything else: banners, backgrounds, and what is in descriptions.
   images("Images");
 
   final String title;
@@ -78,12 +79,15 @@ class Images {
 
   /// Converts any image that this device can show. That also leaves out what
   /// photos say about where they were taken.
-  static Future<Uint8List> toPng(Uint8List bytes) async {
+  static Future<Uint8List> toPng(
+    Uint8List bytes, {
+    int largest = _largest,
+  }) async {
     try {
       final codec = await ui.instantiateImageCodecWithSize(
         await ui.ImmutableBuffer.fromUint8List(bytes),
         getTargetSize: (w, h) {
-          final scale = _largest / (w > h ? w : h);
+          final scale = largest / (w > h ? w : h);
           return scale >= 1
               ? ui.TargetImageSize(width: w, height: h)
               : ui.TargetImageSize(
@@ -145,7 +149,7 @@ class Images {
     // Some may be gone by now, or somebody subscribed on another device.
     await Support.A?.refresh();
     if (limit == null) return;
-    await Atlantis.A.checkEmployee();
+    await Atlantis.A.checkAccount();
     if (limit == null) return;
     await list(collection);
     if (limit case final most? when _counts[collection]!.$2 >= most) {
@@ -171,6 +175,14 @@ class Images {
     return image.startsWith("http")
         ? image
         : urlOf(ImageCollection.images, owner, image);
+  }
+
+  /// A background of [owner] with the full address of its image, or null if
+  /// there is nothing to show.
+  static Background? behind(String owner, Background? background) {
+    if (background?.type != BackgroundType.image) return background;
+    final address = resolve(owner, background!.image);
+    return address == null ? null : background.withImage(address);
   }
 
   static Future<(String, Uint8List)> _prepare(Uint8List bytes) async {

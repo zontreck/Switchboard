@@ -226,7 +226,7 @@ class _sbfaq extends State<SBWebFAQ> {
             ),
             SizedBox(height: 50),
             Text(
-              "Once you do this, Switchboard will begin migrating all your Octocon data. This will likely take some time due to Octocon's rate-limit on their servers, since that's how we import your profile picture images.",
+              "Once you do this, Switchboard will begin migrating all your Octocon data. It shows every step, and how far along each one is.",
               style: const TextStyle(
                 fontFamily: "merriweather",
                 fontSize: 20,
@@ -235,7 +235,7 @@ class _sbfaq extends State<SBWebFAQ> {
             ),
             SizedBox(height: 50),
             Text(
-              "Note: Importing profile picture images will only work before Octocon shuts down. After this, you can still import alters and info, but we will be unable to import the profile pictures for you; You will have to import each of them manually.",
+              "Note: Profile pictures can't be imported from Octocon any more, as their CDN is permanently offline. You can still import alters and info, but you will have to add each of the pictures manually.",
               style: TextStyle(
                 fontFamily: "ptsans",
                 fontSize: 32,
@@ -246,10 +246,23 @@ class _sbfaq extends State<SBWebFAQ> {
           ],
         ),
       ),
-      SBWebFeatPromo(
+      SBWebFeatRichPromo(
         title: "How Can I Provide Feedback / Bug Reports?",
-        body:
-            "You can do so via the feedback section in the app (from the left sidebar), or by suggesting on Patreon/Ko-Fi if you support us there (as those suggestions will be prioritized).\n\n\n(zontreck here) Hi! You can easily submit bug reports in multiple ways. \n\n1. As my partner said, the feedback section in the app is the best place. It takes you to BugVault, our issue tracker.\n\n2. Patreon and Ko-Fi\n\n3. Our git server! The source code repository has a issue tracker. The ticket visibility is nowhere near as nice as in BugVault though.\n\n4. Discord. I would prefer the discord server not get turned into a bug reporting location, but it is an option if nothing else works.",
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 20,
+          children: [
+            const SBWebBugVaultButton(),
+            Text(
+              "The best place is BugVault, our issue tracker: report bugs and request features there, and see what others have. You don't need an account.\n\nYou can also do so via the feedback section in the app (from the left sidebar), or by suggesting on Patreon/Ko-Fi if you support us there (as those suggestions will be prioritized).\n\n\n(zontreck here) Hi! You can easily submit bug reports in multiple ways. \n\n1. As my partner said, the feedback section in the app is the best place. It takes you to BugVault, our issue tracker.\n\n2. Patreon and Ko-Fi\n\n3. Our git server! The source code repository has a issue tracker. The ticket visibility is nowhere near as nice as in BugVault though.\n\n4. Discord. I would prefer the discord server not get turned into a bug reporting location, but it is an option if nothing else works.",
+              style: const TextStyle(
+                fontFamily: "merriweather",
+                fontSize: 20,
+                color: Color(0xffc7bddf),
+              ),
+            ),
+          ],
+        ),
       ),
     ];
 

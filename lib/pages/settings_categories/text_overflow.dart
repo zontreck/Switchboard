@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 class TextOverflowSettings extends StatefulWidget {
@@ -30,7 +31,6 @@ class _txtover extends State<TextOverflowSettings> {
                   child: Text("Alter Widgets", style: TextStyle(fontSize: 20)),
                 ),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: const EdgeInsets.all(8.0),
                     child: Column(
@@ -43,7 +43,8 @@ class _txtover extends State<TextOverflowSettings> {
                         SizedBox(height: 8),
                         Divider(),
                         SizedBox(height: 20),
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: MemoryState.A.overflowDots,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(8),
@@ -53,7 +54,7 @@ class _txtover extends State<TextOverflowSettings> {
                           ),
                           secondary: Icon(Icons.more),
                           onChanged: (B) async {
-                            if ((B ?? false)) {
+                            if (B) {
                               MemoryState.A.overflowAnimate = false;
                               MemoryState.A.overflowDots = true;
                             } else {
@@ -66,10 +67,11 @@ class _txtover extends State<TextOverflowSettings> {
                             setState(() {});
                           },
                         ),
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: MemoryState.A.overflowAnimate,
                           onChanged: (B) async {
-                            if ((B ?? false)) {
+                            if (B) {
                               MemoryState.A.overflowAnimate = true;
                               MemoryState.A.overflowDots = false;
                             } else {

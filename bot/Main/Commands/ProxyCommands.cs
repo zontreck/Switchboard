@@ -81,8 +81,8 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
         {
             await Replies.Private(interaction, async () =>
             {
-                var (server, match) = await Choose(message, alter, attachment != null);
-                var sent = await BotServices.Current.Proxy.Send(new(guild, Context.Channel.Id, Context.User.Id, author, match.Alter, match.Text)
+                var (server, link, match) = await Choose(message, alter, attachment != null);
+                var sent = await BotServices.Current.Proxy.Send(new(guild, Context.Channel.Id, Context.User.Id, author, match.Alter, link.WebhookName(match.Alter), match.Text)
                 {
                     Attachments = attachment != null ? [attachment] : []
                 });
@@ -96,7 +96,7 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
         await interaction.SendResponseAsync(InteractionCallback.DeferredMessage());
         try
         {
-            var (server, match) = await Choose(message, alter, attachment != null);
+            var (server, link, match) = await Choose(message, alter, attachment != null);
             FileCopy? file = null;
             string? image = null;
             if (attachment != null)
@@ -117,7 +117,7 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
 
             var sent = await interaction.ModifyResponseAsync(m =>
             {
-                m.Embeds = [Cards.Message(match.Alter, match.Text, avatarUrl, image)];
+                m.Embeds = [Cards.Message(match.Alter, link.CardName(match.Alter), match.Text, avatarUrl, image)];
                 m.Attachments = copies.Length > 0 ? copies.Select(c => c.ToProperties()) : null;
                 m.AllowedMentions = AllowedMentionsProperties.None;
             });
@@ -135,7 +135,7 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
         }
     }
 
-    private async Task<(string Server, ProxyMatch Match)> Choose(string message, string? wanted, bool hasFile)
+    private async Task<(string Server, LinkedUser Link, ProxyMatch Match)> Choose(string message, string? wanted, bool hasFile)
     {
         var user = Context.User.Id;
         var server = DataStore.ServerFor(user, Context.Interaction.GuildId);
@@ -151,14 +151,14 @@ public class ProxyCommandModule : ApplicationCommandModule<ApplicationCommandCon
                 ?? alters.FirstOrDefault(a => a.Name.Equals(wanted, StringComparison.CurrentCultureIgnoreCase))
                 ?? throw new ProxyProblemException("You have no alter with that name.");
             proxy.Remember(server, user, chosen.Id);
-            return (server, new(chosen, message, false));
+            return (server, link, new(chosen, message, false));
         }
         // The command proxies in every mode, also when messages aren't.
         var mode = link.ProxyMode == ProxyModes.Sticky ? ProxyModes.Sticky : ProxyModes.Front;
         var match = ProxyTags.Pick(mode, message, hasFile, alters, link.Fronting, proxy.LastOf(server, user, link))
             ?? throw new ProxyProblemException("Nobody is fronting, and the message has no proxy tags. Choose an alter with the `alter` option.");
         proxy.Remember(server, user, match.Alter.Id);
-        return (server, match);
+        return (server, link, match);
     }
 }
 

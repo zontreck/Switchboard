@@ -1,15 +1,74 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart'
     as flutter
-    show DefaultMaterialLocalizations, Theme, ThemeData;
+    show DefaultMaterialLocalizations, Material, MaterialType, Theme, ThemeData;
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/atlantis.dart';
+import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/MemoryState.dart';
+import 'package:switchboard/glass.dart';
+import 'package:switchboardd/background.dart';
 
 /// Packages such as `markdown_widget` still use Flutter's own Material widgets,
 /// which don't find the texts of `material_ui`.
 const widgetPackages = [flutter.DefaultMaterialLocalizations.delegate];
+
+/// Picks a color, by hand or by its code. `flutter_colorpicker` looks for
+/// Flutter's own Material above it, and its text doesn't show without.
+class ColorChooser extends StatelessWidget {
+  final Color color;
+  final ValueChanged<Color> onChanged;
+  final bool alpha;
+  const ColorChooser({
+    super.key,
+    required this.color,
+    required this.onChanged,
+    this.alpha = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => flutter.Theme(
+    data: flutter.ThemeData.dark(),
+    child: flutter.Material(
+      type: flutter.MaterialType.transparency,
+      child: ColorPicker(
+        pickerColor: color,
+        enableAlpha: alpha,
+        hexInputBar: true,
+        onColorChanged: onChanged,
+      ),
+    ),
+  );
+}
+
+/// Null if nothing was chosen.
+Future<Color?> pickColor(BuildContext context, String title, Color from) async {
+  var color = from.a == 0 ? Colors.deepPurple : from;
+  final done = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: ColorChooser(color: color, onChanged: (c) => color = c),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: const Text("Cancel"),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: const Text("Choose"),
+        ),
+      ],
+    ),
+  );
+  return done == true ? color : null;
+}
 
 /// `markdown_widget` takes the color of bullets from Flutter's own theme, which
 /// is a light one unless told otherwise.
@@ -40,16 +99,27 @@ class BesideCamera extends StatelessWidget {
 const double RADIUS = 16;
 
 const Color _seed = Color(0xFF7B6FE0);
+const Color _surface = Color(0xFF13121F);
 
 bool get isGlass => MemoryState.A.glassTheme;
 
 ThemeData getApplicationTheme() {
   final ms = MemoryState.A;
-  final scheme = ColorScheme.fromSeed(
+  // What is behind the page is drawn by [AppBackdrop] then.
+  final seeThrough = isGlass || ms.background.value != null;
+  final colors = ColorScheme.fromSeed(
     seedColor: _seed,
     brightness: Brightness.dark,
-    surface: const Color(0xFF13121F),
+    surface: _surface,
   );
+  // Buttons that aren't the main one, and whatever is chosen, let the glass
+  // through too.
+  final scheme = isGlass
+      ? colors.copyWith(
+          secondaryContainer: Colors.white.withValues(alpha: .2),
+          onSecondaryContainer: Colors.white,
+        )
+      : colors;
   final shape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(RADIUS),
   );
@@ -62,9 +132,9 @@ ThemeData getApplicationTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     fontFamily: ms.useCustomFont ? ms.customFontFamily : null,
-    scaffoldBackgroundColor: isGlass ? Colors.transparent : scheme.surface,
+    scaffoldBackgroundColor: seeThrough ? Colors.transparent : scheme.surface,
     appBarTheme: AppBarTheme(
-      backgroundColor: isGlass ? Colors.transparent : scheme.surface,
+      backgroundColor: seeThrough ? Colors.transparent : scheme.surface,
       scrolledUnderElevation: 0,
     ),
     cardTheme: CardThemeData(
@@ -76,16 +146,14 @@ ThemeData getApplicationTheme() {
           ? Colors.white.withValues(alpha: .08)
           : scheme.surfaceContainer,
     ),
-    chipTheme: isGlass
-        ? ChipThemeData(
-            // If they weren't see-through, chips would look like holes in the glass.
-            color: WidgetStateProperty.resolveWith(
-              (states) => Colors.white.withValues(
-                alpha: states.contains(WidgetState.selected) ? .24 : .08,
-              ),
-            ),
-            side: const BorderSide(color: Colors.white24),
-          )
+    filledButtonTheme: isGlass
+        ? FilledButtonThemeData(style: glassButton(glassAccent))
+        : null,
+    elevatedButtonTheme: isGlass
+        ? ElevatedButtonThemeData(style: glassButton())
+        : null,
+    outlinedButtonTheme: isGlass
+        ? OutlinedButtonThemeData(style: glassButton())
         : null,
     listTileTheme: ListTileThemeData(shape: shape),
     dialogTheme: DialogThemeData(
@@ -104,11 +172,11 @@ ThemeData getApplicationTheme() {
       color: scheme.outlineVariant.withValues(alpha: .5),
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-    pageTransitionsTheme: isGlass
+    pageTransitionsTheme: seeThrough
         ? PageTransitionsTheme(
             builders: {
               for (final p in TargetPlatform.values)
-                p: _GlassTransitions(
+                p: _BackdropTransitions(
                   const PageTransitionsTheme().builders[p] ??
                       const FadeForwardsPageTransitionsBuilder(),
                 ),
@@ -121,9 +189,9 @@ ThemeData getApplicationTheme() {
 /// Puts the backdrop behind each page, as glass needs something to bend. It is
 /// for each page and not once for all, or one would see the last page through
 /// the next one while it slides in.
-class _GlassTransitions extends PageTransitionsBuilder {
+class _BackdropTransitions extends PageTransitionsBuilder {
   final PageTransitionsBuilder inner;
-  const _GlassTransitions(this.inner);
+  const _BackdropTransitions(this.inner);
 
   @override
   Widget buildTransitions<T>(
@@ -137,50 +205,181 @@ class _GlassTransitions extends PageTransitionsBuilder {
     context,
     animation,
     secondaryAnimation,
-    GlassBackdrop(child: child),
+    AppBackdrop(child: child),
   );
 }
 
-class GlassBackdrop extends StatelessWidget {
+/// What is behind the app if nobody chose something else.
+Background get usualBackground => isGlass
+    ? const Background.gradient([
+        0x2B1B5A,
+        0x101430,
+        0x0B3A4A,
+        0xB0408F,
+        0x4A6CF0,
+      ], shape: GradientShape.glow)
+    : Background.color(_surface.toARGB32() & 0xFFFFFF);
+
+/// What is behind the app now.
+Background get appBackground =>
+    Images.behind(
+      MemoryState.A.currentUser.ID.toString(),
+      MemoryState.A.background.value,
+    ) ??
+    usualBackground;
+
+/// Puts what is behind the app behind [child].
+class AppBackdrop extends StatelessWidget {
   final Widget child;
-  const GlassBackdrop({super.key, required this.child});
+  const AppBackdrop({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const RepaintBoundary(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF2B1B5A), Color(0xFF101430), Color(0xFF0B3A4A)],
-            ),
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(.9, -.5),
-                radius: 1.1,
-                colors: [Color(0x99B0408F), Color(0x00B0408F)],
-              ),
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(-.9, .6),
-                  radius: 1,
-                  colors: [Color(0x884A6CF0), Color(0x004A6CF0)],
-                ),
-              ),
-            ),
-          ),
-        ),
+      ValueListenableBuilder(
+        valueListenable: MemoryState.A.background,
+        builder: (_, _, _) => BackgroundView(appBackground),
       ),
       child,
     ],
   );
+}
+
+/// Shows a page in front of its own background. With null, that is the one of
+/// the app.
+class PageBackground extends StatelessWidget {
+  final Background? background;
+  final Widget child;
+  const PageBackground({super.key, this.background, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // It always has the same widgets, so that the page keeps its state when the
+    // background comes or goes.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        background == null ? const SizedBox() : BackgroundView(background!),
+        Theme(
+          data: background == null
+              ? theme
+              : theme.copyWith(
+                  scaffoldBackgroundColor: Colors.transparent,
+                  appBarTheme: theme.appBarTheme.copyWith(
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+          child: child,
+        ),
+      ],
+    );
+  }
+}
+
+/// Draws a background. Images have to have their full address, see
+/// [Images.behind].
+class BackgroundView extends StatelessWidget {
+  final Background background;
+  const BackgroundView(this.background, {super.key});
+
+  /// Larger ones only take up memory. GIFs are never made smaller.
+  static const int _most = 3000;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = background;
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Behind images, for while they load and for what they leave open.
+            ColoredBox(
+              color: b.type == BackgroundType.color
+                  ? opaque(b.colors.first)
+                  : _surface,
+            ),
+            if (b.type == BackgroundType.gradient)
+              for (final gradient in _gradients(b))
+                DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
+            if (b.type == BackgroundType.image)
+              Image(
+                image: ResizeImage(
+                  NetworkImage(b.image),
+                  width: _most,
+                  height: _most,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: switch (b.fit) {
+                  ImageFit.cover => BoxFit.cover,
+                  ImageFit.contain => BoxFit.contain,
+                  ImageFit.tile => BoxFit.none,
+                },
+                alignment: b.fit == ImageFit.tile
+                    ? Alignment.topLeft
+                    : Alignment.center,
+                repeat: b.fit == ImageFit.tile
+                    ? ImageRepeat.repeat
+                    : ImageRepeat.noRepeat,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox(),
+              ),
+            if (b.dim > 0)
+              ColoredBox(color: Colors.black.withValues(alpha: b.dim / 100)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Color opaque(int color) => Color(0xFF000000 | color);
+
+  static List<Gradient> _gradients(Background b) {
+    final colors = [for (final c in b.colors) opaque(c)];
+    switch (b.shape) {
+      case GradientShape.linear:
+        final angle = b.angle * pi / 180;
+        // Goes into the corners, as in CSS, whatever the angle.
+        final (x, y) = (sin(angle), -cos(angle));
+        final most = max(x.abs(), y.abs());
+        final end = Alignment(x / most, y / most);
+        return [LinearGradient(begin: -end, end: end, colors: colors)];
+      case GradientShape.radial:
+        return [RadialGradient(radius: 1, colors: colors)];
+      case GradientShape.sweep:
+        // Ends as it began, or there would be an edge.
+        return [
+          SweepGradient(colors: [...colors, colors.first]),
+        ];
+      case GradientShape.glow:
+        final [...base, right, left] = colors;
+        if (base.isEmpty) base.add(Color.lerp(right, Colors.black, .7)!);
+        RadialGradient glow(
+          Color color,
+          double alpha,
+          double radius,
+          Alignment center,
+        ) => RadialGradient(
+          center: center,
+          radius: radius,
+          colors: [
+            color.withValues(alpha: alpha),
+            color.withValues(alpha: 0),
+          ],
+        );
+        return [
+          LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: base.length == 1 ? [...base, ...base] : base,
+          ),
+          glow(right, .6, 1.1, const Alignment(.9, -.5)),
+          glow(left, .53, 1, const Alignment(-.9, .6)),
+        ];
+    }
+  }
 }
 
 LiquidGlassSettings glassSettings({Color? tint, double opacity = .28}) =>
@@ -268,26 +467,60 @@ class SimplePage extends StatelessWidget {
   final Widget? floatingActionButton;
   final double width;
 
+  /// See [PageBackground].
+  final Background? background;
+
+  /// A bar with parts of the page. Each [part] keeps where it was scrolled to.
+  final Widget? bar;
+  final Object? part;
+
+  /// Below the [children].
+  final List<Widget> slivers;
+
   const SimplePage({
     super.key,
     required this.title,
-    required this.children,
+    this.children = const [],
+    this.slivers = const [],
     this.actions,
     this.floatingActionButton,
     this.width = 720,
+    this.background,
+    this.bar,
+    this.part,
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title), actions: actions),
-    floatingActionButton: floatingActionButton,
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            children: children,
+  Widget build(BuildContext context) => PageBackground(
+    background: background,
+    child: Scaffold(
+      extendBody: bar != null && isGlass,
+      appBar: AppBar(title: Text(title), actions: actions),
+      bottomNavigationBar: bar,
+      floatingActionButton: floatingActionButton,
+      body: SafeArea(
+        // The end can be scrolled out from behind the bar.
+        bottom: bar == null,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width),
+            child: CustomScrollView(
+              key: part == null ? null : PageStorageKey(part),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  sliver: SliverList.list(children: children),
+                ),
+                for (final sliver in slivers)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    sliver: sliver,
+                  ),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: bar == null ? 96 : 140),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -320,36 +553,61 @@ class Notice extends StatelessWidget {
           Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
           Text(text, textAlign: TextAlign.center),
           if (button != null)
-            FilledButton.tonal(onPressed: onPressed, child: Text(button!)),
+            FilledButton.tonal(
+              style: tonalStyle,
+              onPressed: onPressed,
+              child: Text(button!),
+            ),
         ],
       ),
     ),
   );
 }
 
-/// The name of whoever is signed in, with the Seal of Astara behind it for
-/// employees, as in BugVault.
+/// A username, with the Seal of Astara behind it for employees, as in BugVault.
+class PersonName extends StatelessWidget {
+  final String name;
+  final bool employee;
+  const PersonName(this.name, {super.key, required this.employee});
+
+  @override
+  Widget build(BuildContext context) => !employee
+      ? Text(name)
+      : Text.rich(
+          TextSpan(
+            text: name,
+            children: const [
+              // Behind the last word, also if a long name takes two lines.
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: EdgeInsets.only(left: 5),
+                  child: Tooltip(
+                    message: "Astara employee",
+                    child: Image(
+                      image: AssetImage("assets/seal.png"),
+                      width: 16,
+                      height: 16,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+}
+
+/// The name of whoever is signed in.
 class AccountName extends StatelessWidget {
   const AccountName({super.key});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Atlantis.A.employee,
-    builder: (context, _) => Row(
-      spacing: 5,
-      children: [
-        Flexible(child: Text(MemoryState.A.currentUser.Name)),
-        if (Atlantis.A.isEmployee)
-          const Tooltip(
-            message: "Astara employee",
-            child: Image(
-              image: AssetImage("assets/seal.png"),
-              width: 16,
-              height: 16,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
-      ],
+    builder: (context, _) => PersonName(
+      MemoryState.A.currentUser.Name,
+      employee: Atlantis.A.isEmployee,
     ),
   );
 }

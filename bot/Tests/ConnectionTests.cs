@@ -99,6 +99,49 @@ public class ConnectionTests
     }
 
     [Fact]
+    public async Task A_link_for_one_person_works_in_any_browser_but_for_nobody_else()
+    {
+        var (world, web, port) = await Start();
+        using var stop = new CancellationTokenSource();
+        var running = web.Run(stop.Token);
+        using var browser = Browser();
+        async Task<HttpResponseMessage> Finish(string link)
+        {
+            var start = await browser.SendAsync(Get(link.Replace("https://bot.example.com/sb", $"http://localhost:{port}")));
+            var state = System.Text.RegularExpressions.Regex.Match(start.Headers.Location!.OriginalString, "state=([0-9A-F]+)").Groups[1].Value;
+            // No cookie: a phone comes back in another browser.
+            return await browser.SendAsync(Get($"http://localhost:{port}/callback?code=c&state={state}"));
+        }
+
+        var other = await Finish(web.LinkFor(1, GlobalConsts.OfficialServer));
+        Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+        Assert.False(BotServices.Current.Connections!.IsConnected(FakeWorld.Author));
+        Assert.DoesNotContain(world.Files.Requests, r => r.Path.EndsWith("/role-connection"));
+
+        Assert.Contains("<h1>Connected", await (await Finish(web.LinkFor(FakeWorld.Author, GlobalConsts.OfficialServer))).Content.ReadAsStringAsync());
+        Assert.True(BotServices.Current.Connections.IsConnected(FakeWorld.Author));
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.SendAsync(Get($"http://localhost:{port}/connect?for=nonsense"))).StatusCode);
+
+        stop.Cancel();
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Only_says_connected_if_Discord_took_it()
+    {
+        var (world, _, _) = await Start();
+        var service = BotServices.Current.Connections!;
+        var usual = world.Files.Answer;
+        var status = 500;
+        world.Files.Answer = r => r.Path.EndsWith("/role-connection") ? (status, "{}") : usual(r);
+        Assert.Equal(ConnectResult.Later, await service.Connect("code"));
+        Assert.True(service.IsConnected(FakeWorld.Author)); // It is tried again.
+        status = 403;
+        await Assert.ThrowsAsync<AccessRevokedException>(() => service.Connect("code"));
+        Assert.False(service.IsConnected(FakeWorld.Author));
+    }
+
+    [Fact]
     public async Task Tells_Discord_where_people_connect()
     {
         // Without that, no server can link a role, and no profile shows anything.
@@ -122,7 +165,7 @@ public class ConnectionTests
         world.Api.Answer = r => r.Path.StartsWith("/discord/fronting") ? (200, Changes(42)) : answer(r);
         int Shown() => world.Files.Requests.Count(r => r.Path.EndsWith("/role-connection"));
 
-        Assert.True(await service.Connect("code"));
+        Assert.Equal(ConnectResult.Connected, await service.Connect("code"));
         Assert.Equal(1, Shown());
         await service.Round();
         Assert.Equal(1, Shown()); // Nothing is different.
@@ -150,11 +193,11 @@ public class ConnectionTests
     {
         var (world, _, _) = await Start();
         var service = BotServices.Current.Connections!;
-        Assert.True(await service.Connect("code"));
+        Assert.Equal(ConnectResult.Connected, await service.Connect("code"));
         world.Api.Answer = _ => (200, """{"success": false, "reason": "E3A00"}""");
         await service.Update(FakeWorld.Author);
         Assert.False(service.IsConnected(FakeWorld.Author));
         Assert.Equal("{}", world.Files.Requests.Last(r => r.Path.EndsWith("/role-connection")).Body);
-        Assert.False(await service.Connect("code"));
+        Assert.Equal(ConnectResult.NotLinked, await service.Connect("code"));
     }
 }

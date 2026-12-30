@@ -222,6 +222,7 @@ void main() {
       "title": "Maintenance",
       "body": "Tonight “late”",
       "notice": "7",
+      "about": "notices",
       "link": "https://example.com",
     });
     expect(last['android']['priority'], "HIGH");

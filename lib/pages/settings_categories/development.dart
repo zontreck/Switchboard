@@ -37,7 +37,6 @@ class _devSettings extends State<DevelopmentSettings> {
                   child: Text("Debugging", style: TextStyle(fontSize: 20)),
                 ),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: const EdgeInsets.all(8.0),
                     child: Column(
@@ -131,7 +130,6 @@ class _devSettings extends State<DevelopmentSettings> {
                       customServerURL.text = url;
 
                       return Card(
-                        elevation: 8,
                         child: Padding(
                           padding: EdgeInsetsGeometry.all(8),
                           child: Column(

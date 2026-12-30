@@ -302,7 +302,6 @@ class _presets extends State<GlowPresets> {
 
   Widget getCard(int index) {
     return Card(
-      elevation: 8,
       child: Column(
         children: [
           presets[index].getImage(),

@@ -39,8 +39,15 @@ void main() {
   late FakeServer server;
   late Map<String, int> added;
   var refuse = "";
+  Map<String, dynamic>? discord;
+
+  /// What the server says at /groups and /friends, or null for an older one.
+  Object? groups, friends;
 
   setUp(() {
+    discord = {"tag": "pack 🦊", "tag_on": false, "show_pronouns": true};
+    groups = <Object>[];
+    friends = <String, dynamic>{};
     SharedPreferences.setMockInitialValues({});
     refuse = "";
     added = {"alters": 3, "fronting": 1, "fields": 0, "folders": 2, "tags": 0};
@@ -87,6 +94,21 @@ void main() {
           },
         );
       }
+      if (c.uri.path == "/discord/settings") {
+        return (
+          200,
+          {
+            "success": discord != null,
+            "reason": discord == null ? "E1A04" : "",
+            "data": discord,
+          },
+        );
+      }
+      if (c.uri.path == "/groups" || c.uri.path == "/friends") {
+        final data = c.uri.path == "/groups" ? groups : friends;
+        if (data == null) return (400, "Invalid Request");
+        return (200, {"success": true, "reason": "", "data": data});
+      }
       return system.answer(c);
     });
     NetworkInterface.dio = server.dio;
@@ -101,6 +123,142 @@ void main() {
   Map<String, dynamic> sent() =>
       server.calls.lastWhere((c) => c.uri.path == "/import").body
           as Map<String, dynamic>;
+
+  test("the Discord settings are exported and sent back", () async {
+    for (final settings in [
+      discord,
+      {"tag": "", "tag_on": true, "show_pronouns": false},
+      null, // An older server, or an older file.
+    ]) {
+      discord = settings;
+      final (file, _) = await Backup.read(Job());
+      expect(file.data["discord"], settings);
+      expect(file.data.containsKey("discord"), settings != null);
+      for (final kind in ExportKind.values) {
+        final bytes = await Backup.encode(file, kind);
+        final back = (await Backup.decode(bytes) as SwitchboardImport).data;
+        expect(back.data["discord"], settings);
+        await Backup.write(back, Job(), replace: true);
+        expect(sent()["data"]["discord"], settings);
+      }
+    }
+  });
+
+  test("backgrounds are exported, and their images move along", () async {
+    Map<String, dynamic> image(String owner, String name) => {
+      "type": "image",
+      "image": "$CDN_URL/files/images/$owner/$name",
+      "fit": "tile",
+      "dim": 20,
+    };
+    const color = {
+      "type": "color",
+      "colors": ["#102030"],
+      "dim": 0,
+    };
+    final system = server.answer;
+    server.answer = (c) {
+      final (status, body) = system(c);
+      final js = body is Map ? json.decode(json.encode(body)) : body;
+      if (c.uri.path == "/user") {
+        js["data"]["background"] = {...image(river, two), "image": two};
+        js["data"]["bio"] = "Hi ![](${image(river, two)["image"]})";
+      }
+      if (c.uri.path == "/alters")
+        js["data"]["alters"][0]["background"] = color;
+      return (status, js);
+    };
+    final (file, _) = await Backup.read(Job(), embed: all);
+    expect(file.data["background"], image(river, two));
+    expect(file.data["bio"], "Hi ![](${image(river, two)["image"]})");
+    expect(file.data["alters"][0]["background"], color);
+    expect(file.data["alters"][1].keys, isNot(contains("background")));
+    for (final kind in ExportKind.values) {
+      final bytes = await Backup.encode(file, kind);
+      final back = (await Backup.decode(bytes) as SwitchboardImport).data;
+      MemoryState.A.currentUser.ID = UUID.parse(river);
+      await Backup.write(back, Job(), replace: true);
+      // One's own go by their name.
+      expect(sent()["data"]["background"]["image"], two);
+      expect(sent()["data"]["alters"][0]["background"], color);
+      MemoryState.A.currentUser.ID = UUID.parse(other);
+      await Backup.write(back, Job(), replace: true);
+      final name = sent()["data"]["background"]["image"];
+      expect(cdn, contains("images/$other/$name"));
+      expect(sent()["data"]["bio"], contains("/images/$other/$name"));
+    }
+  });
+
+  test("groups and friends are exported and sent back", () async {
+    final alter = (await NetworkInterface.requestAltersList(
+      null,
+    )).alters.first.id;
+    Map<String, dynamic> group(Map<String, Object> rules, [Object? alters]) => {
+      "id": two,
+      "kind": "friends",
+      "name": "Friends",
+      "all": rules,
+      "alters": alters,
+    };
+    groups = [
+      // Neither the field nor the alter are there any more.
+      group(
+        {"visible": true, "count": false, one: true},
+        {
+          "$alter": {"name": false},
+          one: {"visible": false},
+        },
+      ),
+    ];
+    friends = {
+      "friends": [
+        {
+          "id": one,
+          "name": "ann",
+          "since": 5,
+          "groups": [two],
+        },
+      ],
+      "incoming": [
+        {"id": river, "name": "x", "sent": 1},
+      ],
+      "imported": [
+        {"id": two, "name": "bob", "groups": <String>[]},
+      ],
+    };
+    final wanted = (
+      [
+        group(
+          {"visible": true, "count": false},
+          {
+            "$alter": {"name": false},
+          },
+        ),
+      ],
+      [
+        {
+          "id": one,
+          "name": "ann",
+          "groups": [two],
+        },
+        {"id": two, "name": "bob", "groups": <String>[]},
+      ],
+    );
+    final (file, _) = await Backup.read(Job());
+    for (final kind in ExportKind.values) {
+      final bytes = await Backup.encode(file, kind);
+      final back = (await Backup.decode(bytes) as SwitchboardImport).data;
+      await Backup.write(back, Job(), replace: false);
+      final data = sent()["data"];
+      expect(data["groups"], wanted.$1);
+      expect(data["friends"], wanted.$2);
+    }
+
+    groups = friends = null;
+    final (older, _) = await Backup.read(Job());
+    expect(older.data.keys, isNot(contains("groups")));
+    expect(older.data.keys, isNot(contains("friends")));
+  });
 
   test("an export has everything, and links to the images", () async {
     final job = Job(Backup.readSteps({}));

@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:switchboard/dart/globalHelpers.dart';
+import 'package:switchboardd/background.dart';
 import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/payloads.dart';
 
@@ -33,13 +35,22 @@ class MemoryState {
   /// Liquid glass, instead of plain cards.
   bool glassTheme = false;
 
+  /// How lists of colors look: a name of [ColorListStyle].
+  String colorListStyle = "joined";
+
   /// How the alters are sorted: a name of [AlterSort].
   String alterSort = "custom";
 
-  /// Folders and tags as buttons above the alters, instead of among them.
+  /// What is on the navigation bar: names of [NavItem].
+  List<String> navigation = ["alters", "fronting", "history", "journal"];
+
+  /// Folders as buttons above the alters, instead of among them.
   bool groupsAsButtons = false;
 
-  /// Alters in a folder or tag are only shown in there.
+  /// No folders in the list or above it, only alters.
+  bool foldersHidden = false;
+
+  /// Alters in a folder are only shown in there.
   bool hideGrouped = false;
   bool foldersFirst = true;
   bool foldersByName = false;
@@ -114,6 +125,9 @@ class MemoryState {
 
   ClientUser currentUser = ClientUser.NUL();
 
+  /// What whoever is signed in has behind the app, or null for the usual one.
+  final background = ValueNotifier<Background?>(null);
+
   void fromJson(Map<String, dynamic> js, {bool theme = false}) {
     js = typeCorrectJson(js); // Fix the types real fast.
 
@@ -160,13 +174,18 @@ class MemoryState {
     }
 
     glassTheme = js['glass'] == true;
+    colorListStyle = "${js['color_list'] ?? _defaults.colorListStyle}";
 
     if (!theme) {
       alterSort = "${js['sort'] ?? _defaults.alterSort}";
+      navigation = js['navigation'] is List
+          ? [for (final n in js['navigation']) "$n"]
+          : [..._defaults.navigation];
       final list = js['list'] is Map ? js['list'] as Map : const {};
       bool on(String name, bool usual) =>
           list[name] is bool ? list[name] as bool : usual;
       groupsAsButtons = on('buttons', _defaults.groupsAsButtons);
+      foldersHidden = on('folders_hidden', _defaults.foldersHidden);
       hideGrouped = on('hide', _defaults.hideGrouped);
       foldersFirst = on('folders_first', _defaults.foldersFirst);
       foldersByName = on('folders_by_name', _defaults.foldersByName);
@@ -382,10 +401,16 @@ class MemoryState {
       js['glass'] = true;
     }
 
+    if (colorListStyle != _defaults.colorListStyle) {
+      js['color_list'] = colorListStyle;
+    }
+
     if (!theme) {
       js['sort'] = alterSort;
+      js['navigation'] = navigation;
       js['list'] = {
         'buttons': groupsAsButtons,
+        'folders_hidden': foldersHidden,
         'hide': hideGrouped,
         'folders_first': foldersFirst,
         'folders_by_name': foldersByName,

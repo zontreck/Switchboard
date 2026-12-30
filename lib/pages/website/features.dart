@@ -171,29 +171,9 @@ class _sbfeatures extends State<SBWebFeatures> {
 List<FeatPromo> getFutureFeatures(BuildContext context) {
   return [
     SBWebFeatPromo(
-      title: "Images In Markdown",
-      body:
-          "Import displayable images into descriptions or custom markdown fields! This will allow for the aesthetic and theming customization some apps have had before. Including images in themes' import/export!",
-    ),
-    SBWebFeatPromo(
-      title: "Friend & Therapist View + Privacy Buckets",
-      body:
-          "Add friends (systems or singlets), as well as add people with therapist-mode accounts, who can view your system info! This will eventually have privacy-buckets too. You'll also be able to toggle which friends you want front-change notifications from.",
-    ),
-    SBWebFeatPromo(
-      title: "Tags/Folders",
-      body:
-          "Add alters to different folders & sub-folders, with share-able descriptions.",
-    ),
-    SBWebFeatPromo(
       title: "Tiered Fronters",
       body:
           "Option to tier those added to front; Eg. \"Main Fronter\", \"Second closest\", \"Third closest\", etc.",
-    ),
-    SBWebFeatPromo(
-      title: "Import From Other Alternatives + Export",
-      body:
-          "Import system info from other alternatives like SimplyPlural, PluralKit, TupperBox, etc.\n\nPossibly features to export back to some of them too, or maybe even sync, if this feature is wanted and we get enough support.",
     ),
     SBWebFeatPromo(
       title: "All Features From Octocon & SimplyPlural",
@@ -213,15 +193,18 @@ List<FeatPromo> getFutureFeatures(BuildContext context) {
     SBWebFeatRichPromo(
       title: "User Requested Features",
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            "We're dedicated to doing our best to add as many features as possible requested by those using Switchboard! (Ko-Fi and Patreon suggestions will be prioritized; You can support Switchboard at Patreon or Ko-Fi",
+            "We're dedicated to doing our best to add as many features as possible requested by those using Switchboard! Request features and report bugs on BugVault, our issue tracker; you don't need an account.\n\nSuggestions from supporters on Patreon and Ko-Fi will be prioritized.",
             style: const TextStyle(
               fontFamily: "merriweather",
               fontSize: 20,
               color: Color(0xffc7bddf),
             ),
           ),
+          SizedBox(height: 20),
+          const SBWebBugVaultButton(),
           SizedBox(height: 20),
           Row(
             children: [
@@ -241,7 +224,7 @@ List<FeatPromo> getFutureFeatures(BuildContext context) {
               SizedBox(width: 50),
               SBOutlineButton(
                 onTap: () {
-                  launchUrlString("https://patreon.com/AstaraStudios");
+                  launchUrlString("https://ko-fi.com/zontreck");
                 },
                 title: Text(
                   "Ko-Fi",

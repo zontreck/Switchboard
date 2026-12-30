@@ -64,6 +64,11 @@ Future<void> handleDiscord(RequestContext ctx) async {
       return _unlink(ctx, auth);
     case ("POST", "confirm", null):
       return _confirm(ctx, auth);
+    case ("GET", "settings", null):
+      final settings = await _settings(ctx, auth.id.toString());
+      return ctx.sendData(settings.toJson());
+    case ("PATCH", "settings", null):
+      return _changeSettings(ctx, auth);
   }
 
   // The rest is the bot's.
@@ -91,6 +96,97 @@ Future<void> handleDiscord(RequestContext ctx) async {
       return ctx.sendOk();
   }
   throw RequestError(ServerErrorCodes.error_method_not_allowed);
+}
+
+// ---------------------------------------------------------------- settings
+
+/// The longest system tag. A name on Discord can have 80 characters.
+const int maxSystemTag = 60;
+
+final RegExp _control = RegExp(r'[\x00-\x1F\x7F-\x9F\u2028\u2029]+');
+
+/// What the bot adds to the names of a person's alters: their pronouns, and
+/// the system tag, which stays here while it is turned off.
+class DiscordSettings {
+  final String tag;
+  final bool tagOn, showPronouns;
+  const DiscordSettings({
+    this.tag = "",
+    this.tagOn = true,
+    this.showPronouns = false,
+  });
+
+  /// Whatever isn't in [js] is as in [before]. Refuses anything of another type.
+  factory DiscordSettings.fromJson(
+    Map<String, dynamic> js, [
+    DiscordSettings before = const DiscordSettings(),
+  ]) {
+    bool flag(String name, bool old) => switch (js[name]) {
+      null => old,
+      final bool value => value,
+      _ => throw RequestError(ServerErrorCodes.error_bad_request),
+    };
+    final tag = switch (js['tag']) {
+      null => before.tag,
+      // It is one line, whatever is in it.
+      final String s => s.replaceAll(_control, " ").trim(),
+      _ => throw RequestError(ServerErrorCodes.error_bad_request),
+    };
+    if (tag.length > maxSystemTag) {
+      throw RequestError(ServerErrorCodes.error_bad_request);
+    }
+    return DiscordSettings(
+      tag: tag,
+      tagOn: flag('tag_on', before.tagOn),
+      showPronouns: flag('show_pronouns', before.showPronouns),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    "tag": tag,
+    "tag_on": tagOn,
+    "show_pronouns": showPronouns,
+  };
+
+  /// For the columns `Tag`, `TagOn` and `ShowPronouns`.
+  Map<String, dynamic> get values => {
+    "tag": tag,
+    "on": tagOn ? 1 : 0,
+    "pronouns": showPronouns ? 1 : 0,
+  };
+}
+
+Future<DiscordSettings> _settings(RequestContext ctx, String user) async {
+  final res = await ctx.pool.execute(
+    "SELECT * FROM `DiscordSettings` WHERE `User` = :user;",
+    {"user": user},
+  );
+  final row = res.rows.firstOrNull;
+  if (row == null) return const DiscordSettings();
+  return DiscordSettings(
+    tag: dbString(row.colByName('Tag')),
+    tagOn: dbBool(row.colByName('TagOn')),
+    showPronouns: dbBool(row.colByName('ShowPronouns')),
+  );
+}
+
+/// One's own, or with `discord_id` those of whoever that belongs to, which is
+/// for the bot. Answers with what they are then.
+Future<void> _changeSettings(RequestContext ctx, Identity auth) async {
+  var user = auth.id.toString();
+  if (ctx.body['discord_id'] case final discord?) {
+    user = dbString((await _managed(ctx, auth, _id(discord)))['User']);
+  }
+  final settings = DiscordSettings.fromJson(
+    ctx.body,
+    await _settings(ctx, user),
+  );
+  await ctx.pool.execute(
+    "INSERT INTO `DiscordSettings` (`User`, `Tag`, `TagOn`, `ShowPronouns`) VALUES (:user, :tag, :on, :pronouns) "
+    "ON DUPLICATE KEY UPDATE `Tag` = VALUES(`Tag`), `TagOn` = VALUES(`TagOn`), `ShowPronouns` = VALUES(`ShowPronouns`);",
+    {"user": user, ...settings.values},
+  );
+  ctx.sendData(settings.toJson());
 }
 
 // ---------------------------------------------------------------- linking
@@ -338,6 +434,7 @@ Future<void> _user(RequestContext ctx, String discord) async {
   final link = await _link(ctx, discord);
   final user = dbUUID(link['User']);
   final fields = await _systemFields(ctx, user);
+  final settings = await _settings(ctx, user.toString());
   final res = await ctx.pool.execute(
     "SELECT a.*, f.`StartTime` FROM `Fronting` f JOIN `Alters` a ON a.`ID` = f.`AlterID` "
     "WHERE f.`User` = :user AND f.`EndTime` = 0 ORDER BY f.`StartTime` DESC, f.`ID`;",
@@ -348,6 +445,8 @@ Future<void> _user(RequestContext ctx, String discord) async {
     "username": dbString(link['UserName'] ?? link['DisplayName']),
     "proxy_mode": dbString(link['ProxyMode']),
     "last": link['LastAlter'],
+    "tag": settings.tagOn ? settings.tag : "",
+    "show_pronouns": settings.showPronouns,
     "fronting": [
       for (final r in res.rows.map((r) => r.assoc()))
         alterCard(

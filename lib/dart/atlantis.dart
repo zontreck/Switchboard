@@ -126,9 +126,13 @@ class Atlantis {
   int _session = 0;
 
   /// Whether they work for Astara Studios, as administrators of Atlantis mark
-  /// it. False until [checkEmployee] found out.
+  /// it. False until [checkAccount] found out.
   final employee = ValueNotifier(false);
   bool get isEmployee => employee.value;
+
+  /// The address of their profile picture, which is another one after every
+  /// change. Null if they have none, or until [checkAccount] found out.
+  final picture = ValueNotifier<String?>(null);
 
   /// Called when the session ended without the person asking for it.
   void Function() onSignedOut = () {};
@@ -162,19 +166,46 @@ class Atlantis {
     );
     _session++;
     employee.value = false;
+    picture.value = null;
   }
 
-  /// Asks for [isEmployee]. If nobody can be asked, it stays as it was known.
-  Future<void> checkEmployee() async {
+  /// Asks for [isEmployee] and [picture]. If nobody can be asked, they stay as
+  /// they were known.
+  Future<void> checkAccount() async {
     final session = _session;
     try {
       final js = await _signedIn("GET", "/auth/me");
       if (session != _session) return;
-      final account = js['account'];
-      employee.value = account is Map && account['employee'] == true;
+      _know(js['account']);
     } on AtlantisException catch (e) {
-      print("Whether this is an employee isn't known: $e");
+      print("More about the account isn't known: $e");
     }
+  }
+
+  void _know(Object? account) {
+    if (account is! Map) return;
+    employee.value = account['employee'] == true;
+    picture.value = switch (account['picture']) {
+      final String path => "$ATLANTIS_URL$path",
+      _ => null,
+    };
+  }
+
+  /// Where the profile picture of any account is. It answers that there is none
+  /// if they have none.
+  static String pictureOf(String account) =>
+      "$ATLANTIS_URL/auth/accounts/$account/picture";
+
+  /// Everybody can see it, also in other apps. Null takes it away.
+  Future<void> setPicture(Uint8List? png) async {
+    final session = _session;
+    final js = await _signedIn(
+      png == null ? "DELETE" : "PUT",
+      "/auth/me/picture",
+      body: png,
+      contentType: png == null ? null : "image/png",
+    );
+    if (session == _session) _know(js['account']);
   }
 
   Future<void> register(String username, String email, String password) => call(
@@ -251,6 +282,7 @@ class Atlantis {
   Future<void> _forget() async {
     _session++;
     employee.value = false;
+    picture.value = null;
     _access = null;
     _accessUntil = null;
     _refresh = null;
@@ -313,12 +345,19 @@ class Atlantis {
     String method,
     String path, {
     Object? body,
+    String? contentType,
   }) async {
     final token = await accessToken();
     if (token == null) {
       throw AtlantisException("signed_out", "Please sign in again.", 401);
     }
-    return call(method, path, body: body, token: token);
+    return call(
+      method,
+      path,
+      body: body,
+      token: token,
+      contentType: contentType,
+    );
   }
 
   /// One request, to Atlantis or, with a whole address, to its CDN.

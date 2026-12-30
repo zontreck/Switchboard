@@ -92,7 +92,6 @@ class _fontPage extends State<FontPage> {
                 ),
                 Divider(),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(
@@ -161,7 +160,7 @@ class _fontPage extends State<FontPage> {
                             "Download the font and use it from direct URL.",
                           ),
                           leading: Icon(Icons.download),
-                          tileColor: Color.fromARGB(75, 10, 10, 10),
+                          tileColor: Color(0x14FFFFFF),
                           onTap: () => _use(_download),
                         ),
                       ],
@@ -177,7 +176,6 @@ class _fontPage extends State<FontPage> {
                   ),
                 ),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(

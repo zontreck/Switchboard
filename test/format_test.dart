@@ -6,11 +6,14 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libac_dart/nbt/NbtIo.dart';
 import 'package:libac_dart/nbt/impl/CompoundTag.dart';
 import 'package:libac_dart/nbt/impl/LongTag.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
+import 'package:switchboard/pages/progress_bar.dart';
 import 'package:switchboard/dart/codecs/switchboard_format.dart';
 
 const cdn = "https://cdn.example.com";
@@ -91,6 +94,7 @@ SwitchboardFormat example({int alters = 40, int fronts = 3000}) {
           "id": id("folder", 0),
           "name": "In",
           "color": "FF112233",
+          "counted": false,
           "alters": [id("alter", 3), id("alter", 1)],
           "desc": "d",
           "parent": id("folder", 1),
@@ -112,6 +116,26 @@ SwitchboardFormat example({int alters = 40, int fronts = 3000}) {
           "alters": [id("alter", 2)],
         },
       ],
+      "groups": [
+        {
+          "id": id("group", 0),
+          "kind": "custom",
+          "name": "Close",
+          "all": {"visible": true},
+          "alters": {
+            id("alter", 2): {"name": false},
+          },
+        },
+      ],
+      "friends": <Map<String, dynamic>>[],
+      "background": {
+        "type": "gradient",
+        "colors": ["#102030", "#405060"],
+        "shape": "glow",
+        "angle": 0,
+        "dim": 10,
+      },
+      "bio": "We are **five** 🌻",
     },
     [
       ExportImage("avatars", id("image", 0), Uint8List.fromList([0, 128, 255])),
@@ -153,6 +177,56 @@ void main() {
     expect(SwitchboardFormat.decode(nbt).toJson(), js);
     printOnFailure("JSON ${js.length}, NBT ${nbt.length}");
     expect(nbt.length * 8, lessThan(js.length));
+  });
+
+  test("lists of colors stay as they are", () {
+    final file = example(alters: 4, fronts: 1);
+    final alters = file.data["alters"] as List;
+    for (final (i, colors) in [
+      [
+        [255, 1, 2, 3],
+        [0, 0, 0, 0],
+      ],
+      [
+        [128, 255, 255, 255],
+      ],
+      <List<int>>[],
+      [
+        [
+          [255, 1, 2, 3, "Moss"],
+          [255, 1, 2, 3],
+        ],
+        [
+          [255, 0, 0, 0],
+        ],
+      ],
+    ].indexed) {
+      final fields = alters[i]["fields"] as Map;
+      fields[fields.keys.first] = {"type": 5, "data": colors, "names": i.isOdd};
+    }
+    same(SwitchboardFormat.decode(file.toJson()), file);
+    same(SwitchboardFormat.decode(file.toNbt()), file);
+  });
+
+  test("progress bars stay as they are", () {
+    final file = example();
+    final alters = file.data["alters"] as List;
+    for (final (i, data) in [
+      [0, {}],
+      Progress(percent: 42).toJson(),
+      Progress(
+        percent: 100,
+        style: ProgressStyle.seal,
+        motion: ProgressMotion.stripes,
+        second: const Color(0xFF112233),
+        round: false,
+      ).toJson(),
+    ].indexed) {
+      final fields = alters[i]["fields"] as Map;
+      fields[fields.keys.first] = {"type": 6, "data": data};
+    }
+    same(SwitchboardFormat.decode(file.toJson()), file);
+    same(SwitchboardFormat.decode(file.toNbt()), file);
   });
 
   test("links to images take little space", () {
@@ -242,6 +316,13 @@ void main() {
     (small.data["alters"] as List).removeAt(5);
     final gone = UUID.v5(UUID.ZERO, "alter5").toString();
     (small.data["fronting"] as List).removeWhere((f) => f["alter"] == gone);
+    // They are from before these were there.
+    small.data
+      ..remove("background")
+      ..remove("bio")
+      ..remove("groups")
+      ..remove("friends");
+    (small.data["folders"] as List).first.remove("counted");
     for (final file in crossFiles) {
       same(SwitchboardFormat.decode(base64.decode(file)), small);
     }

@@ -9,8 +9,12 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/Constants.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/pages/background.dart';
 import 'package:switchboard/pages/elements.dart';
+import 'package:switchboard/pages/navigation.dart';
 import 'package:switchboard/sb.dart';
+import 'package:switchboard/glass.dart';
+import 'package:switchboard/pages/color_list.dart';
 import 'package:switchboard/theme.dart';
 
 class AppearanceSettings extends StatefulWidget {
@@ -42,7 +46,7 @@ class _visual extends State<AppearanceSettings> {
 
               children: [
                 Card(
-                  child: SwitchListTile(
+                  child: Toggle(
                     secondary: Icon(Icons.water_drop),
                     title: Text("Liquid Glass"),
                     subtitle: Text(
@@ -57,11 +61,41 @@ class _visual extends State<AppearanceSettings> {
                     },
                   ),
                 ),
+                Card(
+                  child: ListTile(
+                    leading: Icon(Icons.wallpaper),
+                    title: Text("Background"),
+                    subtitle: Text(
+                      "A color, a gradient, an image or a GIF behind the app",
+                    ),
+                    trailing: Icon(Icons.chevron_right),
+                    onTap: () => chooseAppBackground(context),
+                  ),
+                ),
+                SizedBox(height: 25),
+                Center(
+                  child: Text("Navigation bar", style: TextStyle(fontSize: 22)),
+                ),
+                Divider(),
+                Card(
+                  child: Padding(
+                    padding: EdgeInsetsGeometry.all(8),
+                    child: NavigationSettings(),
+                  ),
+                ),
+                SizedBox(height: 25),
+                Center(
+                  child: Text(
+                    "Lists of colors",
+                    style: TextStyle(fontSize: 22),
+                  ),
+                ),
+                Divider(),
+                Card(child: ColorListSettings()),
                 SizedBox(height: 25),
                 Center(child: Text("Alters", style: TextStyle(fontSize: 22))),
                 Divider(),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(
@@ -75,10 +109,11 @@ class _visual extends State<AppearanceSettings> {
                         ),
                         SizedBox(height: 25),
 
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: ms.flushPictures,
                           onChanged: (B) {
-                            ms.flushPictures = B ?? false;
+                            ms.flushPictures = B;
                             setAppSettings().then((V) {
                               setState(() {});
                             });
@@ -86,23 +121,25 @@ class _visual extends State<AppearanceSettings> {
                           title: Text("Flush Pictures"),
                         ),
 
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: ms.squarePicture,
-                          enabled: !ms.flushPictures,
-                          onChanged: (B) {
-                            if (ms.flushPictures) return;
-                            ms.squarePicture = B ?? false;
-                            setAppSettings().then((V) {
-                              setState(() {});
-                            });
-                          },
+                          onChanged: ms.flushPictures
+                              ? null
+                              : (B) {
+                                  ms.squarePicture = B;
+                                  setAppSettings().then((V) {
+                                    setState(() {});
+                                  });
+                                },
                           title: Text("Square Pictures"),
                         ),
 
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: ms.roundedBorder,
                           onChanged: (B) {
-                            ms.roundedBorder = B ?? true;
+                            ms.roundedBorder = B;
                             setAppSettings().then((V) {
                               setState(() {});
                             });
@@ -110,10 +147,11 @@ class _visual extends State<AppearanceSettings> {
                           title: Text("Rounded Borders"),
                         ),
 
-                        CheckboxListTile(
+                        Toggle(
+                          box: true,
                           value: ms.disableGlowAnimations,
                           onChanged: (B) {
-                            ms.disableGlowAnimations = B ?? false;
+                            ms.disableGlowAnimations = B;
                             setAppSettings().then((V) {
                               setState(() {});
                             });
@@ -151,7 +189,7 @@ class _visual extends State<AppearanceSettings> {
                         SizedBox(height: 15),
                         ListTile(
                           title: Text("Alter Background Color"),
-                          tileColor: Color.fromARGB(75, 10, 10, 10),
+                          tileColor: Color(0x14FFFFFF),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(16),
                           ),
@@ -184,9 +222,9 @@ class _visual extends State<AppearanceSettings> {
                                     ),
                                   ],
                                   content: SingleChildScrollView(
-                                    child: ColorPicker(
-                                      pickerColor: tempColor,
-                                      onColorChanged: (C) {
+                                    child: ColorChooser(
+                                      color: tempColor,
+                                      onChanged: (C) {
                                         tempColor = C;
 
                                         setState(() {});
@@ -202,7 +240,7 @@ class _visual extends State<AppearanceSettings> {
 
                         ListTile(
                           title: Text("Alter Text Color"),
-                          tileColor: Color.fromARGB(75, 10, 10, 10),
+                          tileColor: Color(0x14FFFFFF),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(16),
                           ),
@@ -233,9 +271,9 @@ class _visual extends State<AppearanceSettings> {
                                     ),
                                   ],
                                   content: SingleChildScrollView(
-                                    child: ColorPicker(
-                                      pickerColor: tempColor,
-                                      onColorChanged: (C) {
+                                    child: ColorChooser(
+                                      color: tempColor,
+                                      onChanged: (C) {
                                         tempColor = C;
 
                                         setState(() {});
@@ -283,7 +321,6 @@ class _visual extends State<AppearanceSettings> {
                 ),
                 Divider(),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(
@@ -295,7 +332,7 @@ class _visual extends State<AppearanceSettings> {
                           subtitle: Text(
                             "Used mostly by the navigation bar on the main screen. Current page selection color.",
                           ),
-                          tileColor: Color.fromARGB(75, 10, 10, 10),
+                          tileColor: Color(0x14FFFFFF),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(16),
                           ),
@@ -310,9 +347,9 @@ class _visual extends State<AppearanceSettings> {
                               builder: (bldr) {
                                 return AlertDialog(
                                   title: Text("Pick a color"),
-                                  content: ColorPicker(
-                                    pickerColor: tempColor,
-                                    onColorChanged: (C) {
+                                  content: ColorChooser(
+                                    color: tempColor,
+                                    onChanged: (C) {
                                       tempColor = C;
                                     },
                                   ),
@@ -335,7 +372,7 @@ class _visual extends State<AppearanceSettings> {
                         SizedBox(height: 16),
                         ListTile(
                           title: Text("NavBar Tab Not Selected Color"),
-                          tileColor: Color.fromARGB(75, 10, 10, 10),
+                          tileColor: Color(0x14FFFFFF),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadiusGeometry.circular(16),
                           ),
@@ -355,9 +392,9 @@ class _visual extends State<AppearanceSettings> {
                               builder: (bldr) {
                                 return AlertDialog(
                                   title: Text("Pick a color"),
-                                  content: ColorPicker(
-                                    pickerColor: tempColor,
-                                    onColorChanged: (C) {
+                                  content: ColorChooser(
+                                    color: tempColor,
+                                    onChanged: (C) {
                                       tempColor = C;
                                     },
                                   ),
@@ -418,7 +455,6 @@ class _visual extends State<AppearanceSettings> {
                                     height: 150,
                                     child: SingleChildScrollView(
                                       child: Card(
-                                        elevation: 8,
                                         child: Text(
                                           data,
                                           style: TextStyle(fontSize: 16),

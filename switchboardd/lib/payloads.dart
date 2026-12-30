@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:switchboardd/background.dart';
 import 'package:libac_dart/utils/Converter.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
@@ -145,15 +146,36 @@ class ServerPolicyResponse extends BasicResponse {
   }
 }
 
+/// How long what somebody writes about their system can be. Dart, JavaScript and
+/// C# all count like this.
+const int maxBio = 10000;
+
 class ServerUserResponse extends BasicResponse {
   String user;
   String displayName;
   int alterCount;
+
+  /// How many of them others are told about. Only in one's own profile.
+  int? countedAlters;
+
+  /// Behind the app. Only in one's own profile.
+  Background? background;
+
+  /// About the whole system, in Markdown. Only in one's own profile. For others,
+  /// `/shared` has it.
+  String? bio;
   int accountLevel;
+
+  /// Works for Astara Studios.
+  bool employee;
   UUID id;
   List<ServerField> fields;
 
   ServerUserResponse({
+    this.employee = false,
+    this.countedAlters,
+    this.background,
+    this.bio,
     required this.user,
     required this.displayName,
     required this.alterCount,
@@ -172,6 +194,7 @@ class ServerUserResponse extends BasicResponse {
       displayName = "",
       alterCount = 0,
       accountLevel = 0,
+      employee = false,
       id = UUID.ZERO,
       fields = [],
       super(ID: UUID.ZERO, Path: "", Success: false, Method: "", Reason: "") {
@@ -184,7 +207,11 @@ class ServerUserResponse extends BasicResponse {
     user = d['user'] ?? "";
     displayName = d['displayName'] ?? "";
     alterCount = d['alter_count'] ?? 0;
+    countedAlters = d['counted_alters'];
+    background = Background.read(d['background']);
+    bio = d['bio'];
     accountLevel = d['level'] ?? 0;
+    employee = d['employee'] == true;
     id = d['id'] == null ? UUID.ZERO : UUID.parse(d['id']);
     fields = [];
     for (var field in (d['fields'] as List? ?? const [])) {
@@ -204,7 +231,11 @@ class ServerUserResponse extends BasicResponse {
       "user": user,
       "displayName": displayName,
       "alter_count": alterCount,
+      "counted_alters": ?countedAlters,
+      "background": ?background?.toJson(),
+      "bio": ?bio,
       "level": accountLevel,
+      "employee": employee,
       "id": id.toString(),
       "fields": lst,
     };
@@ -219,6 +250,15 @@ class ClientUser {
   String DisplayName;
   int AccountLevel;
   int AlterCount;
+
+  /// How many of them others are told about. Null if an old server didn't say.
+  int? CountedAlters;
+
+  /// Behind the app, or null for the usual one.
+  Background? background;
+
+  /// About the whole system.
+  String? bio;
   int FetchTime;
   List<ServerField> Fields;
 
@@ -239,6 +279,9 @@ class ClientUser {
     required this.DisplayName,
     required this.AccountLevel,
     required this.AlterCount,
+    this.CountedAlters,
+    this.background,
+    this.bio,
     required this.Fields,
   }) : FetchTime = TimeUtils.getUnixTimestamp();
 
@@ -281,6 +324,9 @@ class ClientUser {
       DisplayName: displayName,
       AccountLevel: accountLevel,
       AlterCount: alterCount,
+      CountedAlters: js['counted_alters'] as int?,
+      background: Background.read(js['background']),
+      bio: js['bio'] as String?,
       Fields: fields,
     );
   }
@@ -327,7 +373,9 @@ enum ServerFieldType {
   Color(2),
   Date(3),
   Number(4),
-  Boolean(5);
+  Boolean(5),
+  ColorList(6),
+  ProgressBar(7);
 
   const ServerFieldType(int type) : _type = type;
 
@@ -343,6 +391,8 @@ enum ServerFieldType {
     if (Date._type == type) return Date;
     if (Number._type == type) return Number;
     if (Boolean._type == type) return Boolean;
+    if (ColorList._type == type) return ColorList;
+    if (ProgressBar._type == type) return ProgressBar;
 
     return Unknown;
   }
@@ -374,6 +424,10 @@ enum ServerFieldType {
         return "Number";
       case Boolean:
         return "Boolean (Yes/No)";
+      case ColorList:
+        return "List of Colors";
+      case ProgressBar:
+        return "Progress Bar";
     }
   }
 }
@@ -462,6 +516,10 @@ class ServerFieldData {
   }
 }
 
+/// In the flags of an alter: they aren't in the count that others see. 1 was
+/// once meant for the opposite, but nobody could ever set it.
+const int ALTER_NOT_COUNTED = 2;
+
 class ServerAlter {
   UUID id;
   UUID user;
@@ -470,6 +528,9 @@ class ServerAlter {
 
   /// Like [avatarUrl]: empty, an https address, or the name of an image.
   String bannerUrl;
+
+  /// Behind their page. Null for that of the account.
+  Background? background;
   int sortOrder;
   int subid;
   UUID parent;
@@ -484,6 +545,7 @@ class ServerAlter {
     required this.name,
     required this.avatarUrl,
     this.bannerUrl = "",
+    this.background,
     this.sortOrder = 0,
     required this.subid,
     required this.parent,
@@ -500,6 +562,7 @@ class ServerAlter {
       "name": name,
       "avatar_url": avatarUrl,
       "banner_url": bannerUrl,
+      "background": background?.toJson(),
       "order": sortOrder,
       "subid": subid,
       "parent": parent.toString(),
@@ -534,6 +597,7 @@ class ServerAlter {
       name: js['name'],
       avatarUrl: js['avatar_url'] ?? "",
       bannerUrl: js['banner_url'] ?? "",
+      background: Background.read(js['background']),
       sortOrder: js['order'] ?? 0,
       subid: js['subid'],
       parent: UUID.validate(js['parent'] ?? "")

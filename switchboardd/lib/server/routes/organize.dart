@@ -9,70 +9,54 @@ import 'package:switchboardd/server/routes/alter.dart' show maxAlters;
 const int _maxName = 255;
 const int _maxDescription = 65535;
 
-/// Most folders, and most tags, one account can have.
-const int maxGroups = 1000;
+/// Most folders one account can have.
+const int maxGroups = 2000;
 
 /// Hard stop when walking up folders, in case of corrupt data.
 const int _maxDepth = 256;
 
 final RegExp _color = RegExp(r'^[0-9A-Fa-f]{8}$');
 
-/// Folders and tags work the same, except that folders nest and have a
-/// description. An alter can be in any number of either.
-enum _Kind {
-  folder("Folders", "AlterFolders", "FolderID"),
-  tag("Tags", "AlterTags", "TagID");
-
-  final String table;
-  final String members;
-  final String key;
-  const _Kind(this.table, this.members, this.key);
-}
-
-Future<void> handleFolder(RequestContext ctx) => _handle(ctx, _Kind.folder);
-Future<void> handleTag(RequestContext ctx) => _handle(ctx, _Kind.tag);
-
-/// GET /organize: all folders and tags, with the alters in them.
+/// GET /organize: all folders, with the alters in them. `tags` is for older apps,
+/// which had them apart; they are folders now.
 Future<void> handleOrganize(RequestContext ctx) async {
   final user = {"user": ctx.requireLogin().id.toString()};
   if (ctx.method != "GET") {
     throw RequestError(ServerErrorCodes.error_method_not_allowed);
   }
 
-  Future<List<Map<String, dynamic>>> load(_Kind kind) async {
-    final rows = await ctx.pool.execute(
-      "SELECT * FROM `${kind.table}` WHERE `UserID` = :user ORDER BY `SortOrder`, `Name`;",
-      user,
-    );
-    final members = await ctx.pool.execute(
-      "SELECT m.`${kind.key}` AS owner, m.`AlterID` FROM `${kind.members}` m "
-      "JOIN `${kind.table}` t ON t.`ID` = m.`${kind.key}` "
-      "WHERE t.`UserID` = :user ORDER BY m.`SortOrder`, m.`AlterID`;",
-      user,
-    );
-    final alters = <String, List<String>>{};
-    for (final row in members.rows) {
-      alters
-          .putIfAbsent(dbString(row.colByName('owner')), () => [])
-          .add(dbString(row.colByName('AlterID')));
-    }
-    return [
+  final rows = await ctx.pool.execute(
+    "SELECT * FROM `Folders` WHERE `UserID` = :user ORDER BY `SortOrder`, `Name`;",
+    user,
+  );
+  final members = await ctx.pool.execute(
+    "SELECT m.`FolderID`, m.`AlterID` FROM `AlterFolders` m "
+    "JOIN `Folders` f ON f.`ID` = m.`FolderID` "
+    "WHERE f.`UserID` = :user ORDER BY m.`SortOrder`, m.`AlterID`;",
+    user,
+  );
+  final alters = <String, List<String>>{};
+  for (final row in members.rows) {
+    alters
+        .putIfAbsent(dbString(row.colByName('FolderID')), () => [])
+        .add(dbString(row.colByName('AlterID')));
+  }
+  ctx.sendData({
+    "folders": [
       for (final r in rows.rows.map((r) => r.assoc()))
         {
           "id": dbString(r['ID']),
           "name": dbString(r['Name']),
           "color": dbString(r['Color']),
           "order": dbInt(r['SortOrder']),
-          if (kind == _Kind.folder) ...{
-            "parent": dbStringOrNull(r['ParentFolder']),
-            "desc": dbString(r['Description']),
-          },
+          "counted": r['Counted'] == null ? null : dbBool(r['Counted']),
+          "parent": dbStringOrNull(r['ParentFolder']),
+          "desc": dbString(r['Description']),
           "alters": alters[dbString(r['ID'])] ?? <String>[],
         },
-    ];
-  }
-
-  ctx.sendData({"folders": await load(_Kind.folder), "tags": await load(_Kind.tag)});
+    ],
+    "tags": <Object>[],
+  });
 }
 
 String groupName(dynamic value) {
@@ -89,6 +73,15 @@ String groupColor(dynamic value) {
     throw RequestError(ServerErrorCodes.error_bad_request);
   }
   return value.toUpperCase();
+}
+
+/// Whether the alters in it are in the count that others see. Null is as in the
+/// folder above.
+bool? groupCounted(dynamic value) {
+  if (value != null && value is! bool) {
+    throw RequestError(ServerErrorCodes.error_bad_request);
+  }
+  return value;
 }
 
 String groupDescription(dynamic value) {
@@ -152,10 +145,10 @@ Future<List<String>> ownAlters(
   return ids.toList();
 }
 
-Future<void> _handle(RequestContext ctx, _Kind kind) async {
+/// /folder/{id}. Older apps also make some with `/tag/new`.
+Future<void> handleFolder(RequestContext ctx) async {
   final auth = ctx.requireLogin();
   final user = auth.id.toString();
-  final isFolder = kind == _Kind.folder;
   final now = TimeUtils.getUnixTimestamp();
   final body = ctx.body;
 
@@ -166,13 +159,12 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
     final name = groupName(body['name']);
     final color = groupColor(body['color']);
     final desc = groupDescription(body['desc']);
+    final counted = groupCounted(body['counted']);
     final id = UUID.v4().toString();
     await ctx.pool.transactional((conn) async {
-      final parent = isFolder
-          ? await _parentOf(conn, user, body['parent'])
-          : null;
+      final parent = await _parentOf(conn, user, body['parent']);
       final res = await conn.execute(
-        "SELECT COUNT(*) AS c, COALESCE(MAX(`SortOrder`) + 1, 0) AS next FROM `${kind.table}` WHERE `UserID` = :user;",
+        "SELECT COUNT(*) AS c, COALESCE(MAX(`SortOrder`) + 1, 0) AS next FROM `Folders` WHERE `UserID` = :user;",
         {"user": user},
       );
       if (dbInt(res.rows.first.colByName('c')) >= maxGroups) {
@@ -184,19 +176,13 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
         "name": name,
         "color": color,
         "next": dbInt(res.rows.first.colByName('next')),
+        "counted": counted == null ? null : (counted ? 1 : 0),
       };
-      if (isFolder) {
-        await conn.execute(
-          "INSERT INTO `Folders` (`ID`, `ParentFolder`, `Name`, `UserID`, `Created`, `Modified`, `Color`, `Description`, `SortOrder`) "
-          "VALUES (:id, :parent, :name, :user, :now, :now, :color, :desc, :next);",
-          {...values, "parent": parent, "desc": desc, "now": now},
-        );
-      } else {
-        await conn.execute(
-          "INSERT INTO `Tags` (`ID`, `UserID`, `Name`, `Color`, `SortOrder`) VALUES (:id, :user, :name, :color, :next);",
-          values,
-        );
-      }
+      await conn.execute(
+        "INSERT INTO `Folders` (`ID`, `ParentFolder`, `Name`, `UserID`, `Created`, `Modified`, `Color`, `Description`, `SortOrder`, `Counted`) "
+        "VALUES (:id, :parent, :name, :user, :now, :now, :color, :desc, :next, :counted);",
+        {...values, "parent": parent, "desc": desc, "now": now},
+      );
     });
     ctx.sendData({"id": id});
     return;
@@ -207,53 +193,58 @@ Future<void> _handle(RequestContext ctx, _Kind kind) async {
   final keys = {"id": id, "user": user};
   await ctx.pool.transactional((conn) async {
     final found = await conn.execute(
-      "SELECT `ID` FROM `${kind.table}` WHERE `ID` = :id AND `UserID` = :user FOR UPDATE;",
+      "SELECT `ID` FROM `Folders` WHERE `ID` = :id AND `UserID` = :user FOR UPDATE;",
       keys,
     );
-    if (found.rows.isEmpty) throw RequestError(ServerErrorCodes.error_not_found);
+    if (found.rows.isEmpty)
+      throw RequestError(ServerErrorCodes.error_not_found);
 
     switch (ctx.method) {
       case "PATCH":
         final set = <String, dynamic>{
           if (body.containsKey('name')) 'Name': groupName(body['name']),
           if (body.containsKey('color')) 'Color': groupColor(body['color']),
+          if (body.containsKey('counted'))
+            'Counted': switch (groupCounted(body['counted'])) {
+              null => null,
+              final counted => counted ? 1 : 0,
+            },
           if (body.containsKey('order'))
             'SortOrder':
                 jsInt(body['order']) ??
                 (throw RequestError(ServerErrorCodes.error_bad_request)),
-          if (isFolder && body.containsKey('desc'))
+          if (body.containsKey('desc'))
             'Description': groupDescription(body['desc']),
-          if (isFolder && body.containsKey('parent'))
+          if (body.containsKey('parent'))
             'ParentFolder': await _parentOf(
               conn,
               user,
               body['parent'],
               moving: id,
             ),
-          if (isFolder) 'Modified': now,
+          'Modified': now,
         };
-        if (set.isEmpty) return;
         // The columns come from the list above, never from the request.
         await conn.execute(
-          "UPDATE `${kind.table}` SET ${set.keys.map((c) => '`$c` = :$c').join(', ')} "
+          "UPDATE `Folders` SET ${set.keys.map((c) => '`$c` = :$c').join(', ')} "
           "WHERE `ID` = :id AND `UserID` = :user;",
           {...set, ...keys},
         );
       case "DELETE":
         // Subfolders, and who is in it, go by foreign key.
         await conn.execute(
-          "DELETE FROM `${kind.table}` WHERE `ID` = :id AND `UserID` = :user;",
+          "DELETE FROM `Folders` WHERE `ID` = :id AND `UserID` = :user;",
           keys,
         );
       case "PUT":
         final alters = await ownAlters(conn, auth.id, body['alters']);
         await conn.execute(
-          "DELETE FROM `${kind.members}` WHERE `${kind.key}` = :id;",
+          "DELETE FROM `AlterFolders` WHERE `FolderID` = :id;",
           {"id": id},
         );
         for (final (i, alter) in alters.indexed) {
           await conn.execute(
-            "INSERT INTO `${kind.members}` (`${kind.key}`, `AlterID`, `SortOrder`) VALUES (:id, :alter, :order);",
+            "INSERT INTO `AlterFolders` (`FolderID`, `AlterID`, `SortOrder`) VALUES (:id, :alter, :order);",
             {"id": id, "alter": alter, "order": i},
           );
         }

@@ -8,6 +8,7 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/codecs/any_format.dart';
 import 'package:switchboard/dart/codecs/switchboard_format.dart';
+import 'package:switchboard/dart/friends.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/dart/organize.dart';
@@ -101,7 +102,9 @@ class Backup {
     "Alters",
     "Custom fields",
     "Front history",
-    "Folders and tags",
+    "Folders",
+    "Friends and permission groups",
+    "Discord settings",
     "List of images",
     for (final c in embed) c.title,
   ];
@@ -145,13 +148,41 @@ class Backup {
       step.update(howMany(fronts.data.length, "entry", "entries"));
       return fronts;
     });
-    final organization = await job.step("Folders and tags", (step) async {
+    final organization = await job.step("Folders", (step) async {
       final all = await NetworkInterface.getOrganization();
-      step.update(
-        "${howMany(all.folders.length, "folder")}, "
-        "${howMany(all.tags.length, "tag")}",
-      );
+      step.update(howMany(all.folders.length, "folder"));
       return all;
+    });
+    final (access, friends) = await job.step("Friends and permission groups", (
+      step,
+    ) async {
+      try {
+        final access = await NetworkInterface.getAccessGroups();
+        final friends = await NetworkInterface.getFriends();
+        final all = {
+          // Those from an earlier import that aren't friends yet come along.
+          for (final p in [
+            ...friends[FriendList.friends],
+            ...friends[FriendList.imported],
+          ])
+            p.id: p,
+        };
+        step.update(
+          "${howMany(access.length, "group")}, ${howMany(all.length, "friend")}",
+        );
+        return (access, [...all.values]);
+      } on NotOnServer {
+        step.update("This server has none");
+        return (null, null);
+      }
+    });
+    final discord = await job.step("Discord settings", (step) async {
+      try {
+        return await NetworkInterface.getDiscordSettings();
+      } on NoDiscordSettings {
+        step.update("This server has none");
+        return null;
+      }
     });
     final images = await job.step("List of images", (step) async {
       final images = <CdnImage>[];
@@ -187,6 +218,8 @@ class Backup {
     }
 
     final user = MemoryState.A.currentUser;
+    final mine = await NetworkInterface.getUser("");
+    _need(mine.success, mine.reason);
     final alterIDs = {for (final a in alters) a.id.toString()};
     final fieldIDs = {for (final f in fields.data) f.fieldID.toString()};
 
@@ -194,10 +227,21 @@ class Backup {
       "id": g.id,
       "name": g.name,
       "color": g.color,
+      "counted": ?g.counted,
       "alters": [
         for (final a in g.alters)
           if (alterIDs.contains(a)) a,
       ],
+    };
+
+    // They can still have rules for fields that are gone.
+    final permissions = {
+      for (final p in Permission.ofSystem) p.id,
+      for (final p in Permission.all(fields.data)) p.id,
+    };
+    Rules rules(Rules rules) => {
+      for (final e in rules.entries)
+        if (permissions.contains(e.key)) e.key: e.value,
     };
 
     final data = <String, dynamic>{
@@ -207,6 +251,11 @@ class Backup {
       "app": MemoryState.A.applicationVersion,
       "cdn": CDN_URL,
       "user": {"id": user.ID.toString(), "name": user.Name},
+      "background": ?Images.behind(
+        user.ID.toString(),
+        mine.data?.background,
+      )?.toJson(),
+      "bio": ?mine.data?.bio,
       "fields": [for (final f in fields.data) f.encode()],
       "alters": [
         for (final a in alters)
@@ -215,6 +264,7 @@ class Backup {
             "name": a.name,
             "avatar": a.avatarAddress ?? "",
             "banner": a.bannerAddress ?? "",
+            "background": ?a.shownBackground?.toJson(),
             "subid": a.subid,
             "parent": alterIDs.contains(a.parent.toString())
                 ? a.parent.toString()
@@ -244,7 +294,28 @@ class Backup {
                 : null,
           },
       ],
-      "tags": [for (final t in organization.tags) group(t)],
+      // Older files have some folders here.
+      "tags": <Object>[],
+      if (access != null)
+        "groups": [
+          for (final g in access)
+            {
+              "id": g.id,
+              "kind": g.kind.name,
+              "name": g.name,
+              "all": rules(g.all),
+              "alters": {
+                for (final e in g.alters.entries)
+                  if (alterIDs.contains(e.key)) e.key: rules(e.value),
+              },
+            },
+        ],
+      if (friends != null)
+        "friends": [
+          for (final f in friends)
+            {"id": f.id, "name": f.name, "groups": f.groups},
+        ],
+      "discord": ?discord?.toJson(),
     };
 
     return (
@@ -357,7 +428,11 @@ class Backup {
     final alters = await _readAlters(job);
     final names = <String, String>{};
     for (final a in alters) {
-      for (final address in [a.avatarAddress, a.bannerAddress]) {
+      for (final address in [
+        a.avatarAddress,
+        a.bannerAddress,
+        a.shownBackground?.image,
+      ]) {
         if (address != null) names.putIfAbsent(address, () => a.name);
       }
     }
@@ -537,12 +612,20 @@ class Backup {
           : "${file.cdn}/files/images/${file.userID}/$reference";
     }
 
+    // The server checks the rest of it.
+    Object? background(Object? b) => b is Map && b['image'] is String
+        ? {...b, "image": image(b['image'])}
+        : b;
+
     return {
       ...file.data,
+      "background": background(move(file.data['background'])),
+      "bio": move(file.data['bio']),
       "alters": [
         for (final a in move(file.data['alters']) as List)
           {
             ...a as Map<String, dynamic>,
+            "background": background(a['background']),
             "avatar": image(a['avatar'] as String? ?? ""),
             "banner": image(a['banner'] as String? ?? ""),
           },

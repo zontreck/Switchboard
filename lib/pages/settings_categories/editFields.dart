@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/payloads.dart';
 
@@ -23,6 +24,16 @@ import 'package:switchboardd/payloads.dart';
     icon: Icons.palette,
     name: "Color",
     text: "A color to pick",
+  ),
+  ServerFieldType.ColorList => (
+    icon: Icons.color_lens,
+    name: "List of colors",
+    text: "Several colors in a row, such as those of a flag",
+  ),
+  ServerFieldType.ProgressBar => (
+    icon: Icons.linear_scale,
+    name: "Progress bar",
+    text: "How far something is, with a look for each alter",
   ),
   ServerFieldType.Date => (
     icon: Icons.event,
@@ -67,7 +78,10 @@ bool _builtIn(ServerField field) => field.fieldType.value() < 0;
 /// Whether what alters have in a field still fits after changing its type.
 bool _fits(ServerFieldType from, ServerFieldType to) {
   const text = {ServerFieldType.PlainText, ServerFieldType.Markdown};
-  return from == to || text.contains(from) && text.contains(to);
+  return from == to ||
+      text.contains(from) && text.contains(to) ||
+      // It becomes the first of the list.
+      from == ServerFieldType.Color && to == ServerFieldType.ColorList;
 }
 
 void _check(S2CLazyResponse reply) {
@@ -201,10 +215,10 @@ class _EditFieldsState extends State<EditFieldsPage> {
       appBar: AppBar(title: const Text("Fields")),
       floatingActionButton: fields == null || _error != null
           ? null
-          : FloatingActionButton.extended(
+          : FloatingButton(
               onPressed: _edit,
               icon: const Icon(Icons.add),
-              label: const Text("New field"),
+              label: "New field",
             ),
       body: SafeArea(
         child: Center(
@@ -269,6 +283,8 @@ class _EditFieldState extends State<EditFieldPage> {
     ServerFieldType.Number,
     ServerFieldType.Date,
     ServerFieldType.Color,
+    ServerFieldType.ColorList,
+    ServerFieldType.ProgressBar,
     ServerFieldType.Boolean,
   ];
 

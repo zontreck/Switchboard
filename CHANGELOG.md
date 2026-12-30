@@ -1,3 +1,39 @@
+# 0.4.3
+
+## ADD:
+
+- [x] Editing an alter has three tabs: Bio, Custom fields and Folders. The folders are a tree with check boxes and a search. They can be collapsed, and while scrolling, the ones you are in stay at the top. With Liquid Glass, every folder in it is glass
+- [x] Tags are folders now. The ones there are became folders at the top, with the same alters
+- [x] A button above the list of alters hides the folders
+- [x] On the Fronting and History pages, the menu (hold, or the three dots) can correct when somebody fronted. On the History page it can also remove an entry, and in the list of alters it can add a time that is missing
+- [x] A new type of field: a list of colors, in one or more rows. They can be dragged into another order or row, can have names, and the names can be listed too. A field with a single color can be changed into one, and keeps the color
+- [x] The appearance settings say how lists of colors look: joined strips, circles, squares, or squares that follow Rounded Borders
+- [x] A new type of field: a progress bar. When editing an alter, its style (bar, blocks, dots, liquid or ring), size, colors and animation can be chosen
+- [x] Employees can choose the Atlantis logo as a progress bar, drawn as far as the progress. Tapping it breaks the app to pieces, draws all of the logo anew, and puts everything back
+- [x] Long text wraps in the text boxes when editing an alter
+- [x] The appearance settings have a section for the navigation bar: which pages are on it, and in which order
+- [x] A bio about the whole system, in the account settings. Friends see it if a permission group allows "Your bio", exports have it, and imports from other apps bring their description of the system along
+- [x] Employees have the Seal of Astara next to their name among friends, in requests and when somebody is searched for
+- [x] Tapping a friend opens their profile, with their bio, who is fronting and their alters. The button next to them says what they can see, and swiping to the right removes them
+- [x] When editing an alter, they can be added to permission groups and removed from them
+- [x] Backgrounds for the whole app, and for the page of each alter: a color, a gradient, an image or a GIF that moves, with and without Liquid Glass. They can be darkened, so that text stays readable
+- [x] Permission groups say who sees the background of the app behind your system, and those of alters. New friends see them. Whoever wasn't shown the banner isn't shown the background either
+- [x] Exports have the backgrounds, and importing brings them back
+- [x] ProxyBot: adds the permissions it needs to its default install settings at Discord when it starts, so that servers it is added to give them
+- [x] Notifications of friend requests, on iPhone, iPad and Android
+- [x] Notifications when the front of a friend changes. Both have to want it: whoever fronts shares it, and the friend turns it on. Each can be turned on and off for all friends, and for single ones in their profile or in the notification settings. They only have what permission groups let the friend see, and come once nothing changed for a minute
+- [x] The notification settings tell system alerts from app updates, and can also be opened on computers
+- [x] Server Endpoint : `PUT /background`
+- [x] Website: a link to BugVault in the menu, on the features page and in the FAQ, for bugs and requests
+
+## CHANGE:
+
+- [x] With Liquid Glass, buttons, switches, sliders, chips and choosers are glass too, check boxes in the settings are switches, and the cards in the settings no longer have a dark shadow around them
+- [x] Choosing a color works fully again everywhere, also by typing its code
+- [x] In permission groups, what is allowed is green, and what isn't is red
+- [x] ProxyBot: when it may not proxy in a channel, it says which permissions are missing, and whether the server or only that channel refuses them, with a link that gives them
+- [x] Website: friends with permission groups, folders, images in Markdown, exports, and imports from Ourcana and PluralKit are listed as features, and no longer as plans. Ko-Fi buttons open Ko-Fi
+
 # 0.4.2
 
 ## ADD:
@@ -5,14 +41,31 @@
 - [x] When editing an alter, only the folders and tags they are in are shown. "Add" lists all of them, with a search
 - [x] Employees of Astara Studios have no limit on images, and Support Us tells them that a subscription gives them nothing more
 - [x] Employees have the Seal of Astara next to their name, as in BugVault
+- [x] A system tag, which goes after the name of every alter on Discord. It has its own page in the account settings, and can be turned off there
+- [x] ProxyBot: `/systemtag` sets the same tag
+- [x] A setting on the Discord page shows the pronouns of alters in parentheses after their name on Discord
+- [x] Exports have the system tag and the setting for pronouns, and importing brings them back
+- [x] Friends, by username. They have to accept, and whoever is declined isn't told. What friends show can be seen from the list of friends
+- [x] Permission groups say what others can see: the name, avatar, banner, fronting, number of alters, and every field, each allowed, not allowed, or not set. A single alter can be shown in part, or hidden completely
+- [x] A friend can have several groups, in any order. The highest one that says something decides, and what none of them allows is hidden. New friends get the group Friends, and Everyone is for all who are signed in. "See what they see" shows it beforehand
+- [x] Friends see all alters by default, but not who is fronting, or fields that you made yourself. Nobody else sees anything, not even how many alters there are
+- [x] The account page shows how many alters there are, and how many of them others are told about
+- [x] Alters, folders and tags can be left out of the number that others see. Folders can count again what the folder above leaves out
+- [x] A profile picture, which is that of the Atlantis account. It is shown in the menu, to friends, and when somebody is searched for
+- [x] Exports have the permission groups and the names of friends. Importing makes nobody a friend: they are under "Friends Found In Import Data", and get their groups back once they accept
+- [x] Server Endpoints : `/friends`, `/groups` and `/shared`
+- [x] Server Endpoint : `/discord/settings`
 
 ## CHANGE:
 
+- [x] `/user/{name}` no longer tells everybody how many alters somebody has, or which fields
 - [x] Fonts can be chosen again. The app asked for access to all files, which phones don't give. The system's file dialog needs no permission, so the app no longer asks for any, and Android's `MANAGE_EXTERNAL_STORAGE` is gone
 - [x] Fonts can be loaded from a web address again, and a file that isn't a font is refused
 - [x] The folders and tags of an alter are at the very bottom of their profile
 - [x] The website always shows the links to the privacy policy and the terms, and has them at the end of every page
 - [x] ProxyBot: servers can link a role to the bot, which Discord needs to show who is fronting on a profile. `/connect` says how
+- [x] ProxyBot: the link of `/connect` is made for whoever asked. It also works if the phone comes back from Discord in another browser, and uses the Switchboard server that was chosen where the command was used
+- [x] ProxyBot: the page after `/connect` only says that it is connected if Discord took it, and the log has Discord's reason if it didn't
 
 # 0.4.1
 

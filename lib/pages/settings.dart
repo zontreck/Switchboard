@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/globalHelpers.dart';
-import 'package:switchboard/push.dart';
 import 'package:switchboard/theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -52,16 +51,15 @@ class _SettingsPageState extends State<SettingsPage> {
           _link(
             Icons.view_list,
             "Alters list",
-            "Folders and tags, and who comes first",
+            "Folders, and who comes first",
             "/settings/list",
           ),
-          if (Push.isPhone)
-            _link(
-              Icons.notifications,
-              "Notifications",
-              "Announcements from Astara Studios",
-              "/settings/notifications",
-            ),
+          _link(
+            Icons.notifications,
+            "Notifications",
+            "Friends, alerts and updates",
+            "/settings/notifications",
+          ),
           _link(
             Icons.developer_board,
             "Developer",

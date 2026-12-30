@@ -1,4 +1,4 @@
-In effect since December 27, 2026
+In effect since December 30, 2026
 
 What you write in Switchboard is personal, and it is yours. We store it so that the app works for you. We don't sell it, we don't use it for ads, and we only show it to others if you use a feature that does so, or share it yourself.
 
@@ -6,11 +6,12 @@ This policy covers the Switchboard app, its servers and its Discord bot. They ar
 
 ## What we keep
 
-- **Your system:** the alters you add, with their names, pronouns, colors, descriptions, custom fields, proxy names and proxy tags, and your folders and tags.
+- **Your system:** the alters you add, with their names, pronouns, colors, descriptions, custom fields, proxy names and proxy tags, and your folders. Also what you write about your whole system, and the backgrounds you choose for your alters and for the app.
 - **Fronting:** who fronts or fronted, and from when to when.
-- **Your images:** the pictures you upload for avatars, banners and descriptions. Except for GIFs, the app writes them anew before the upload, which leaves out details such as where a photo was taken. GIFs are uploaded as they are.
+- **Friends:** who your friends are and since when, requests that weren't answered or were declined, your permission groups, and which friends have which. If you import an export with friends in it, their names and account IDs, until you remove them or they accept.
+- **Your images:** the pictures you upload for avatars, banners, backgrounds, descriptions and what you write about your system. Except for GIFs, the app writes them anew before the upload, which leaves out details such as where a photo was taken. GIFs are uploaded as they are.
 - **Your account here:** the ID and username of your Atlantis account, and the kind of account.
-- **Discord, if you link it:** your Discord user ID and username, when you linked it, and your proxy mode. The section about Discord has more.
+- **Discord, if you link it:** your Discord user ID and username, when you linked it, your proxy mode, your system tag, and whether pronouns are shown. The section about Discord has more.
 - **A request log:** what the app sends to our server, including the text you save, with the time and technical details that can include your IP address. Passwords and tokens are left out. We use it to find mistakes and misuse, and it is deleted after about a day.
 - **Server messages:** our server also notes the IP address and what was asked for with each request, but not what you wrote. These notes stay until they are cleared as part of running the server.
 
@@ -29,13 +30,16 @@ Your settings, the fonts you add and the server you chose are kept on your devic
 ## Who can see it
 
 - **You**, and anyone or anything you give an access token to. Whoever has a token can read your system, and also change it if you allowed that. You can delete tokens in the app.
-- **Anyone with the address of an image.** Images can be opened without signing in, so that Discord can show them. Their addresses are long and random, but whoever gets one can open the image and pass it on. Don't upload anything that nobody else may see.
+- **Your friends**, as far as your permission groups allow it. Unless you change it, whoever you accept as a friend sees all your alters with their name, pronouns, color, description, picture, banner and background, how many there are, what you wrote about your system, and the background of your app. Who is fronting and the fields you made yourself are hidden until you allow them.
+- **Everybody who is signed in to Switchboard**, but only what you allow in the group Everyone, which is nothing at first. Anyone can find out whether a username is used here, and its account ID.
+- **Everyone** can see your profile picture. It belongs to your Atlantis account, and is kept there, not on our Switchboard server.
+- **Anyone with the address of an image.** Images can be opened without signing in, so that Discord can show them. Their addresses are long and random, but whoever gets one can open the image and pass it on. That includes people who were your friends when they saw it. Don't upload anything that nobody else may see.
 - **People on Discord**, if you link your account. See below.
 - **Our administrators** can technically read what is on the server, and so can our Discord bot, which needs that to work. We only look at somebody's data to fix a problem, to answer a request, to deal with misuse, or if the law requires it.
 
 ## Discord
 
-This only applies if you link your Discord account.
+This only applies if you link your Discord account. Permission groups are for the app, and change nothing about what the bot shows.
 
 - **Anyone on Discord who can use the bot** can ask who is fronting for you, and see the profile of those alters: name, pronouns, color, description, picture and banner. They can also ask who sent a proxied message, and see your Discord account and that alter's profile. If you don't want that, don't link your account, or unlink it.
 - To send a message as an alter, the bot reads messages in the places it was added to. It doesn't store what they say. Discord does, under its [own privacy policy](https://discord.com/privacy).
@@ -47,7 +51,11 @@ Unlink in the app under Settings, Account, Discord, or with `/unlink`. It can ta
 
 ## Notifications
 
-On an iPhone, iPad or Android device, you can let the app notify you of what Astara Studios announces. For that, our server keeps the address that Apple or Google gives your device for notifications, which kind of device it is, when the app was last opened on it, and which announcements you want. The announcements go to your device through Apple or Google, which know from it that you use the app. They never contain anything about you or your system.
+On an iPhone, iPad or Android device, you can let the app notify you of friend requests, of changes to who is fronting among your friends, and of what Astara Studios announces. For that, our server keeps the address that Apple or Google gives your device for notifications, which kind of device it is, when the app was last opened on it, and which notifications you want. It also keeps who was fronting when that was last passed on, and when somebody last asked you to be friends. Notifications go to your device through Apple or Google, which know from it that you use the app.
+
+A friend request has the username of whoever sent it. A change of front has the username of your friend, and the names of the alters who are fronting, or who no longer are. So these names pass through Apple or Google, and can show on the locked screen of whoever gets them.
+
+**Your friends are only told of your front if you turn that on.** You can turn it off for all friends or for single ones, and they only get what your permission groups let them see. Announcements never contain anything about you or your system.
 
 You choose in the app under Settings, Notifications, and can turn them off in your device's settings at any time. We delete the address when you sign out or delete your account, and when the app wasn't opened for about half a year.
 
@@ -70,7 +78,7 @@ Nobody else gets your data, and we never sell it. Our servers, and those of the 
 
 ## How long we keep it, and how to delete it
 
-We keep your system until you delete it. You can delete single alters, images, folders and tags, or everything at once under **Settings, Account, Erase my system**. That removes your alters, front history, folders, tags, custom fields, images and Discord links from our servers right away, and can't be undone. What you sent before can remain in the request log for about a day. The ID and username of your account stay, so that you can go on using it.
+We keep your system until you delete it. You can delete single alters, images and folders, or everything at once under **Settings, Account, Erase my system**. That removes your alters, front history, folders, tags, custom fields, images and Discord links from our servers right away, and can't be undone. What you sent before can remain in the request log for about a day. The ID and username of your account stay, so that you can go on using it.
 
 You can also delete your Atlantis account yourself, without contacting us, in the [Atlantis account manager](https://atlantis.zontreck.com/account/delete). That deletes it for all apps that use it, and Switchboard erases everything it has about you too, usually within an hour: your system, your images, your Discord link, and the ID and username. It can't be undone either.
 

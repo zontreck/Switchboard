@@ -72,6 +72,9 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
     public FakeHttp Files { get; } = new();
     public string ProxyMode { get; set; } = "tags";
     public string? Last { get; set; }
+    public string Tag { get; set; } = "";
+    public bool TagOn { get; set; } = true;
+    public bool ShowPronouns { get; set; }
     /// <summary>Where the avatars are.</summary>
     public string Images { get; set; } = "https://cdn.example.com/";
     public int WebhookStatus { get; set; } = 200;
@@ -85,7 +88,7 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
     private GatewayClient _client = null!;
     public RestClient Rest => _client.Rest;
 
-    public static async Task<FakeWorld> Start(long botPermissions = 0x7FFFFFFF, Action<MemoryState>? configure = null)
+    public static async Task<FakeWorld> Start(long botPermissions = 0x7FFFFFFF, long channelDenies = 0, Action<MemoryState>? configure = null)
     {
         var world = new FakeWorld();
         var settings = MemoryState.Instance;
@@ -126,7 +129,7 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
             presences = Array.Empty<object>(), stage_instances = Array.Empty<object>(), guild_scheduled_events = Array.Empty<object>(), soundboard_sounds = Array.Empty<object>(),
             roles = new[] { Role(EveryoneRole, 0x400 | 0x800 | 0x4000 | 0x8000), Role(BotRole, botPermissions), Role(OpenRole, 0, true), Role(ClosedRole, 0) },
             members = new[] { new { user = User(Bot, "Switchboard", true), roles = new[] { BotRole.ToString() }, joined_at = "2026-01-01T00:00:00Z", deaf = false, mute = false, flags = 0 } },
-            channels = new[] { new { id = Channel.ToString(), type = 0, name = "general", position = 0, permission_overwrites = Array.Empty<object>() } },
+            channels = new[] { new { id = Channel.ToString(), type = 0, name = "general", position = 0, permission_overwrites = new[] { new { id = BotRole.ToString(), type = 0, allow = "0", deny = channelDenies.ToString() } } } },
             threads = new[] { new { id = Thread.ToString(), type = 11, name = "thread", parent_id = Channel.ToString(), owner_id = "1", message_count = 1, member_count = 1, total_message_sent = 1,
                 thread_metadata = new { archived = false, auto_archive_duration = 60, archive_timestamp = "2026-01-01T00:00:00Z", locked = false } } },
         }));
@@ -236,12 +239,18 @@ sealed class FakeWorld : IWebSocketConnectionProvider, IWebSocketConnection
         object Card(string id, string name, string tag) => new { id, name, proxy_name = "", proxies = new[] { tag }, pronouns = "she/her", color = "FF336699", avatar = Images + name, banner = "https://cdn.example.com/banner", bio = "Hello", start = 1760000000 };
 
         if (ApiDown) return (502, "<html>Bad gateway</html>");
-        if (request.Path == $"/discord/users/{Author}") return Ok(new { user = "u", username = "system", proxy_mode = ProxyMode, last = Last, fronting = new[] { Card(Bo, "Bo", "B:text"), Card(Ann, "Ann", "A:text") } });
+        if (request.Path == $"/discord/users/{Author}") return Ok(new { user = "u", username = "system", proxy_mode = ProxyMode, last = Last, tag = TagOn ? Tag : "", show_pronouns = ShowPronouns, fronting = new[] { Card(Bo, "Bo", "B:text"), Card(Ann, "Ann", "A:text") } });
         if (request.Path == $"/discord/alters/{Author}") return Ok(new[] { Card(Ann, "Ann", "A:text"), Card(Bo, "Bo", "B:text") });
         if (request.Path == $"/discord/messages/{Copy}" && request.Method == "GET") return Ok(new { discord_id = Author.ToString(), channel_id = Channel.ToString(), alter = Card(Ann, "Ann", "A:text") });
         if (request.Path == "/discord/link" && request.Method == "POST") return Ok(new { code = "ABCD2345", expires = 1760000000 });
         if (request.Path == "/discord/link" && request.Method == "PUT")
             return request.Json["confirmation"]?.ToString() == "GOOD23" ? Ok(new { user = "u", username = "system" }) : (200, """{"success": false, "reason": "E1A05"}""");
+        if (request.Path == "/discord/settings")
+        {
+            Tag = (string?)request.Json["tag"] ?? Tag;
+            TagOn = (bool?)request.Json["tag_on"] ?? TagOn;
+            return Ok(new { tag = Tag, tag_on = TagOn, show_pronouns = ShowPronouns });
+        }
         if (request.Path is "/discord" or "/discord/messages" || request.Path.StartsWith("/discord/messages/") && request.Method == "DELETE") return Ok(null);
         return (200, """{"success": false, "reason": "E3A00"}""");
     }

@@ -15,6 +15,7 @@ import 'package:switchboardd/server/routes/alter.dart';
 import 'package:switchboardd/server/routes/auth.dart';
 import 'package:switchboardd/server/routes/discord.dart';
 import 'package:switchboardd/server/routes/field.dart';
+import 'package:switchboardd/server/routes/friends.dart';
 import 'package:switchboardd/server/routes/import.dart';
 import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/server/routes/fronting.dart';
@@ -101,12 +102,16 @@ RouteHandler? resolveRoute(String path) {
       return handleAlter;
     case "alters":
       return handleAlters;
+    case "friends":
+      return handleFriends;
+    case "groups":
+      return handleGroups;
+    case "shared":
+      return segments.length == 1 ? handleShared : null;
     case "field":
       return handleField;
-    case "folder":
+    case "folder" || "tag":
       return handleFolder;
-    case "tag":
-      return handleTag;
     case "organize":
       return segments.length == 1 ? handleOrganize : null;
     case "fields":
@@ -117,6 +122,10 @@ RouteHandler? resolveRoute(String path) {
       return segments.length == 1 ? handleFeedback : null;
     case "import":
       return segments.length == 1 ? handleImport : null;
+    case "background":
+      return segments.length == 1 ? handleBackground : null;
+    case "bio":
+      return segments.length == 1 ? handleBio : null;
     case "wipe":
       return segments.length == 1 ? handleWipe : null;
   }

@@ -5,6 +5,20 @@ using switchboard.Proxying;
 
 namespace switchboard.Connections;
 
+public enum ConnectResult
+{
+    Connected,
+    /// <summary>Discord or Switchboard didn't answer. The next round tries again.</summary>
+    Later,
+    /// <summary>The Discord account isn't linked to Switchboard.</summary>
+    NotLinked,
+    /// <summary>Somebody else is signed in to Discord than who asked for the link.</summary>
+    OtherAccount,
+}
+
+/// <summary>Who a link to connect was made for, and the API server that they use where they asked.</summary>
+public record ConnectFor(ulong User, string Server);
+
 /// <summary>
 /// Shows who is fronting as a linked connection on the Discord profile of people who asked for it.
 /// </summary>
@@ -22,13 +36,17 @@ public class ConnectionService(ConnectionStore store, DiscordOAuth discord, Swit
     public bool IsConnected(ulong user) => store.Get(user) != null;
 
     /// <summary>
-    /// Finishes signing in: keeps the tokens and fills in the profile. Returns false if the account isn't linked to Switchboard.
+    /// Finishes signing in: keeps the tokens and fills in the profile. Throws <see cref="AccessRevokedException"/> if Discord refuses.
     /// </summary>
-    public async Task<bool> Connect(string code)
+    /// <param name="code">What Discord gave the browser.</param>
+    /// <param name="wanted">Who has to have signed in. Null if anybody may.</param>
+    public async Task<ConnectResult> Connect(string code, ConnectFor? wanted = null)
     {
         var tokens = await discord.Exchange(code);
         ulong user = await discord.GetUserId(tokens.Access);
-        var server = DataStore.ServerFor(user, null);
+        // Nothing is given back, as that would also end a connection which that person has already.
+        if (wanted != null && wanted.User != user) return ConnectResult.OtherAccount;
+        var server = wanted?.Server ?? DataStore.ServerFor(user, null);
         try
         {
             await api.GetUser(server, user);
@@ -36,7 +54,7 @@ public class ConnectionService(ConnectionStore store, DiscordOAuth discord, Swit
         catch (ApiException e)
         {
             await discord.Revoke(tokens);
-            if (e.Problem == ApiProblem.NotFound) return false;
+            if (e.Problem == ApiProblem.NotFound) return ConnectResult.NotLinked;
             throw;
         }
 
@@ -52,8 +70,10 @@ public class ConnectionService(ConnectionStore store, DiscordOAuth discord, Swit
         catch (Exception e) when (e is HttpRequestException or ApiException)
         {
             Log.Problem("Could not fill in a new linked connection yet", e); // The next round does.
+            return ConnectResult.Later;
         }
-        return true;
+        // It is forgotten if Discord didn't take it.
+        return IsConnected(user) ? ConnectResult.Connected : throw new AccessRevokedException();
     }
 
     /// <summary>Unix time, a little early in case the server's clock is behind.</summary>

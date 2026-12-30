@@ -1,6 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:switchboard/dart/MemoryState.dart';
@@ -59,7 +58,6 @@ class _glowSettings extends State<GlowSettingsPage> {
                 Center(child: Text("Presets", style: TextStyle(fontSize: 22))),
                 Divider(),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(
@@ -109,7 +107,6 @@ class _glowSettings extends State<GlowSettingsPage> {
                 ),
                 Divider(),
                 Card(
-                  elevation: 8,
                   child: Padding(
                     padding: EdgeInsetsGeometry.all(8),
                     child: Column(
@@ -167,10 +164,9 @@ class _glowSettings extends State<GlowSettingsPage> {
                                         ),
                                       ],
                                       content: SingleChildScrollView(
-                                        child: ColorPicker(
-                                          pickerColor: getGlowColors()[index],
-                                          hexInputBar: true,
-                                          onColorChanged: (Cv) {
+                                        child: ColorChooser(
+                                          color: getGlowColors()[index],
+                                          onChanged: (Cv) {
                                             MemoryState.A.glowColors[index] =
                                                 Color2List(Cv);
 

@@ -31,6 +31,8 @@ Future<UUID> _ownedAlter(RequestContext ctx, UUID user, dynamic value) async {
 /// - PUT    /fronting {alter, start, end}  insert a history entry
 /// - DELETE /fronting {id}                 delete a history entry
 /// - PATCH  /fronting {id: alterID}        take an alter out of front
+/// - PATCH  /fronting {front, start, end?} correct when a front was. Only one that
+///                                       is over has an end
 Future<void> handleFronting(RequestContext ctx) async {
   final auth = ctx.requireLogin();
   final user = auth.id.toString();
@@ -120,6 +122,43 @@ Future<void> handleFronting(RequestContext ctx) async {
         }
         await touchFront(ctx.pool, auth.id);
         ctx.sendData(null, reason: "deleted");
+        return;
+      }
+
+    case "PATCH" when ctx.body.containsKey('front'):
+      {
+        final id = jsUUID(ctx.body['front']);
+        final start = jsInt(ctx.body['start']);
+        final changesEnd = ctx.body.containsKey('end');
+        final newEnd = jsInt(ctx.body['end']);
+        // Phones may be a little ahead.
+        final latest = TimeUtils.getUnixTimestamp() + 300;
+        if (id == null ||
+            start == null ||
+            start <= 0 ||
+            start > latest ||
+            changesEnd && (newEnd == null || newEnd <= 0 || newEnd > latest)) {
+          throw RequestError(ServerErrorCodes.error_bad_request);
+        }
+        final front = {"user": user, "id": id.toString()};
+        final res = await ctx.pool.execute(
+          "SELECT `EndTime` FROM `Fronting` WHERE `User` = :user AND `ID` = :id;",
+          front,
+        );
+        if (res.rows.isEmpty) {
+          throw RequestError(ServerErrorCodes.error_not_found);
+        }
+        final oldEnd = dbInt(res.rows.first.colByName('EndTime'));
+        final end = newEnd ?? oldEnd;
+        if (oldEnd == 0 && changesEnd || end != 0 && end < start) {
+          throw RequestError(ServerErrorCodes.error_bad_request);
+        }
+        await ctx.pool.execute(
+          "UPDATE `Fronting` SET `StartTime` = :start, `EndTime` = :end WHERE `User` = :user AND `ID` = :id AND `EndTime` = :old;",
+          {...front, "start": start, "end": end, "old": oldEnd},
+        );
+        await touchFront(ctx.pool, auth.id);
+        ctx.sendData(null, reason: "corrected");
         return;
       }
 

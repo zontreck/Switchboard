@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:switchboardd/db.dart';
 import 'package:libac_dart/omv/types/constants.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
@@ -410,13 +413,14 @@ class MIGAtlantis implements Migration {
 /// The invisible default becomes no color.
 String folderColor(String stored) {
   var color = stored.trim();
-  final list = RegExp(
-    r'^\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]$',
-  ).firstMatch(color);
+  final list = RegExp(r'^\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]$')
+      .firstMatch(color);
   if (list != null) {
     color = list
         .groups([1, 2, 3, 4])
-        .map((v) => int.parse(v!).clamp(0, 255).toRadixString(16).padLeft(2, '0'))
+        .map(
+          (v) => int.parse(v!).clamp(0, 255).toRadixString(16).padLeft(2, '0'),
+        )
         .join();
   }
   if (!RegExp(r'^[0-9A-Fa-f]{8}$').hasMatch(color)) return "";
@@ -494,7 +498,9 @@ class MIGOrganize implements Migration {
         "ALTER TABLE `Folders` DROP FOREIGN KEY `$name`;",
       );
     }
-    await connection.execute("DROP INDEX IF EXISTS `UK_Folder_Name` ON `Folders`;");
+    await connection.execute(
+      "DROP INDEX IF EXISTS `UK_Folder_Name` ON `Folders`;",
+    );
     await connection.execute(
       "ALTER TABLE `Folders` ADD COLUMN IF NOT EXISTS `SortOrder` INT NOT NULL DEFAULT 0;",
     );
@@ -719,6 +725,275 @@ class MIGSticky implements Migration {
   String get migrationID => "0014_Sticky";
 }
 
+/// What the bot adds to names, for all Discord accounts of a person.
+class MIGDiscordSettings implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `DiscordSettings` (
+        `User` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `Tag` VARCHAR(60) NOT NULL DEFAULT '',
+        `TagOn` TINYINT NOT NULL DEFAULT 1,
+        `ShowPronouns` TINYINT NOT NULL DEFAULT 0,
+        CONSTRAINT `FK_DiscordSettings_User` FOREIGN KEY (`User`) REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0015_DiscordSettings";
+}
+
+/// Friends, and what they may see.
+///
+/// A friendship is two rows, as each has their own groups for the other. The
+/// `Groups` are a JSON list in order of rank, and can have some that are gone.
+class MIGFriends implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    const table =
+        "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
+    const user =
+        "REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE";
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `PermissionGroups` (
+        `ID` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `User` VARCHAR(64) NOT NULL,
+        `Kind` TINYINT NOT NULL DEFAULT 0,
+        `Name` VARCHAR(100) NOT NULL,
+        `Rules` MEDIUMTEXT NOT NULL,
+        `SortOrder` INT NOT NULL DEFAULT 0,
+        CONSTRAINT `FK_PermissionGroups_User` FOREIGN KEY (`User`) $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `Friends` (
+        `User` VARCHAR(64) NOT NULL,
+        `Friend` VARCHAR(64) NOT NULL,
+        `Groups` TEXT NOT NULL,
+        `Since` BIGINT NOT NULL,
+        PRIMARY KEY (`User`, `Friend`),
+        CONSTRAINT `FK_Friends_User` FOREIGN KEY (`User`) $user,
+        CONSTRAINT `FK_Friends_Friend` FOREIGN KEY (`Friend`) $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `FriendRequests` (
+        `Sender` VARCHAR(64) NOT NULL,
+        `Receiver` VARCHAR(64) NOT NULL,
+        `State` TINYINT NOT NULL DEFAULT 0,
+        `SentAt` BIGINT NOT NULL,
+        PRIMARY KEY (`Sender`, `Receiver`),
+        CONSTRAINT `FK_FriendRequests_Sender` FOREIGN KEY (`Sender`) $user,
+        CONSTRAINT `FK_FriendRequests_Receiver` FOREIGN KEY (`Receiver`) $user
+      ) $table;
+    ''');
+    // Whoever is in here may not have an account on this server.
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `ImportedFriends` (
+        `User` VARCHAR(64) NOT NULL,
+        `Friend` VARCHAR(64) NOT NULL,
+        `Name` VARCHAR(255) NOT NULL,
+        `Groups` TEXT NOT NULL,
+        PRIMARY KEY (`User`, `Friend`),
+        CONSTRAINT `FK_ImportedFriends_User` FOREIGN KEY (`User`) $user
+      ) $table;
+    ''');
+  }
+
+  @override
+  String get migrationID => "0016_Friends";
+}
+
+/// Whether the alters in a folder or tag are in the count that others see. Null
+/// is as in the folder above.
+class MIGCounted implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    for (final table in const ["Folders", "Tags"]) {
+      await connection.execute(
+        "ALTER TABLE `$table` ADD COLUMN IF NOT EXISTS `Counted` TINYINT DEFAULT NULL;",
+      );
+    }
+  }
+
+  @override
+  String get migrationID => "0017_Counted";
+}
+
+/// What is behind the app, and behind the pages of alters.
+class MIGBackgrounds implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    for (final table in const ["users", "Alters"]) {
+      await connection.execute(
+        "ALTER TABLE `$table` ADD COLUMN IF NOT EXISTS `Background` TEXT DEFAULT NULL;",
+      );
+    }
+    // Whoever sees a banner sees these too. Above all, whoever is kept from it
+    // for a single alter doesn't.
+    final res = await connection.execute(
+      "SELECT `ID`, `Rules` FROM `PermissionGroups`;",
+    );
+    for (final r in res.rows) {
+      final rules = json.decode(dbString(r.colByName('Rules'), "{}")) as Map;
+      final all = rules['all'] as Map? ?? const {};
+      if (all['banner'] case final bool shown) {
+        all.putIfAbsent("background", () => shown);
+        all.putIfAbsent("app_background", () => shown);
+      }
+      for (final alter in (rules['alters'] as Map? ?? const {}).values) {
+        if (alter['banner'] case final bool shown) {
+          alter.putIfAbsent("background", () => shown);
+        }
+      }
+      await connection.execute(
+        "UPDATE `PermissionGroups` SET `Rules` = :rules WHERE `ID` = :id;",
+        {"rules": json.encode(rules), "id": dbString(r.colByName('ID'))},
+      );
+    }
+  }
+
+  @override
+  String get migrationID => "0018_Backgrounds";
+}
+
+/// Who works for Astara Studios, as Atlantis said when they were last here.
+class MIGEmployees implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute(
+      "ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `Employee` TINYINT NOT NULL DEFAULT 0;",
+    );
+  }
+
+  @override
+  String get migrationID => "0019_Employees";
+}
+
+/// What people write about their whole system.
+class MIGBio implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    await connection.execute(
+      "ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `Bio` TEXT DEFAULT NULL;",
+    );
+    // Nobody has one yet. Whoever is told how many alters there are will see
+    // it, which are friends if nothing was changed.
+    final res = await connection.execute(
+      "SELECT `ID`, `Rules` FROM `PermissionGroups`;",
+    );
+    for (final r in res.rows) {
+      final rules = json.decode(dbString(r.colByName('Rules'), "{}")) as Map;
+      final all = rules['all'] as Map? ?? const {};
+      if (all['count'] case final bool shown when !all.containsKey('bio')) {
+        all['bio'] = shown;
+        await connection.execute(
+          "UPDATE `PermissionGroups` SET `Rules` = :rules WHERE `ID` = :id;",
+          {"rules": json.encode(rules), "id": dbString(r.colByName('ID'))},
+        );
+      }
+    }
+  }
+
+  @override
+  String get migrationID => "0020_Bio";
+}
+
+/// Tags become folders at the top. They did the same, but couldn't nest.
+///
+/// The empty tables stay.
+class MIGTagsAreFolders implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) =>
+      connection.transactional((conn) async {
+        for (final sql in const [
+          // Who is in it goes along by foreign key.
+          "UPDATE `Tags` SET `ID` = UUID() WHERE `ID` IN (SELECT `ID` FROM `Folders`);",
+          // After the folders that are there.
+          '''
+      INSERT INTO `Folders` (`ID`, `ParentFolder`, `Name`, `UserID`, `Created`, `Modified`, `Color`, `Description`, `SortOrder`, `Counted`)
+      SELECT t.`ID`, NULL, t.`Name`, t.`UserID`, UNIX_TIMESTAMP(), UNIX_TIMESTAMP(), t.`Color`, '', t.`SortOrder` + COALESCE(f.`Next`, 0), t.`Counted`
+      FROM `Tags` t
+      LEFT JOIN (SELECT `UserID`, MAX(`SortOrder`) + 1 AS `Next` FROM `Folders` GROUP BY `UserID`) f ON f.`UserID` = t.`UserID`;
+      ''',
+          "INSERT INTO `AlterFolders` (`FolderID`, `AlterID`, `SortOrder`) SELECT `TagID`, `AlterID`, `SortOrder` FROM `AlterTags`;",
+          "DELETE FROM `AlterTags`;",
+          "DELETE FROM `Tags`;",
+        ]) {
+          await conn.execute(sql);
+        }
+      });
+
+  @override
+  String get migrationID => "0021_TagsAreFolders";
+}
+
+/// Friends hear of requests, and of each other's fronts if both want that.
+///
+/// In `PushSettings`, `Switchboard` is about updates now, and `System` about
+/// everything else that is announced in Atlantis.
+class MIGFriendNews implements Migration {
+  @override
+  Future<void> execute(MySQLConnection connection) async {
+    const table =
+        "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci";
+    const user =
+        "REFERENCES `users` (`ID`) ON DELETE CASCADE ON UPDATE CASCADE";
+    await connection.execute(
+      "ALTER TABLE `PushSettings` "
+      "ADD COLUMN IF NOT EXISTS `Requests` TINYINT NOT NULL DEFAULT 1, "
+      "ADD COLUMN IF NOT EXISTS `Fronts` TINYINT NOT NULL DEFAULT 1, "
+      // Nobody's front is announced until they want that.
+      "ADD COLUMN IF NOT EXISTS `ShareFronts` TINYINT NOT NULL DEFAULT 0;",
+    );
+    // Whether `Friend` hears of the front of `User`, and `User` of `Friend`'s.
+    await connection.execute(
+      "ALTER TABLE `Friends` "
+      "ADD COLUMN IF NOT EXISTS `TellFront` TINYINT NOT NULL DEFAULT 1, "
+      "ADD COLUMN IF NOT EXISTS `HearFront` TINYINT NOT NULL DEFAULT 0;",
+    );
+    // Who was fronting when it was announced last, and when to look again.
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `FrontNews` (
+        `User` VARCHAR(64) NOT NULL PRIMARY KEY,
+        `Told` MEDIUMTEXT NOT NULL,
+        `DueAt` BIGINT DEFAULT NULL,
+        KEY `IDX_FrontNews_Due` (`DueAt`),
+        CONSTRAINT `FK_FrontNews_User` FOREIGN KEY (`User`) $user
+      ) $table;
+    ''');
+    await connection.execute('''
+      CREATE TABLE IF NOT EXISTS `RequestNews` (
+        `Sender` VARCHAR(64) NOT NULL,
+        `Receiver` VARCHAR(64) NOT NULL,
+        `At` BIGINT NOT NULL,
+        PRIMARY KEY (`Sender`, `Receiver`),
+        CONSTRAINT `FK_RequestNews_Sender` FOREIGN KEY (`Sender`) $user,
+        CONSTRAINT `FK_RequestNews_Receiver` FOREIGN KEY (`Receiver`) $user
+      ) $table;
+    ''');
+    final fronts = <String, List<String>>{};
+    final res = await connection.execute(
+      "SELECT f.`User`, f.`AlterID` FROM `Fronting` f JOIN `users` u ON u.`ID` = f.`User` WHERE f.`EndTime` = 0;",
+    );
+    for (final r in res.rows) {
+      (fronts[dbString(r.colByName('User'))] ??= []).add(
+        dbString(r.colByName('AlterID')),
+      );
+    }
+    for (final MapEntry(:key, :value) in fronts.entries) {
+      await connection.execute(
+        "INSERT IGNORE INTO `FrontNews` (`User`, `Told`) VALUES (:user, :told);",
+        {"user": key, "told": json.encode(value)},
+      );
+    }
+  }
+
+  @override
+  String get migrationID => "0022_FriendNews";
+}
+
 /// Handles database migrations.
 class Migrator {
   /// Register migrations here, in execution order.
@@ -738,6 +1013,14 @@ class Migrator {
     MIGMovedAccounts(),
     MIGLongFields(),
     MIGSticky(),
+    MIGDiscordSettings(),
+    MIGFriends(),
+    MIGCounted(),
+    MIGBackgrounds(),
+    MIGEmployees(),
+    MIGBio(),
+    MIGTagsAreFolders(),
+    MIGFriendNews(),
   ];
 
   /// Executes all pending migrations.

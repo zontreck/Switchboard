@@ -35,10 +35,8 @@ void main() {
     ))
       a.name.split(" ").first,
   ];
-  String id(String name) => [
-    ...system.organization.folders,
-    ...system.organization.tags,
-  ].firstWhere((g) => g.name == name).id;
+  String id(String name) =>
+      system.organization.folders.firstWhere((g) => g.name == name).id;
 
   test("reads what the server sends", () {
     expect(names(), [
@@ -58,17 +56,21 @@ void main() {
     expect(names(group: id("Greenhouse")), ["Pip"]);
     expect(
       [for (final (g, depth) in system.organization.tree()) (g.name, depth)],
-      [("Garden house", 0), ("Greenhouse", 1), ("Night shift", 0)],
+      [
+        ("Garden house", 0), ("Greenhouse", 1), ("Night shift", 0), //
+        // An older server has these apart.
+        ("protector", 0), ("little", 0),
+      ],
     );
   });
 
-  test("searches names, text, and folders and tags", () {
+  test("searches names, text, and folders", () {
     expect(names(query: "MARI"), ["Marigold"]);
     expect(names(query: "they/them"), ["Wren"]);
     expect(names(query: "tea walks wren"), ["Wren"]);
     expect(names(query: "#protector"), ["Atlas", "Sable"]);
     expect(names(query: "#protector sable"), ["Sable"]);
-    // A name is no tag.
+    // A name is no folder.
     expect(names(query: "#sable"), isEmpty);
     expect(names(query: "protector", group: id("Night shift")), ["Sable"]);
   });

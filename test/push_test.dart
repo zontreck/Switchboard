@@ -41,8 +41,11 @@ void main() {
             "data": {
               "ios": false,
               "android": {"project_id": "p", "sender_id": "42"},
-              "switchboard": true,
-              "system": false,
+              "alerts": false,
+              "updates": true,
+              "requests": true,
+              "fronts": true,
+              "share_fronts": false,
             },
         },
       ),
@@ -118,24 +121,49 @@ void main() {
   testWidgets("the switches", (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     allowed = false;
+    tester.view.physicalSize = const Size(1200, 4000);
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: NotificationSettings()));
     await tester.pumpAndSettle();
     expect(find.text("Not allowed"), findsOneWidget);
     bool isOn(String title) => tester
         .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, title))
         .value;
-    expect((isOn("Switchboard"), isOn("System-wide")), (true, false));
+    expect((isOn("System alerts"), isOn("App updates")), (false, true));
+    expect(isOn("Friend requests"), isTrue);
+    expect(isOn("Friends' front changes"), isTrue);
+    expect(isOn("Tell friends about yours"), isFalse);
 
-    await tester.tap(find.text("System-wide"));
-    await tester.pumpAndSettle();
-    expect(server.calls.last.body, {"switchboard": true, "system": true});
-    expect(isOn("System-wide"), isTrue);
+    for (final (title, key) in [
+      ("System alerts", "alerts"),
+      ("Tell friends about yours", "share_fronts"),
+    ]) {
+      await tester.ensureVisible(find.text(title));
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(server.calls.last.body, {key: true});
+      expect(isOn(title), isTrue);
+    }
 
     saves = false;
-    await tester.tap(find.text("Switchboard"));
+    await tester.ensureVisible(find.text("App updates"));
+    await tester.tap(find.text("App updates"));
     await tester.pumpAndSettle();
-    expect(isOn("Switchboard"), isTrue);
-    expect(find.text("Not saved (E9F00)."), findsOneWidget);
+    expect(server.calls.last.body, {"updates": false});
+    expect(isOn("App updates"), isTrue);
+    expect(find.textContaining("E9F00"), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets("a computer can change them, too", (tester) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    addTearDown(tester.view.reset);
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    await tester.pumpWidget(const MaterialApp(home: NotificationSettings()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Notifications come to iPhones"), findsOne);
+    expect(find.text("Friend requests"), findsOne);
+    expect(native.where((c) => c.method == "signUp"), isEmpty);
     debugDefaultTargetPlatformOverride = null;
   });
 }

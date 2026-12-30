@@ -2,16 +2,23 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
+import 'package:switchboard/dart/friends.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
+import 'package:switchboard/pages/background.dart';
+import 'package:switchboard/pages/color_list.dart';
 import 'package:switchboard/pages/images.dart';
+import 'package:switchboardd/background.dart';
+import 'package:switchboard/pages/navigation.dart';
 import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/pages/permissions.dart';
 import 'package:switchboard/pages/profile.dart';
+import 'package:switchboard/pages/progress_bar.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/funcs.dart';
@@ -24,6 +31,17 @@ class EditAlterArguments {
   /// opened. The page answers with true if it saved, and false if it deleted.
   final void Function(BuildContext editor, Alter saved)? onSaved;
   const EditAlterArguments({required this.instance, this.onSaved});
+}
+
+/// The parts of the page to edit an alter.
+enum _Part {
+  bio("Bio", Icons.person),
+  fields("Custom fields", Icons.list_alt),
+  folders("Folders", Icons.folder);
+
+  const _Part(this.label, this.icon);
+  final String label;
+  final IconData icon;
 }
 
 class EditAlterPage extends StatefulWidget {
@@ -46,8 +64,19 @@ class _EditAlterState extends State<EditAlterPage> {
   SystemData? _system;
   Set<String> _groups = {};
   Set<String> _groupsBefore = {};
+
+  /// The permission groups that there are, and those that they are in. Without
+  /// them, everything else can still be edited.
+  List<AccessGroup>? _access;
+  String? _accessError;
+  Set<String> _shownIn = {};
+  Set<String> _shownInBefore = {};
   String? _error;
   bool _preview = false;
+  _Part _part = _Part.bio;
+
+  /// Folders that are collapsed in the tree.
+  final _collapsed = <String>{};
   bool _saving = false;
 
   @override
@@ -65,6 +94,7 @@ class _EditAlterState extends State<EditAlterPage> {
     _proxies.text = _alter.proxies.join("\n");
     _before = _state();
     _load();
+    _loadAccess();
   }
 
   @override
@@ -73,6 +103,18 @@ class _EditAlterState extends State<EditAlterPage> {
     _proxyName.dispose();
     _proxies.dispose();
     super.dispose();
+  }
+
+  /// Goes to where fields or folders are made, and shows them after that.
+  Future<void> _manage(String route) async {
+    await Navigator.pushNamed(context, route);
+    if (!mounted) return;
+    try {
+      final system = await SystemData.load();
+      if (mounted) setState(() => _system = system);
+    } catch (e) {
+      if (mounted) showMessage(context, explain(e));
+    }
   }
 
   Future<void> _load() async {
@@ -91,6 +133,41 @@ class _EditAlterState extends State<EditAlterPage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _loadAccess() async {
+    try {
+      final access = await NetworkInterface.getAccessGroups();
+      final id = _alter.id.toString();
+      _shownIn = {
+        for (final g in access)
+          if (g.shows(id)) g.id,
+      };
+      _shownInBefore = {..._shownIn};
+      _access = access;
+      _accessError = null;
+    } catch (e) {
+      _accessError = explain(e);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveAccess() async {
+    if (_same(_shownIn, _shownInBefore)) return;
+    final id = _alter.id.toString();
+    // As they are now, as they may have been changed elsewhere.
+    for (final g in await NetworkInterface.getAccessGroups()) {
+      final inside = _shownIn.contains(g.id);
+      if (inside == _shownInBefore.contains(g.id) || inside == g.shows(id)) {
+        continue;
+      }
+      await NetworkInterface.changeAccessGroup(g.id, {
+        "alters": {id: g.putting(id, inside)},
+      });
+    }
+  }
+
+  static bool _same(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
   /// Takes over what was typed. The proxies are one for each line.
   void _collect() {
     _alter.name = _name.text.trim();
@@ -108,8 +185,8 @@ class _EditAlterState extends State<EditAlterPage> {
 
   bool get _changed =>
       _state() != _before ||
-      _groups.length != _groupsBefore.length ||
-      !_groups.containsAll(_groupsBefore);
+      !_same(_groups, _groupsBefore) ||
+      !_same(_shownIn, _shownInBefore);
 
   Future<void> _save() async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -129,15 +206,17 @@ class _EditAlterState extends State<EditAlterPage> {
         );
       }
       final organization = await NetworkInterface.getOrganization();
-      for (final g in [...organization.folders, ...organization.tags]) {
+      for (final g in organization.folders) {
         if (_groups.contains(g.id) != _groupsBefore.contains(g.id)) {
           await setInGroup(g, _alter.id.toString(), _groups.contains(g.id));
         }
       }
+      await _saveAccess();
       if (mounted) {
         setState(() {
           _before = _state();
           _groupsBefore = {..._groups};
+          _shownInBefore = {..._shownIn};
         });
         final args =
             ModalRoute.of(context)!.settings.arguments! as EditAlterArguments;
@@ -171,6 +250,7 @@ class _EditAlterState extends State<EditAlterPage> {
         setState(() {
           _before = _state();
           _groups = {..._groupsBefore};
+          _shownIn = {..._shownInBefore};
         });
         Navigator.pop(context, false);
       }
@@ -215,25 +295,8 @@ class _EditAlterState extends State<EditAlterPage> {
         final image = await pickImage(context, collection);
         if (image != null) setState(() => set(image.reference));
       case "url":
-        final url = await askText(
-          context,
-          title: "Web address of the image",
-          button: "Copy it",
-        );
-        if (url == null || url.isEmpty) return;
-        final String? name;
-        try {
-          name = await NetworkInterface.migrateImage(collection, url);
-        } on ImageLimitException catch (e) {
-          if (mounted) await showImageLimit(context, e);
-          return;
-        }
-        if (!mounted) return;
-        if (name == null) {
-          showMessage(context, "There is no image that can be used there.");
-        } else {
-          setState(() => set(name!));
-        }
+        final name = await imageFromWeb(context, collection);
+        if (name != null && mounted) setState(() => set(name));
       case "copy":
         await Clipboard.setData(ClipboardData(text: current!));
         if (mounted) showMessage(context, "Link copied");
@@ -259,6 +322,7 @@ class _EditAlterState extends State<EditAlterPage> {
           setState(() {
             _before = _state();
             _groups = {..._groupsBefore};
+            _shownIn = {..._shownInBefore};
           });
           // After this frame, when leaving is allowed.
           WidgetsBinding.instance.addPostFrameCallback((_) => navigator.pop());
@@ -266,6 +330,27 @@ class _EditAlterState extends State<EditAlterPage> {
       },
       child: SimplePage(
         title: _preview ? "Preview" : "Edit",
+        background: _alter.shownBackground,
+        part: _preview ? "preview" : _part,
+        slivers: [
+          if (_part == _Part.folders && !_preview && system != null)
+            FolderChecks(
+              organization: system.organization,
+              chosen: _groups,
+              collapsed: _collapsed,
+              onChanged: () => setState(() {}),
+            ),
+        ],
+        bar: _preview || system == null
+            ? null
+            : BottomBar(
+                items: [for (final p in _Part.values) (p.label, p.icon)],
+                selected: _part.index,
+                onTap: (i) {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  setState(() => _part = _Part.values[i]);
+                },
+              ),
         actions: [
           IconButton(
             tooltip: _preview ? "Back to editing" : "Preview",
@@ -296,13 +381,138 @@ class _EditAlterState extends State<EditAlterPage> {
           else if (_preview)
             AlterProfile(alter: _alter, system: system, groups: _groups)
           else
-            ..._form(system),
+            ...switch (_part) {
+              _Part.bio => _bio(system),
+              _Part.fields => _customFields(system),
+              _Part.folders => _folders(system),
+            },
         ],
       ),
     );
   }
 
-  List<Widget> _form(SystemData system) {
+  /// The permission groups that they are in.
+  Widget _accessSection() {
+    final access = _access;
+    return Section(
+      title: "Permission groups",
+      children: [
+        if (_accessError != null)
+          ListTile(
+            leading: const Icon(Icons.cloud_off),
+            title: Text(_accessError!),
+            subtitle: const Text("Tap to try again"),
+            onTap: _loadAccess,
+          )
+        else if (access == null)
+          const ListTile(title: Text("Loading…"))
+        else ...[
+          ListTile(
+            title: Text(
+              _shownIn.isEmpty
+                  ? "Nobody else can see this alter."
+                  : "People with one of these can see this alter. What they "
+                        "see is set in the group.",
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in access)
+                  if (_shownIn.contains(g.id))
+                    Tag(
+                      g.name,
+                      icon: accessIcon(g),
+                      onRemoved: () => setState(() => _shownIn.remove(g.id)),
+                    ),
+                Tag(
+                  "Add",
+                  icon: Icons.add,
+                  tooltip: "Add permission groups",
+                  onTap: () => chooseAccess(
+                    context,
+                    access,
+                    _shownIn,
+                    () => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The ones that everybody has, or only those that somebody made.
+  List<Widget> _fields(SystemData system, {required bool custom}) => [
+    for (final field in [
+      for (final f in system.fields)
+        if (f.fieldType.value() >= 0 == custom) f,
+    ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: AlterFieldData(
+          key: ValueKey(field.fieldID.toString()),
+          field: field,
+          alter: _alter,
+          onChanged: () => setState(() {}),
+        ),
+      ),
+  ];
+
+  List<Widget> _customFields(SystemData system) {
+    final fields = _fields(system, custom: true);
+    return [
+      if (fields.isEmpty)
+        Notice(
+          icon: Icons.list_alt,
+          text: "You have no custom fields yet.",
+          button: "Add some",
+          onPressed: () => _manage("/settings/account/fields"),
+        )
+      else ...[
+        ...fields,
+        Align(
+          child: TextButton.icon(
+            onPressed: () => _manage("/settings/account/fields"),
+            icon: const Icon(Icons.edit_note),
+            label: const Text("Add or arrange fields"),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _folders(SystemData system) {
+    final all = system.organization;
+    if (all.folders.isEmpty) {
+      return [
+        Notice(
+          icon: Icons.folder,
+          text: "You have no folders yet.",
+          button: "Make one",
+          onPressed: () => _manage("/organize"),
+        ),
+      ];
+    }
+    return [
+      Align(
+        child: TextButton.icon(
+          onPressed: () => _manage("/organize"),
+          icon: const Icon(Icons.edit_note),
+          label: const Text("Make or change folders"),
+        ),
+      ),
+      const SizedBox(height: 8),
+    ];
+  }
+
+  List<Widget> _bio(SystemData system) {
     final all = system.organization;
     return [
       ProfileHeader(
@@ -321,73 +531,49 @@ class _EditAlterState extends State<EditAlterPage> {
           (v) => _alter.bannerUrl = v,
         ),
       ),
+      const SizedBox(height: 16),
+      Panel(
+        padding: EdgeInsets.zero,
+        child: ListTile(
+          leading: const Icon(Icons.wallpaper),
+          title: const Text("Background"),
+          subtitle: Text(switch (_alter.background?.type) {
+            null => "The one of the app",
+            BackgroundType.color => "A color",
+            BackgroundType.gradient => "A gradient",
+            BackgroundType.image => "An image",
+          }),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => BackgroundPage(
+                title: "Background",
+                initial: _alter.background,
+                none: "As the app",
+                usual: appBackground,
+                hint:
+                    "Behind the page of ${_name.text}. Others see it too, if a "
+                    "permission group allows it.",
+                button: "Use it",
+                onDone: (chosen) async =>
+                    setState(() => _alter.background = chosen),
+              ),
+            ),
+          ),
+        ),
+      ),
       const SizedBox(height: 24),
-      TextField(
+      WrappingField(
         controller: _name,
         decoration: const InputDecoration(labelText: "Name"),
         // Whether leaving needs a question depends on it.
         onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: 24),
-      for (final field in [
-        ...system.fields,
-      ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: AlterFieldData(
-            key: ValueKey(field.fieldID.toString()),
-            field: field,
-            alter: _alter,
-            onChanged: () => setState(() {}),
-          ),
-        ),
+      ..._fields(system, custom: false),
       const SizedBox(height: 8),
-      Section(
-        title: "Folders and tags",
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(8),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final g in [
-                  for (final (f, _) in all.tree()) f,
-                  ...all.tags,
-                ])
-                  if (_groups.contains(g.id))
-                    InputChip(
-                      avatar: Icon(
-                        groupIcon(g),
-                        size: 18,
-                        color: groupColor(g),
-                      ),
-                      label: Text(g.name),
-                      deleteButtonTooltipMessage: "Remove",
-                      onDeleted: () => setState(() => _groups.remove(g.id)),
-                    ),
-                if (all.folders.isEmpty && all.tags.isEmpty)
-                  const Text(
-                    "You have none yet. Make some under Folders and tags.",
-                  )
-                else
-                  ActionChip(
-                    avatar: const Icon(Icons.add, size: 18),
-                    label: const Text("Add"),
-                    tooltip: "Add folders and tags",
-                    onPressed: () => chooseGroups(
-                      context,
-                      all,
-                      _groups,
-                      () => setState(() {}),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      _accessSection(),
       Section(
         title: "Discord proxying",
         children: [
@@ -396,7 +582,7 @@ class _EditAlterState extends State<EditAlterPage> {
             child: Column(
               spacing: 16,
               children: [
-                TextField(
+                WrappingField(
                   controller: _proxyName,
                   decoration: InputDecoration(
                     labelText: "Name on Discord",
@@ -427,6 +613,19 @@ class _EditAlterState extends State<EditAlterPage> {
       Section(
         title: "More",
         children: [
+          Toggle(
+            secondary: const Icon(Icons.numbers),
+            title: const Text("In the alter count that others see"),
+            subtitle: all.leavesOut(_groups)
+                ? const Text("A folder that they are in keeps them out")
+                : null,
+            value: _alter.flags & ALTER_NOT_COUNTED == 0,
+            onChanged: (v) => setState(
+              () => _alter.flags = v
+                  ? _alter.flags & ~ALTER_NOT_COUNTED
+                  : _alter.flags | ALTER_NOT_COUNTED,
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.fingerprint),
             title: const Text("Alter ID"),
@@ -450,6 +649,30 @@ class _EditAlterState extends State<EditAlterPage> {
         ],
       ),
     ];
+  }
+}
+
+/// Asks for the web address of an image, and copies it to the CDN. Null if there
+/// is none in the end, which the person was told about.
+Future<String?> imageFromWeb(
+  BuildContext context,
+  ImageCollection collection,
+) async {
+  final url = await askText(
+    context,
+    title: "Web address of the image",
+    button: "Copy it",
+  );
+  if (url == null || url.isEmpty) return null;
+  try {
+    final name = await NetworkInterface.migrateImage(collection, url);
+    if (name == null && context.mounted) {
+      showMessage(context, "There is no image that can be used there.");
+    }
+    return name;
+  } on ImageLimitException catch (e) {
+    if (context.mounted) await showImageLimit(context, e);
+    return null;
   }
 }
 
@@ -507,7 +730,9 @@ enum FieldStorageType {
   Color(1),
   Date(2),
   Number(3),
-  Boolean(4);
+  Boolean(4),
+  ColorList(5),
+  ProgressBar(6);
 
   const FieldStorageType(int id) : _id = id;
 
@@ -527,10 +752,45 @@ enum FieldStorageType {
       return DateFieldStorage();
     } else if (this == Number) {
       return NumberFieldStorage();
+    } else if (this == ColorList) {
+      return ColorListFieldStorage();
+    } else if (this == ProgressBar) {
+      return ProgressFieldStorage();
     } else {
       return BooleanFieldStorage();
     }
   }
+}
+
+/// For text that is one line, but may be too long to be shown as one. It wraps
+/// and the box grows, while Enter doesn't start a new line.
+class WrappingField extends StatelessWidget {
+  final TextEditingController controller;
+  final InputDecoration decoration;
+  final ValueChanged<String> onChanged;
+  const WrappingField({
+    super.key,
+    required this.controller,
+    required this.decoration,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    maxLines: null,
+    keyboardType: TextInputType.text,
+    textInputAction: TextInputAction.done,
+    inputFormatters: [
+      // Pasted text can have some.
+      FilteringTextInputFormatter.deny(
+        RegExp(r"[\r\n]+"),
+        replacementString: " ",
+      ),
+    ],
+    decoration: decoration,
+    onChanged: onChanged,
+  );
 }
 
 class TextFieldStorage extends FieldStorage {
@@ -660,6 +920,89 @@ class ColorFieldStorage extends FieldStorage {
   }
 }
 
+class ColorListFieldStorage extends FieldStorage {
+  ColorList data = ColorList();
+
+  @override
+  FieldStorageType get dataType => FieldStorageType.ColorList;
+
+  @override
+  Map<String, dynamic> toJson() => {...super.toJson(), ...data.toJson()};
+
+  @override
+  void decode(Map<String, dynamic> js) => data = ColorList.read(js);
+}
+
+class ProgressFieldStorage extends FieldStorage {
+  Progress data = Progress();
+
+  @override
+  FieldStorageType get dataType => FieldStorageType.ProgressBar;
+
+  @override
+  Map<String, dynamic> toJson() => {...super.toJson(), "data": data.toJson()};
+
+  @override
+  void decode(Map<String, dynamic> js) => data = Progress.read(js['data']);
+}
+
+/// For a long text, with Markdown and images.
+class MarkdownField extends StatelessWidget {
+  final String label;
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  /// Null if nothing is wrong.
+  final String? error;
+  final String? counter;
+  final String? helper;
+  const MarkdownField({
+    super.key,
+    required this.label,
+    required this.controller,
+    required this.onChanged,
+    this.error,
+    this.counter,
+    this.helper,
+  });
+
+  Future<void> _insertImage(BuildContext context) async {
+    final image = await pickImage(context, ImageCollection.images);
+    if (image == null || !context.mounted) return;
+    final text = controller.text;
+    final at = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: text.length);
+    final markdown = "![](${image.url})";
+    controller.value = TextEditingValue(
+      text: text.replaceRange(at.start, at.end, markdown),
+      selection: TextSelection.collapsed(offset: at.start + markdown.length),
+    );
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    minLines: 5,
+    maxLines: null,
+    keyboardType: TextInputType.multiline,
+    decoration: InputDecoration(
+      labelText: label,
+      alignLabelWithHint: true,
+      helperText: helper,
+      errorText: error,
+      counterText: counter,
+      suffixIcon: IconButton(
+        tooltip: "Insert an image",
+        onPressed: () => _insertImage(context),
+        icon: const Icon(Icons.add_photo_alternate),
+      ),
+    ),
+    onChanged: (_) => onChanged(),
+  );
+}
+
 /// Edits what [alter] has in [field], right in [alter].
 class AlterFieldData extends StatefulWidget {
   final ServerField field;
@@ -684,6 +1027,8 @@ class _AlterFieldState extends State<AlterFieldData> {
     final type = switch (widget.field.fieldType) {
       ServerFieldType.Color ||
       ServerFieldType.ColorSys => FieldStorageType.Color,
+      ServerFieldType.ColorList => FieldStorageType.ColorList,
+      ServerFieldType.ProgressBar => FieldStorageType.ProgressBar,
       ServerFieldType.Date => FieldStorageType.Date,
       ServerFieldType.Number => FieldStorageType.Number,
       ServerFieldType.Boolean => FieldStorageType.Boolean,
@@ -694,6 +1039,10 @@ class _AlterFieldState extends State<AlterFieldData> {
     if (data["type"] == type.id && data["data"] != null) {
       return FieldStorage.fromJson(data);
     }
+    if (type == FieldStorageType.ColorList &&
+        data["type"] == FieldStorageType.Color.id) {
+      return ColorListFieldStorage()..decode(data);
+    }
     return type.init();
   }
 
@@ -703,51 +1052,6 @@ class _AlterFieldState extends State<AlterFieldData> {
     );
     setState(() {});
     widget.onChanged();
-  }
-
-  Future<void> _insertImage(TextEditingController controller) async {
-    final image = await pickImage(context, ImageCollection.images);
-    if (image == null || !mounted) return;
-    final text = controller.text;
-    final at = controller.selection.isValid
-        ? controller.selection
-        : TextSelection.collapsed(offset: text.length);
-    final markdown = "![](${image.url})";
-    controller.value = TextEditingValue(
-      text: text.replaceRange(at.start, at.end, markdown),
-      selection: TextSelection.collapsed(offset: at.start + markdown.length),
-    );
-    _write();
-  }
-
-  Future<void> _pickColor(ColorFieldStorage store) async {
-    var color = store.data.a == 0 ? Colors.deepPurple : store.data;
-    final done = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(widget.field.fieldName),
-        content: SingleChildScrollView(
-          child: ColorPicker(
-            pickerColor: color,
-            hexInputBar: true,
-            onColorChanged: (c) => color = c,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text("Cancel"),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text("Choose"),
-          ),
-        ],
-      ),
-    );
-    if (done != true) return;
-    store.data = color;
-    _write();
   }
 
   Future<void> _pickDate(DateFieldStorage store) async {
@@ -772,25 +1076,17 @@ class _AlterFieldState extends State<AlterFieldData> {
         final long =
             widget.field.fieldType == ServerFieldType.Markdown ||
             widget.field.fieldType == ServerFieldType.Description;
-        return TextField(
-          controller: store.controller,
-          minLines: long ? 5 : 1,
-          maxLines: long ? null : 1,
-          keyboardType: long ? TextInputType.multiline : null,
-          decoration: InputDecoration(
-            labelText: name,
-            alignLabelWithHint: true,
-            helperText: long ? "Can have Markdown and images" : null,
-            suffixIcon: long
-                ? IconButton(
-                    tooltip: "Insert an image",
-                    onPressed: () => _insertImage(store.controller),
-                    icon: const Icon(Icons.add_photo_alternate),
-                  )
-                : null,
-          ),
-          onChanged: (_) => _write(),
-        );
+        return long
+            ? MarkdownField(
+                label: name,
+                controller: store.controller,
+                onChanged: _write,
+              )
+            : WrappingField(
+                controller: store.controller,
+                decoration: InputDecoration(labelText: name),
+                onChanged: (_) => _write(),
+              );
       case final NumberFieldStorage store:
         return TextField(
           controller: store.controller,
@@ -810,12 +1106,27 @@ class _AlterFieldState extends State<AlterFieldData> {
             ),
             title: Text(name),
             subtitle: Text(
-              store.data.a == 0
-                  ? "None chosen"
-                  : "#${colorToHex(store.data).toUpperCase()}",
+              store.data.a == 0 ? "None chosen" : colorCode(store.data),
             ),
-            onTap: () => _pickColor(store),
+            onTap: () async {
+              final picked = await pickColor(context, name, store.data);
+              if (picked == null || !mounted) return;
+              store.data = picked;
+              _write();
+            },
           ),
+        );
+      case final ProgressFieldStorage store:
+        return ProgressField(
+          label: name,
+          progress: store.data,
+          onChanged: _write,
+        );
+      case final ColorListFieldStorage store:
+        return ColorListField(
+          label: name,
+          colors: store.data,
+          onChanged: _write,
         );
       case final DateFieldStorage store:
         return Panel(
@@ -834,7 +1145,7 @@ class _AlterFieldState extends State<AlterFieldData> {
       case final BooleanFieldStorage store:
         return Panel(
           padding: EdgeInsets.zero,
-          child: SwitchListTile(
+          child: Toggle(
             title: Text(name),
             value: store.data,
             onChanged: (v) {

@@ -9,6 +9,7 @@ import 'package:http2/transport.dart';
 import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/db.dart';
+import 'package:switchboardd/server/news.dart';
 import 'package:switchboardd/users.dart';
 
 const String _appId = "com.zontreck.switchboard";
@@ -272,7 +273,7 @@ class ApplePush implements PushSender {
           "aps": {
             "alert": {"title": m.title, if (m.body.isNotEmpty) "body": m.body},
             "sound": "default",
-            "thread-id": "notices",
+            "thread-id": m.notice < 0 ? "friends" : "notices",
           },
           "notice": m.notice,
           "link": ?m.link,
@@ -388,6 +389,7 @@ class GooglePush implements PushSender {
                 "title": m.title,
                 "body": m.body,
                 "notice": "${m.notice}",
+                "about": m.notice < 0 ? "friends" : "notices",
                 "link": ?m.link,
               },
               "android": {
@@ -453,7 +455,8 @@ Map<String, NoticeFeed> noticeFeeds(Uri atlantis, String product) {
   };
 }
 
-/// Passes on what is announced in Atlantis to everybody's phones.
+/// Passes on what is announced in Atlantis to everybody's phones, and to friends
+/// what they want to hear of each other.
 class PushService {
   final MySQLConnectionPool pool;
   final Map<String, NoticeFeed> feeds;
@@ -478,6 +481,7 @@ class PushService {
       busy = true;
       try {
         if (round++ % 10 == 0) await checkNotices();
+        await tellFronts(pool, _now());
         await sendDue();
       } catch (e) {
         print("[PUSH] Trying again later: $e");
@@ -549,13 +553,6 @@ class PushService {
         ].any((host) => uri.host == host || uri.host.endsWith(".$host"));
   }
 
-  static String _short(String text, int most) {
-    final runes = text.trim().runes;
-    return runes.length <= most
-        ? text.trim()
-        : "${String.fromCharCodes(runes.take(most - 1))}…";
-  }
-
   /// To every phone whose owner wants to hear of it, but only once.
   Future<void> _queue(MySQLConnection conn, Map notice) async {
     final first = await conn.execute(
@@ -579,15 +576,15 @@ class PushService {
       "SELECT d.`Token`, :id, :title, :body, :link, :now, :expires FROM `PushDevices` d "
       "JOIN `users` u ON u.`ID` = d.`User` LEFT JOIN `PushSettings` s ON s.`User` = d.`User` "
       "WHERE COALESCE(u.`AccountLevel`, 0) & $USER_LEVEL_BANNED = 0 "
-      "AND COALESCE(s.`${own ? "Switchboard" : "System"}`, 1) = 1;",
+      "AND COALESCE(s.`${notice['kind'] == "update" ? "Switchboard" : "System"}`, 1) = 1;",
       {
         "id": notice['id'],
-        "title": _short(
+        "title": shortened(
           "${about is String ? "$about: " : ""}${notice['title']}",
           200,
         ),
         // All of it has to fit in Apple's 4 KB.
-        "body": _short(notice['body'] is String ? notice['body'] : "", 400),
+        "body": shortened(notice['body'] is String ? notice['body'] : "", 400),
         "link": link is String && _mayLinkTo(link) ? link : null,
         "now": now,
         "expires": expires,

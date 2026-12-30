@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:libac_dart/utils/uuid/UUID.dart';
+import 'package:switchboardd/background.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
@@ -39,6 +40,7 @@ Map<String, dynamic> _alterRowToJson(Map<String, dynamic> row) {
     "name": dbString(row['Name']),
     "avatar_url": dbStringOrNull(row['Avatar']),
     "banner_url": dbString(row['Banner']),
+    "background": storedBackground(row['Background'])?.toJson(),
     "order": dbInt(row['SortOrder']),
     "fields": base64Encode(dbBytes(row['Fields'])),
     "subid": dbInt(row['SubID']),
@@ -99,6 +101,17 @@ String imageReference(dynamic value) {
   return image;
 }
 
+/// Reads a [Background] from a request, as the column has it. Null for none.
+String? backgroundColumn(dynamic js) {
+  if (js == null) return null;
+  final background = Background.read(js);
+  if (background == null) {
+    throw RequestError(ServerErrorCodes.error_bad_request);
+  }
+  imageReference(background.image);
+  return json.encode(background);
+}
+
 /// A parent alter must be absent, the zero UUID, or one of the user's own alters.
 Future<void> _checkParent(RequestContext ctx, UUID user, String? parent) async {
   if (parent == null || parent.isEmpty || parent == UUID.ZERO.toString()) {
@@ -109,7 +122,8 @@ Future<void> _checkParent(RequestContext ctx, UUID user, String? parent) async {
     "SELECT 1 FROM `Alters` WHERE `ID` = :id AND `User` = :user LIMIT 1;",
     {"id": parent, "user": user.toString()},
   );
-  if (res.rows.isEmpty) throw RequestError(ServerErrorCodes.error_access_denied);
+  if (res.rows.isEmpty)
+    throw RequestError(ServerErrorCodes.error_access_denied);
 }
 
 /// /alter/{id}
@@ -134,6 +148,7 @@ Future<void> handleAlter(RequestContext ctx) async {
     final name = limitedText(alter['name'], maxAlterName, nullable: false)!;
     final avatar = imageReference(alter['avatar']);
     final banner = imageReference(alter['banner']);
+    final background = backgroundColumn(alter['background']);
     final parent = limitedText(alter['parent'], _maxRef);
     final subid = jsInt(alter['subid']) ?? 0;
     final fields = _decodeFields(alter['fields']);
@@ -142,8 +157,8 @@ Future<void> handleAlter(RequestContext ctx) async {
     await _checkParent(ctx, auth.id, parent);
 
     await ctx.pool.execute(
-      "INSERT INTO `Alters` (`User`, `ID`, `Name`, `Avatar`, `Banner`, `Fields`, `SubID`, `ParentID`, `Flags`, `ProxyName`, `Proxies`, `SortOrder`) "
-      "SELECT :user, :id, :name, :avatar, :banner, :fields, :subid, :parent, 0, :pname, :proxies, COALESCE(MAX(`SortOrder`) + 1, 0) "
+      "INSERT INTO `Alters` (`User`, `ID`, `Name`, `Avatar`, `Banner`, `Background`, `Fields`, `SubID`, `ParentID`, `Flags`, `ProxyName`, `Proxies`, `SortOrder`) "
+      "SELECT :user, :id, :name, :avatar, :banner, :background, :fields, :subid, :parent, 0, :pname, :proxies, COALESCE(MAX(`SortOrder`) + 1, 0) "
       "FROM `Alters` WHERE `User` = :user;",
       {
         "user": auth.id.toString(),
@@ -151,6 +166,7 @@ Future<void> handleAlter(RequestContext ctx) async {
         "name": name,
         "avatar": avatar,
         "banner": banner,
+        "background": background,
         "fields": fields,
         "subid": subid,
         "parent": parent,
@@ -165,6 +181,7 @@ Future<void> handleAlter(RequestContext ctx) async {
       "name": name,
       "avatar_url": avatar,
       "banner_url": banner,
+      "background": storedBackground(background)?.toJson(),
       "fields": base64Encode(fields),
       "subid": subid,
       "parent": parent,
@@ -224,6 +241,9 @@ Future<void> handleAlter(RequestContext ctx) async {
         final banner = alter.containsKey('banner')
             ? imageReference(alter['banner'])
             : dbString(row['Banner']);
+        final background = alter.containsKey('background')
+            ? backgroundColumn(alter['background'])
+            : dbStringOrNull(row['Background']);
         final parent = alter.containsKey('parent')
             ? limitedText(alter['parent'], _maxRef)
             : dbStringOrNull(row['ParentID']);
@@ -244,7 +264,7 @@ Future<void> handleAlter(RequestContext ctx) async {
         }
 
         await ctx.pool.execute(
-          "UPDATE `Alters` SET `Name` = :name, `Avatar` = :avatar, `Banner` = :banner, `Fields` = :fields, `SubID` = :subid, "
+          "UPDATE `Alters` SET `Name` = :name, `Avatar` = :avatar, `Banner` = :banner, `Background` = :background, `Fields` = :fields, `SubID` = :subid, "
           "`ParentID` = :parent, `Flags` = :flags, `ProxyName` = :pname, `Proxies` = :proxies "
           "WHERE `User` = :user AND `ID` = :id;",
           {
@@ -252,6 +272,7 @@ Future<void> handleAlter(RequestContext ctx) async {
             "name": name,
             "avatar": avatar,
             "banner": banner,
+            "background": background,
             "fields": fields,
             "subid": subid,
             "parent": parent,

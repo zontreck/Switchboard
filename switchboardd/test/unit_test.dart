@@ -37,6 +37,12 @@ void main() {
       expect(of(null), TokenAccess.read);
     });
     test("inactive or broken answers are nobody", () {
+      expect(identityFromIntrospection(answer())!.employee, isNull);
+      for (final employee in [true, false]) {
+        final who = identityFromIntrospection(answer({"employee": employee}));
+        expect(who!.employee, employee);
+        expect(who.isAdmin, isFalse);
+      }
       expect(identityFromIntrospection({"active": false}), isNull);
       expect(identityFromIntrospection(answer({"account_id": "x"})), isNull);
       expect(identityFromIntrospection(answer({"active": "true"})), isNull);

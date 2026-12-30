@@ -23,11 +23,16 @@ class Identity {
   /// True for a personal access token, false for somebody who signed in.
   final bool personal;
 
+  /// Works for Astara Studios, which is only shown and allows nothing. Null if
+  /// Atlantis didn't say.
+  final bool? employee;
+
   Identity({
     required this.id,
     required this.username,
     required this.access,
     required this.personal,
+    this.employee,
   });
 
   /// May see and change other accounts' data.
@@ -70,6 +75,7 @@ Identity? identityFromIntrospection(Map<String, dynamic> js) {
     username: username,
     access: access,
     personal: personal,
+    employee: js['employee'] is bool ? js['employee'] : null,
   );
 }
 
@@ -237,20 +243,28 @@ Future<void> _syncAccount(
   Future<void> Function()? beforeMove,
 ) async {
   final id = who.id.toString();
+  final employee = who.employee == true ? 1 : 0;
   final res = await pool.execute(
-    "SELECT `UserName`, `AccountLevel` FROM `users` WHERE `ID` = :id LIMIT 1;",
+    "SELECT `UserName`, `AccountLevel`, `Employee` FROM `users` WHERE `ID` = :id LIMIT 1;",
     {"id": id},
   );
   if (res.rows.isEmpty) {
     await pool.execute(
-      "INSERT IGNORE INTO `users` (`ID`, `UserName`, `DisplayName`) VALUES (:id, NULL, :name);",
-      {"id": id, "name": who.username},
+      "INSERT IGNORE INTO `users` (`ID`, `UserName`, `DisplayName`, `Employee`) VALUES (:id, NULL, :name, :employee);",
+      {"id": id, "name": who.username, "employee": employee},
     );
     await sanityCheckUserFields(pool, who.id);
   } else {
     final level =
         int.tryParse("${res.rows.first.colByName('AccountLevel')}") ?? 0;
     if (level & USER_LEVEL_BANNED == USER_LEVEL_BANNED) throw BannedException();
+    if (who.employee != null &&
+        dbInt(res.rows.first.colByName('Employee')) != employee) {
+      await pool.execute(
+        "UPDATE `users` SET `Employee` = :employee WHERE `ID` = :id;",
+        {"id": id, "employee": employee},
+      );
+    }
     final current = res.rows.first.colByName('UserName');
     if (current?.toString() == who.username) return;
   }
@@ -333,6 +347,21 @@ Future<bool> _adopt(MySQLConnectionPool pool, Identity who) async {
       });
     }
 
+    await conn.execute(
+      "UPDATE `users` n JOIN `users` o ON o.`ID` = :old "
+      "SET n.`Background` = COALESCE(n.`Background`, o.`Background`), "
+      "n.`Bio` = COALESCE(n.`Bio`, o.`Bio`) WHERE n.`ID` = :id;",
+      ids,
+    );
+
+    // Everyone has two of these groups once. The newer ones stay.
+    await conn.execute(
+      "DELETE o FROM `PermissionGroups` o JOIN `PermissionGroups` n "
+      "ON n.`User` = :id AND n.`Kind` = o.`Kind` "
+      "WHERE o.`User` = :old AND o.`Kind` <> 0;",
+      ids,
+    );
+
     final tables = await conn.execute(
       "SELECT k.`TABLE_NAME` AS t, k.`COLUMN_NAME` AS c "
       "FROM `information_schema`.`KEY_COLUMN_USAGE` k "
@@ -346,14 +375,33 @@ Future<bool> _adopt(MySQLConnectionPool pool, Identity who) async {
     for (final t in tables.rows) {
       final table = dbString(t.colByName('t')),
           column = dbString(t.colByName('c'));
-      // There is one row of these for each person, and the newer one stays.
-      final ignore = table == "PushSettings" ? "IGNORE " : "";
+      // There is one row of these for each person, or two of them, and the
+      // newer one stays.
+      final ignore = const {
+        "PushSettings",
+        "DiscordSettings",
+        "FrontNews",
+        "RequestNews",
+        "Friends",
+        "FriendRequests",
+        "ImportedFriends",
+      }.contains(table)
+          ? "IGNORE "
+          : "";
       await conn.execute(
         "UPDATE $ignore`$table` SET `$column` = :id WHERE `$column` = :old;",
         ids,
       );
     }
     await conn.execute("DELETE FROM `users` WHERE `ID` = :old;", {"old": old});
+    // In case the two were friends.
+    for (final sql in const [
+      "DELETE FROM `Friends` WHERE `User` = :id AND `Friend` = :id;",
+      "DELETE FROM `FriendRequests` WHERE `Sender` = :id AND `Receiver` = :id;",
+      "DELETE FROM `ImportedFriends` WHERE `User` = :id AND `Friend` = :id;",
+    ]) {
+      await conn.execute(sql, {"id": id});
+    }
     // For the images on the CDN, see ImageMigration.
     await conn.execute(
       "UPDATE `MovedAccounts` SET `NewID` = :id WHERE `NewID` = :old;",

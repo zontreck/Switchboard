@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:markdown_widget/markdown_widget.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/codecs/octocon_format.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
+import 'package:switchboard/pages/color_list.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/pages/progress_bar.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/payloads.dart';
 
@@ -106,12 +110,26 @@ class ProfileHeader extends StatelessWidget {
   }
 }
 
+/// What somebody wrote in Markdown, to read.
+class MarkdownText extends StatelessWidget {
+  final String text;
+  const MarkdownText(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => DarkMarkdown(
+    child: MarkdownBlock(
+      data: withoutOctoconImages(text),
+      config: MarkdownConfig.darkConfig,
+    ),
+  );
+}
+
 /// Everything about an alter, to read.
 class AlterProfile extends StatelessWidget {
   final Alter alter;
   final SystemData system;
 
-  /// The folders and tags it is in, if not those in [system].
+  /// The folders it is in, if not those in [system].
   final Set<String>? groups;
 
   /// Below the name.
@@ -131,7 +149,7 @@ class AlterProfile extends StatelessWidget {
     final inside = groups == null
         ? all.containing(alter.id.toString())
         : [
-            for (final g in [...all.folders, ...all.tags])
+            for (final g in all.folders)
               if (groups!.contains(g.id)) g,
           ];
     final color = system.color(alter);
@@ -191,10 +209,7 @@ class AlterProfile extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final g in inside)
-                  Chip(
-                    avatar: Icon(groupIcon(g), size: 18, color: groupColor(g)),
-                    label: Text(g.name),
-                  ),
+                  Tag(g.name, icon: Icons.folder, iconColor: groupColor(g)),
               ],
             ),
           ),
@@ -214,18 +229,24 @@ class AlterProfile extends StatelessWidget {
       case ServerFieldType.Markdown:
       case ServerFieldType.Description:
         if (value is List) return null;
-        return DarkMarkdown(
-          child: MarkdownBlock(
-            data: withoutOctoconImages("$value"),
-            config: MarkdownConfig.darkConfig,
-          ),
-        );
+        return MarkdownText("$value");
       case ServerFieldType.Color:
         if (value is! List || value.length != 4) return null;
         return CircleAvatar(
           backgroundColor: ColorFromList([
             for (final v in value) (v as num).round(),
           ]),
+        );
+      case ServerFieldType.ColorList:
+        final colors = ColorList.read(
+          alter.getDataByFieldID(field.fieldID).data,
+        );
+        return colors.rows.isEmpty ? null : ColorRows(colors);
+      case ServerFieldType.ProgressBar:
+        if (value is! List || value.isEmpty) return null;
+        return ProgressView(
+          Progress.read(value),
+          employee: system.employee ?? Atlantis.A.isEmployee,
         );
       case ServerFieldType.Date:
         if (value is! num) return null;

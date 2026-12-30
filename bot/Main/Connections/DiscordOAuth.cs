@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using LibSwitchboard.Proxying;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -67,7 +68,8 @@ public class DiscordOAuth(HttpClient client, ulong applicationId, string clientS
             return request;
         });
         if (reply.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new AccessRevokedException();
-        reply.EnsureSuccessStatusCode();
+        if (!reply.IsSuccessStatusCode)
+            throw new HttpRequestException($"Discord refused the connection with {(int)reply.StatusCode}: {DiscordText.Truncate(await reply.Content.ReadAsStringAsync(), 500)}");
     }
 
     private async Task<OAuthTokens> GetTokens(Dictionary<string, string> form)

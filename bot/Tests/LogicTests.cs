@@ -84,6 +84,26 @@ public class DiscordTextTests
         Assert.DoesNotContain("clyde", clydes);
     }
 
+    [Theory]
+    [InlineData("Tara", "She/they", "tagtag tag tag", "Tara (She/they) tagtag tag tag")]
+    [InlineData("Tara", " ", "🦊", "Tara 🦊")]
+    [InlineData("Tara", "she", null, "Tara (she)")]
+    [InlineData("", "she", "x", "Unnamed (she) x")]
+    [InlineData("Tara", null, "Discord", "Tara D\u200Aiscord")]
+    public void Adds_pronouns_and_the_tag(string name, string? pronouns, string? tag, string expected) =>
+        Assert.Equal(expected, DiscordText.WebhookName(name, pronouns, tag));
+
+    [Fact]
+    public void The_tag_stays_if_the_name_is_long()
+    {
+        var name = new string('a', 70);
+        Assert.Equal(name + " tag", DiscordText.WebhookName(name, "she/they", "tag"));
+        var cut = DiscordText.WebhookName(new string('a', 90), "she/they", "tag");
+        Assert.Equal(80, cut.Length);
+        Assert.EndsWith("a… tag", cut);
+        Assert.True(DiscordText.WebhookName(new string('a', 90), "x", string.Concat(Enumerable.Repeat("clyde", 12))).Length <= 80);
+    }
+
     [Fact]
     public void Does_not_cut_characters_in_half()
     {

@@ -26,7 +26,7 @@ public record FileCopy(string Name, string? Description, byte[] Data)
 /// <summary>
 /// A message to send as an alter through a webhook.
 /// </summary>
-public record OutgoingMessage(Guild Guild, ulong ChannelId, ulong AuthorId, Permissions AuthorPermissions, AlterCard Alter, string Text)
+public record OutgoingMessage(Guild Guild, ulong ChannelId, ulong AuthorId, Permissions AuthorPermissions, AlterCard Alter, string Name, string Text)
 {
     /// <summary>What it answers, as one line above the text.</summary>
     public string? ReplyLine { get; init; }
@@ -48,7 +48,14 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
     /// <summary>Larger ones are left to Discord.</summary>
     private const long MaxAvatar = 8 * MiB;
 
-    private const Permissions Needed = Permissions.ViewChannel | Permissions.ManageWebhooks | Permissions.ManageMessages;
+    private const Permissions Needed = InstallSettings.Needed;
+
+    private static readonly KeyValuePair<Permissions, string>[] NeededNames =
+    [
+        new(Permissions.ViewChannel, "View Channel"),
+        new(Permissions.ManageWebhooks, "Manage Webhooks"),
+        new(Permissions.ManageMessages, "Manage Messages"),
+    ];
 
     [GeneratedRegex(@"<@!?(\d{15,20})>")]
     private static partial Regex UserMention();
@@ -116,10 +123,12 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
         using (await _order.Enter(message.ChannelId))
         {
             var channel = await ParentChannel(guild, message.ChannelId);
-            if (!guild.Users.TryGetValue(client.Id, out var me) || (PermissionsIn(guild, me, channel) & Needed) != Needed)
-                throw new ProxyProblemException($"I can't proxy in <#{message.ChannelId}>: I need the permissions View Channel, Manage Webhooks and Manage Messages there.");
+            guild.Users.TryGetValue(client.Id, out var me);
+            var missing = me == null ? Needed : Needed & ~PermissionsIn(guild, me, channel);
+            if (missing != 0)
+                throw new ProxyProblemException(Missing(message.ChannelId, guildId, missing, inServer: me == null ? Needed : Needed & ~me.GetPermissions(guild)));
 
-            sent = await Send(new(guild, message.ChannelId, user, PermissionsIn(guild, message.Author, channel), match.Alter, match.Text)
+            sent = await Send(new(guild, message.ChannelId, user, PermissionsIn(guild, message.Author, channel), match.Alter, link.WebhookName(match.Alter), match.Text)
             {
                 Attachments = message.Attachments,
                 Flags = message.Flags & (MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications),
@@ -204,7 +213,7 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
 
         return new()
         {
-            Username = DiscordText.WebhookName(message.Alter.DisplayName),
+            Username = message.Name,
             AvatarUrl = DiscordText.ImageUrl(message.Alter.Avatar),
             Content = content,
             Embeds = embeds,
@@ -382,6 +391,23 @@ public partial class ProxyService(GatewayClient client, SwitchboardApi api, Link
         if (guild.Channels.ContainsKey(channelId)) return channelId;
         return await client.Rest.GetChannelAsync(channelId) is GuildThread { ParentId: { } parent } ? parent : channelId;
     }
+
+    /// <summary>
+    /// Says what the bot may not do in a channel, and how to change that. What it may not do in the whole server is given by adding the bot again. Otherwise, the channel or its category refuses it.
+    /// </summary>
+    private string Missing(ulong channel, ulong guild, Permissions missing, Permissions inServer)
+    {
+        string[] names = [.. from p in NeededNames where missing.HasFlag(p.Key) select p.Value];
+        var list = names.Length == 1 ? names[0] : string.Join(", ", names[..^1]) + " and " + names[^1];
+        var problem = $"I can't proxy in <#{channel}>, as I don't have {list} there. ";
+        return problem + (inServer != 0
+            ? $"Somebody who manages the server can [give me what I need](<{InviteUrl(guild)}>)."
+            : "My role has what it takes in this server, but that channel or its category refuses it. Somebody who manages it can allow it for my role under Edit Channel → Permissions.");
+    }
+
+    /// <summary>Adds the bot with all that it needs, also where it is already.</summary>
+    private string InviteUrl(ulong guild) =>
+        $"https://discord.com/oauth2/authorize?client_id={client.Id}&scope=bot+applications.commands&permissions={(ulong)Needed}&guild_id={guild}&disable_guild_select=true";
 
     private static Permissions PermissionsIn(Guild guild, User user, ulong channelId) =>
         user is GuildUser member && guild.Channels.TryGetValue(channelId, out var channel) ? member.GetChannelPermissions(guild, channel) : 0;

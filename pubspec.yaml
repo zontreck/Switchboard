@@ -19,7 +19,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 #
 # Only change what is before the +. cli/generate_build_inf.dart writes the build
 # number: 2000000000 and the number of commits. Run it before every build.
-version: 0.4.2+2000000000
+version: 0.4.3+2000000000
 
 environment:
   sdk: ^3.12.2

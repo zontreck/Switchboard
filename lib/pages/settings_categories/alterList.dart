@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 /// What goes where in the list of alters. See [ListOptions].
@@ -18,7 +19,7 @@ class _AlterListState extends State<AlterListSettings> {
     String text,
     bool value,
     void Function(bool on)? set,
-  ) => SwitchListTile(
+  ) => Toggle(
     secondary: Icon(icon),
     title: Text(title),
     subtitle: Text(text),
@@ -34,24 +35,33 @@ class _AlterListState extends State<AlterListSettings> {
   @override
   Widget build(BuildContext context) {
     final ms = MemoryState.A;
-    final folders = !ms.groupsAsButtons;
+    final hidden = ms.foldersHidden;
+    final folders = !ms.groupsAsButtons && !hidden;
     return SimplePage(
       title: "Alters list",
       children: [
         Section(
-          title: "Folders and tags",
+          title: "Folders",
           children: [
+            _switch(
+              Icons.folder_off,
+              "Hide folders",
+              "The list only has alters, and everyone is in it. The button "
+                  "with a folder above the list does the same",
+              hidden,
+              (on) => ms.foldersHidden = on,
+            ),
             _switch(
               Icons.label,
               "Show as buttons above the list",
               "Otherwise they are in the list, as folders to open",
-              ms.groupsAsButtons,
-              (on) => ms.groupsAsButtons = on,
+              !hidden && ms.groupsAsButtons,
+              hidden ? null : (on) => ms.groupsAsButtons = on,
             ),
             _switch(
               Icons.visibility_off,
               "Only show alters in their folders",
-              "Whoever has a folder or tag is only shown in there, or when you "
+              "Whoever is in a folder is only shown in there, or when you "
                   "search",
               folders && ms.hideGrouped,
               folders ? (on) => ms.hideGrouped = on : null,

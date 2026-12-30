@@ -48,6 +48,17 @@ public class SwitchboardApi(HttpClient client, ServerTokens tokens)
     public Task SetProxyMode(string server, ulong discordId, string mode) =>
         Send(server, HttpMethod.Patch, "/discord", new { discord_id = discordId.ToString(), proxy_mode = mode });
 
+    /// <summary>
+    /// Changes what is added to names, except for what is null, and answers with what it is then.
+    /// </summary>
+    public Task<NameSettings> ChangeNames(string server, ulong discordId, string? tag = null, bool? tagOn = null)
+    {
+        var body = new Dictionary<string, object> { ["discord_id"] = discordId.ToString() };
+        if (tag != null) body["tag"] = tag;
+        if (tagOn is { } on) body["tag_on"] = on;
+        return Ask<NameSettings>(server, HttpMethod.Patch, "/discord/settings", body);
+    }
+
     public Task<LinkedUser> GetUser(string server, ulong discordId) =>
         Ask<LinkedUser>(server, HttpMethod.Get, $"/discord/users/{discordId}");
 

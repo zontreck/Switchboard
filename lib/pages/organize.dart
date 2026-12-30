@@ -1,22 +1,21 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
-/// The color of a folder or tag, or null if it has none.
+/// The color of a folder, or null if it has none.
 Color? groupColor(AlterGroup group) {
   final value = int.tryParse(group.color, radix: 16);
   return value == null ? null : Color(value);
 }
 
-IconData groupIcon(AlterGroup group) =>
-    group.kind == GroupKind.folder ? Icons.folder : Icons.label;
-
-/// A folder or tag to go into, in the list of alters.
+/// A folder to go into, in the list of alters.
 class GroupTile extends StatelessWidget {
   final AlterGroup group;
 
@@ -38,7 +37,7 @@ class GroupTile extends StatelessWidget {
   Widget build(BuildContext context) {
     String count(int n, String what) => "$n $what${n == 1 ? "" : "s"}";
     return _Tile(
-      icon: groupIcon(group),
+      icon: Icons.folder,
       color: groupColor(group),
       title: group.name,
       note: [
@@ -140,8 +139,6 @@ class _Tile extends StatelessWidget {
   }
 }
 
-String kindName(GroupKind kind) => kind == GroupKind.folder ? "folder" : "tag";
-
 void _check(S2CLazyResponse reply) {
   if (!reply.success) throw Exception("Not saved (${reply.reason}).");
 }
@@ -158,24 +155,22 @@ Future<void> setInGroup(AlterGroup group, String alter, bool inside) async {
   );
 }
 
-/// Makes a folder or tag, or changes [group]. True if something was saved.
+/// Makes a folder, or changes [group]. True if something was saved.
 Future<bool> editGroup(
   BuildContext context,
-  GroupKind kind,
   Organization organization, [
   AlterGroup? group,
 ]) async =>
     await showDialog<bool>(
       context: context,
-      builder: (_) => _EditGroup(kind, organization, group),
+      builder: (_) => _EditGroup(organization, group),
     ) ??
     false;
 
 class _EditGroup extends StatefulWidget {
-  final GroupKind kind;
   final Organization organization;
   final AlterGroup? group;
-  const _EditGroup(this.kind, this.organization, this.group);
+  const _EditGroup(this.organization, this.group);
 
   @override
   State<StatefulWidget> createState() => _EditGroupState();
@@ -186,8 +181,11 @@ class _EditGroupState extends State<_EditGroup> {
   late final _desc = TextEditingController(text: widget.group?.desc);
   late String? _parent = widget.group?.parent;
   late Color? _color = widget.group == null ? null : groupColor(widget.group!);
+  late bool? _counted = widget.group?.counted;
   bool _busy = false;
   String? _error;
+
+  GroupKind get _kind => widget.group?.kind ?? GroupKind.folder;
 
   @override
   void dispose() {
@@ -206,21 +204,23 @@ class _EditGroupState extends State<_EditGroup> {
     final color = _color == null
         ? ""
         : _color!.toARGB32().toRadixString(16).padLeft(8, "0").toUpperCase();
-    final isFolder = widget.kind == GroupKind.folder;
+    final isFolder = _kind == GroupKind.folder;
     try {
       if (widget.group == null) {
         await NetworkInterface.newGroup(
-          widget.kind,
+          _kind,
           name,
           parent: _parent,
           color: color,
           desc: _desc.text.trim(),
+          counted: _counted,
         );
       } else {
         _check(
-          await NetworkInterface.updateGroup(widget.kind, widget.group!.id, {
+          await NetworkInterface.updateGroup(_kind, widget.group!.id, {
             "name": name,
             "color": color,
+            "counted": _counted,
             if (isFolder) ...{"desc": _desc.text.trim(), "parent": _parent},
           }),
         );
@@ -247,11 +247,7 @@ class _EditGroupState extends State<_EditGroup> {
         if (!own.contains(f.id)) (f, depth),
     ];
     return AlertDialog(
-      title: Text(
-        group == null
-            ? "New ${kindName(widget.kind)}"
-            : "Change ${kindName(widget.kind)}",
-      ),
+      title: Text(group == null ? "New folder" : "Change folder"),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
@@ -270,7 +266,7 @@ class _EditGroupState extends State<_EditGroup> {
                 ),
                 onSubmitted: (_) => _save(),
               ),
-              if (widget.kind == GroupKind.folder) ...[
+              if (_kind == GroupKind.folder) ...[
                 TextField(
                   controller: _desc,
                   maxLines: null,
@@ -295,7 +291,31 @@ class _EditGroupState extends State<_EditGroup> {
                   ],
                   onChanged: (v) => _parent = v,
                 ),
-              ],
+                DropdownButtonFormField<bool?>(
+                  initialValue: _counted,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: "In the alter count that others see",
+                    helperText: "Also for the folders inside of this one",
+                  ),
+                  items: const [
+                    DropdownMenuItem(child: Text("As in the folder above")),
+                    DropdownMenuItem(value: true, child: Text("Count them")),
+                    DropdownMenuItem(
+                      value: false,
+                      child: Text("Don't count them"),
+                    ),
+                  ],
+                  onChanged: (v) => _counted = v,
+                ),
+              ] else
+                Toggle(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text("Count these alters"),
+                  subtitle: const Text("In the alter count that others see"),
+                  value: _counted != false,
+                  onChanged: (v) => setState(() => _counted = v ? null : false),
+                ),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -326,16 +346,15 @@ class _EditGroupState extends State<_EditGroup> {
                             : null,
                       ),
                     ),
-                  ActionChip(
-                    label: const Text("Other color"),
-                    onPressed: () => showDialog<void>(
+                  Tag(
+                    "Other color",
+                    onTap: () => showDialog<void>(
                       context: context,
                       builder: (dialog) => AlertDialog(
                         content: SingleChildScrollView(
-                          child: ColorPicker(
-                            pickerColor: _color ?? Colors.deepPurple,
-                            hexInputBar: true,
-                            onColorChanged: (c) => setState(() => _color = c),
+                          child: ColorChooser(
+                            color: _color ?? Colors.deepPurple,
+                            onChanged: (c) => setState(() => _color = c),
                           ),
                         ),
                         actions: [
@@ -367,43 +386,40 @@ class _EditGroupState extends State<_EditGroup> {
   }
 }
 
-/// Shows every folder and tag, with a search. What is ticked goes into
-/// [chosen] at once, and [onChanged] is called.
-Future<void> chooseGroups(
-  BuildContext context,
-  Organization organization,
-  Set<String> chosen,
-  VoidCallback onChanged,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => _ChooseGroups(organization, chosen, onChanged),
-);
-
-class _ChooseGroups extends StatefulWidget {
+/// All folders as a tree, each with a check box. What is ticked goes into
+/// [chosen] at once, and [onChanged] is called. This is a sliver.
+///
+/// While the list scrolls, the folders that one is in stay at the top, each on
+/// the one that it is in. So there is no need to indent them much. An arrow
+/// collapses a folder, which then says how many inside are ticked.
+class FolderChecks extends StatefulWidget {
   final Organization organization;
   final Set<String> chosen;
   final VoidCallback onChanged;
-  const _ChooseGroups(this.organization, this.chosen, this.onChanged);
+
+  /// The folders that are collapsed, which changes along.
+  final Set<String> collapsed;
+  const FolderChecks({
+    super.key,
+    required this.organization,
+    required this.chosen,
+    required this.collapsed,
+    required this.onChanged,
+  });
 
   @override
-  State<StatefulWidget> createState() => _ChooseGroupsState();
+  State<StatefulWidget> createState() => _FolderChecksState();
 }
 
-class _ChooseGroupsState extends State<_ChooseGroups> {
-  final _search = TextEditingController();
+class _FolderChecksState extends State<FolderChecks> {
+  /// How many levels stay at the top. More would cover a small screen.
+  static const _maxPinned = 4;
 
-  /// Each with the names of the folders that it is in.
-  late final List<(AlterGroup, String)> _all = [
-    for (final (f, _) in widget.organization.tree())
-      (
-        f,
-        [
-          for (final g in widget.organization.path(f.id))
-            if (g.id != f.id) g.name,
-        ].join(" / "),
-      ),
-    for (final t in widget.organization.tags) (t, ""),
-  ];
+  /// Further in, folders aren't moved more to the right.
+  static const _maxIndent = 8;
+  static const _indent = 10.0;
+
+  final _search = TextEditingController();
 
   @override
   void dispose() {
@@ -411,26 +427,240 @@ class _ChooseGroupsState extends State<_ChooseGroups> {
     super.dispose();
   }
 
+  void _tick(AlterGroup g) {
+    setState(
+      () => widget.chosen.contains(g.id)
+          ? widget.chosen.remove(g.id)
+          : widget.chosen.add(g.id),
+    );
+    widget.onChanged();
+  }
+
+  /// Of each folder that can be collapsed.
+  final _rows = <String, GlobalKey>{};
+
+  void _fold(AlterGroup g, int depth) {
+    final closing = !widget.collapsed.remove(g.id);
+    if (closing) widget.collapsed.add(g.id);
+    setState(() {});
+    if (!closing) return;
+    // What was inside took the room, so the folder may be above the top now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rows[g.id]?.currentContext;
+      if (row == null || !row.mounted) return;
+      final list = Scrollable.of(row).context.findRenderObject()!;
+      final box = row.findRenderObject()! as RenderBox;
+      final y = box.localToGlobal(Offset.zero, ancestor: list).dy;
+      if (y < box.size.height * min(depth, _maxPinned)) {
+        Scrollable.ensureVisible(row, alignment: .4);
+      }
+    });
+  }
+
+  /// [below] are the IDs of what is inside, if it can be collapsed.
+  Widget _row(
+    AlterGroup g, {
+    int depth = 0,
+    String inside = "",
+    bool pinned = false,
+    List<String> below = const [],
+  }) {
+    final closed = widget.collapsed.contains(g.id);
+    final hidden = closed ? below.where(widget.chosen.contains).length : 0;
+    final note = hidden > 0
+        ? "$hidden ticked inside"
+        : inside.isEmpty
+        ? ""
+        : "in $inside";
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final lines = [
+      // A line for each of the folders that it is in.
+      for (var i = 0; i < min(depth, _maxIndent); i++)
+        Container(
+          width: _indent,
+          alignment: Alignment.centerRight,
+          child: VerticalDivider(
+            width: 1.5,
+            thickness: 1.5,
+            color: colors.onSurface.withValues(alpha: .25),
+          ),
+        ),
+    ];
+    final content = [
+      Expanded(
+        child: MergeSemantics(
+          child: Row(
+            children: [
+              Center(
+                child: Checkbox(
+                  value: widget.chosen.contains(g.id),
+                  onChanged: (_) => _tick(g),
+                ),
+              ),
+              Icon(Icons.folder, color: groupColor(g)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        g.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: depth == 0 ? FontWeight.w600 : null,
+                        ),
+                      ),
+                      if (note.isNotEmpty)
+                        Text(
+                          note,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (below.isNotEmpty)
+        IconButton(
+          tooltip: "${closed ? "Expand" : "Collapse"} ${g.name}",
+          onPressed: () => _fold(g, depth),
+          icon: AnimatedRotation(
+            turns: closed ? -.25 : 0,
+            duration: const Duration(milliseconds: 150),
+            child: const Icon(Icons.expand_more),
+          ),
+        ),
+      const SizedBox(width: 8),
+    ];
+    return KeyedSubtree(
+      key: below.isEmpty
+          ? ValueKey(g.id)
+          : _rows.putIfAbsent(g.id, GlobalKey.new),
+      child: isGlass
+          ? IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...lines,
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Panel(
+                        padding: EdgeInsets.zero,
+                        radius: 14,
+                        child: InkWell(
+                          onTap: () => _tick(g),
+                          child: Row(children: content),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Material(
+              // Others scroll below it, so they mustn't shine through.
+              color: Color.alphaBlend(
+                colors.primary.withValues(alpha: .04 * min(depth, _maxIndent)),
+                colors.surfaceContainerHigh,
+              ),
+              elevation: pinned ? 3 : 0,
+              shape: Border(
+                top: BorderSide(color: colors.onSurface.withValues(alpha: .08)),
+              ),
+              child: InkWell(
+                onTap: () => _tick(g),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [...lines, ...content],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  /// The folders in [all] from [at] on that are [depth] or further in, each
+  /// with those inside of it.
+  List<Widget> _tree(List<(AlterGroup, int)> all, int at, int depth) {
+    final result = <Widget>[];
+    while (at < all.length && all[at].$2 >= depth) {
+      final (g, _) = all[at];
+      var end = at + 1;
+      while (end < all.length && all[end].$2 > depth) {
+        end++;
+      }
+      final open = end > at + 1 && !widget.collapsed.contains(g.id);
+      final pinned = open && depth < _maxPinned;
+      final row = _row(
+        g,
+        depth: depth,
+        pinned: pinned,
+        below: [for (final (f, _) in all.getRange(at + 1, end)) f.id],
+      );
+      if (!open) {
+        result.add(SliverToBoxAdapter(child: row));
+      } else {
+        result.add(
+          SliverMainAxisGroup(
+            slivers: [
+              pinned
+                  ? PinnedHeaderSliver(child: row)
+                  : SliverToBoxAdapter(child: row),
+              if (pinned && isGlass)
+                // Glass is see-through, so what is inside ends below the row.
+                SliverClipRect(
+                  sliver: SliverMainAxisGroup(
+                    slivers: _tree(all, at + 1, depth + 1),
+                  ),
+                )
+              else
+                ..._tree(all, at + 1, depth + 1),
+            ],
+          ),
+        );
+      }
+      at = end;
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final found = [
-      for (final (g, inside) in _all)
-        if (g.matches(_search.text, inside)) (g, inside),
-    ];
-    return AlertDialog(
-      title: const Text("Folders and tags"),
-      contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      content: SizedBox(
-        width: 440,
-        height: 480,
-        child: Column(
-          spacing: 8,
-          children: [
-            TextField(
+    final all = widget.organization.tree();
+    final query = _search.text.trim();
+    final found = <Widget>[];
+    if (query.isNotEmpty) {
+      for (final (g, _) in all) {
+        final inside = [
+          for (final f in widget.organization.path(g.id))
+            if (f.id != g.id) f.name,
+        ].join(" / ");
+        // There is no tree in what was found, so it says where it is.
+        if (g.matches(query, inside)) found.add(_row(g, inside: inside));
+      }
+    }
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextField(
               controller: _search,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: "Search folders and #tags",
+                hintText: "Search folders",
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
                 suffixIcon: _search.text.isEmpty
@@ -443,48 +673,25 @@ class _ChooseGroupsState extends State<_ChooseGroups> {
               ),
               onChanged: (_) => setState(() {}),
             ),
-            Expanded(
-              child: found.isEmpty
-                  ? const Center(child: Text("Nothing matches that."))
-                  : ListView.builder(
-                      itemCount: found.length,
-                      itemBuilder: (context, i) {
-                        final (g, inside) = found[i];
-                        return CheckboxListTile(
-                          key: ValueKey(g.id),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                          ),
-                          secondary: Icon(groupIcon(g), color: groupColor(g)),
-                          title: Text(g.name),
-                          subtitle: inside.isEmpty ? null : Text(inside),
-                          value: widget.chosen.contains(g.id),
-                          onChanged: (v) {
-                            setState(
-                              () => v!
-                                  ? widget.chosen.add(g.id)
-                                  : widget.chosen.remove(g.id),
-                            );
-                            widget.onChanged();
-                          },
-                        );
-                      },
-                    ),
+          ),
+        ),
+        if (query.isEmpty)
+          ..._tree(all, 0, 0)
+        else if (found.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text("Nothing matches that.", textAlign: TextAlign.center),
             ),
-          ],
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text("Done"),
-        ),
+          )
+        else
+          SliverList.list(children: found),
       ],
     );
   }
 }
 
-/// Folders and tags: making, changing, sorting and filling them.
+/// Folders: making, changing, sorting and filling them.
 class OrganizePage extends StatefulWidget {
   const OrganizePage({super.key});
 
@@ -526,8 +733,8 @@ class _OrganizeState extends State<OrganizePage> {
   /// Swaps places with the one next to it on the same level.
   Future<void> _move(AlterGroup group, int by) => _do(() async {
     final siblings = [
-      for (final g in _all!.of(group.kind))
-        if (g.parent == group.parent) g,
+      for (final g in _all!.folders)
+        if (g.parent == group.parent && g.kind == group.kind) g,
     ];
     final from = siblings.indexWhere((g) => g.id == group.id);
     final to = from + by;
@@ -557,9 +764,7 @@ class _OrganizeState extends State<OrganizePage> {
     if (await confirm(
       context,
       title: "Delete “${group.name}”?",
-      text: group.kind == GroupKind.folder
-          ? "The alters in it stay. Folders inside it are deleted too."
-          : "The alters with it stay.",
+      text: "The alters in it stay. Folders inside it are deleted too.",
       button: "Delete",
     )) {
       await _do(
@@ -572,11 +777,13 @@ class _OrganizeState extends State<OrganizePage> {
   Widget _tile(AlterGroup group, int depth) => Padding(
     padding: EdgeInsets.only(left: 24.0 * depth),
     child: ListTile(
-      leading: Icon(groupIcon(group), color: groupColor(group)),
+      leading: Icon(Icons.folder, color: groupColor(group)),
       title: Text(group.name),
       subtitle: Text(
         [
           "${group.alters.length} alter${group.alters.length == 1 ? "" : "s"}",
+          if (group.counted == false) "not counted",
+          if (group.counted == true) "counted",
           if (group.desc.isNotEmpty) group.desc,
         ].join(" · "),
         maxLines: 2,
@@ -593,7 +800,7 @@ class _OrganizeState extends State<OrganizePage> {
           ),
           PopupMenuItem(
             value: () async {
-              if (await editGroup(context, group.kind, _all!, group)) {
+              if (await editGroup(context, _all!, group)) {
                 await _load();
               }
             },
@@ -620,7 +827,7 @@ class _OrganizeState extends State<OrganizePage> {
   Widget build(BuildContext context) {
     final all = _all;
     return SimplePage(
-      title: "Folders and tags",
+      title: "Folders",
       children: [
         if (_error != null)
           Notice(
@@ -632,30 +839,25 @@ class _OrganizeState extends State<OrganizePage> {
         else if (all == null)
           const Center(child: CircularProgressIndicator())
         else
-          for (final kind in GroupKind.values)
-            Section(
-              title: kind == GroupKind.folder ? "Folders" : "Tags",
-              children: [
-                for (final (group, depth)
-                    in kind == GroupKind.folder
-                        ? all.tree()
-                        : [for (final t in all.tags) (t, 0)])
-                  _tile(group, depth),
-                ListTile(
-                  leading: const Icon(Icons.add),
-                  title: Text("New ${kindName(kind)}"),
-                  onTap: () async {
-                    if (await editGroup(context, kind, all)) await _load();
-                  },
-                ),
-              ],
-            ),
+          Section(
+            title: "Your folders",
+            children: [
+              for (final (group, depth) in all.tree()) _tile(group, depth),
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: const Text("New folder"),
+                onTap: () async {
+                  if (await editGroup(context, all)) await _load();
+                },
+              ),
+            ],
+          ),
       ],
     );
   }
 }
 
-/// Which alters are in a folder or tag, and in what order.
+/// Which alters are in a folder, and in what order.
 class _GroupAlters extends StatefulWidget {
   final AlterGroup group;
   final List<Alter> alters;

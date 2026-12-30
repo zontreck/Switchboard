@@ -16,11 +16,33 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
     private const int MaxStates = 10_000;
 
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _states = new();
+    /// <summary>Something that is waited for. <paramref name="For"/> is null for those who didn't come from the command.</summary>
+    private record Pending(DateTimeOffset Expires, ConnectFor? For);
+
+    private readonly ConcurrentDictionary<string, Pending> _states = new();
+    private readonly ConcurrentDictionary<string, Pending> _links = new();
     private readonly SemaphoreSlim _requests = new(32, 32);
     private readonly string _basePath = new Uri(publicUrl).AbsolutePath.TrimEnd('/');
 
     public string ConnectUrl { get; } = publicUrl + "/connect";
+
+    /// <summary>
+    /// A link for one person. It knows who may use it, so they can also finish in another browser: on phones, the Discord app
+    /// takes over in between, and comes back in the usual browser.
+    /// </summary>
+    public string LinkFor(ulong user, string server) => ConnectUrl + "?for=" + Remember(_links, new(user, server));
+
+    private static string Remember(ConcurrentDictionary<string, Pending> pending, ConnectFor? who)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (old, value) in pending)
+            if (value.Expires < now) pending.TryRemove(old, out _);
+        if (pending.Count >= MaxStates && pending.MinBy(s => s.Value.Expires) is { Key: { } oldest }) pending.TryRemove(oldest, out _);
+
+        var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        pending[key] = new(now + StateLifetime, who);
+        return key;
+    }
 
     public static string RedirectUri(string publicUrl) => publicUrl + "/callback";
 
@@ -128,7 +150,7 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
         }
         else if (path == "/connect")
         {
-            StartSignIn(response);
+            await StartSignIn(request, response);
         }
         else if (path == "/callback")
         {
@@ -140,15 +162,20 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
         }
     }
 
-    private void StartSignIn(HttpListenerResponse response)
+    private async Task StartSignIn(HttpListenerRequest request, HttpListenerResponse response)
     {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var (old, expires) in _states)
-            if (expires < now) _states.TryRemove(old, out _);
-        if (_states.Count >= MaxStates && _states.MinBy(s => s.Value) is { Key: { } oldest }) _states.TryRemove(oldest, out _);
+        ConnectFor? who = null;
+        if (request.QueryString["for"] is { } key)
+        {
+            if (!_links.TryGetValue(key, out var link) || link.Expires < DateTimeOffset.UtcNow)
+            {
+                await Page(response, 400, "This link has expired", "Use /connect on Discord to get a new one. It works for ten minutes.");
+                return;
+            }
+            who = link.For;
+        }
 
-        var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        _states[state] = now + StateLifetime;
+        var state = Remember(_states, who);
         response.StatusCode = 302;
         response.AppendHeader("Set-Cookie", SetCookie(state, (int)StateLifetime.TotalSeconds));
         response.RedirectLocation = discord.AuthorizeUrl(state);
@@ -160,13 +187,14 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
         var query = request.QueryString;
         response.AppendHeader("Set-Cookie", SetCookie("", 0));
 
-        // The state is only good once, and only in the browser that it was made for. Otherwise a link could connect somebody else's account.
+        // The state is only good once. Either it is known who has to sign in, or it has to be the browser that it was made for.
+        // Otherwise a link could connect somebody else's account.
         var state = query["state"] ?? "";
-        bool known = _states.TryRemove(state, out var expires) && expires >= DateTimeOffset.UtcNow;
+        bool known = _states.TryRemove(state, out var pending) && pending.Expires >= DateTimeOffset.UtcNow;
         bool sameBrowser = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(state), Encoding.UTF8.GetBytes(ReadCookie(request) ?? ""));
-        if (!known || !sameBrowser)
+        if (!known || (pending!.For == null && !sameBrowser))
         {
-            await Page(response, 400, "This link has expired", "Use /connect on Discord to get a new one, and finish within ten minutes in the same browser.");
+            await Page(response, 400, "This link has expired", "Use /connect on Discord to get a new one, and finish within ten minutes.");
             return;
         }
         if (query["error"] != null || string.IsNullOrEmpty(query["code"]))
@@ -177,10 +205,14 @@ public class CallbackServer(ConnectionService connections, DiscordOAuth discord,
 
         try
         {
-            if (await connections.Connect(query["code"]!))
-                await Page(response, 200, "Connected", "One more step: Discord shows who is fronting on your profile in servers where you have a role that is linked to this bot. In such a server, open the menu at its name, choose Linked Roles, and get the role. Use /disconnect on Discord to stop.");
-            else
-                await Page(response, 200, "Link your account first", "This Discord account isn't linked to Switchboard. Use /link on Discord, and then /connect again.");
+            const string role = "Discord shows who is fronting on your profile in servers where you have a role that is linked to this bot. In such a server, open the menu at its name, choose Linked Roles, and get the role. Use /disconnect on Discord to stop.";
+            await (await connections.Connect(query["code"]!, pending.For) switch
+            {
+                ConnectResult.Connected => Page(response, 200, "Connected", "One more step: " + role),
+                ConnectResult.Later => Page(response, 200, "Almost connected", "Discord or Switchboard didn't answer, so the bot tries again every minute. " + role),
+                ConnectResult.OtherAccount => Page(response, 403, "Another account", "This browser is signed in to Discord as somebody else than who used /connect, so nothing was changed. Switch the account on Discord's page, and open the link again."),
+                _ => Page(response, 200, "Link your account first", "This Discord account isn't linked to Switchboard. Use /link on Discord, and then /connect again."),
+            });
         }
         catch (AccessRevokedException)
         {

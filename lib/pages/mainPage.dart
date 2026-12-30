@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:libacflutter/utils/colorHelpers.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/dart/storage.dart';
@@ -12,22 +11,27 @@ import 'package:switchboard/feedback.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/editAlter.dart';
 import 'package:switchboard/pages/elements.dart';
+import 'package:switchboard/pages/navigation.dart';
 import 'package:switchboard/pages/organize.dart';
+import 'package:switchboard/pages/person.dart';
 import 'package:switchboard/pages/profile.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
+import 'package:switchboardd/background.dart';
 import 'package:switchboardd/network.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 enum _Tab {
-  alters("Alters", Icons.people_alt),
-  fronting("Fronting", Icons.person_pin),
-  history("History", Icons.history),
-  journal("Journal", Icons.book);
+  alters(NavItem.alters),
+  fronting(NavItem.fronting),
+  history(NavItem.history),
+  journal(NavItem.journal);
 
-  const _Tab(this.label, this.icon);
-  final String label;
-  final IconData icon;
+  const _Tab(this.item);
+  final NavItem item;
+  String get label => item.label;
+  IconData get icon => item.icon;
 }
 
 /// Not a page: see [openFeedback].
@@ -35,9 +39,10 @@ const _feedback = "feedback";
 
 /// Pages that both layouts lead to.
 const _pages = [
+  ("Friends", Icons.group, "/friends"),
   ("Settings", Icons.settings, "/settings"),
   ("Images", Icons.photo_library, "/images"),
-  ("Folders and tags", Icons.folder, "/organize"),
+  ("Folders", Icons.folder, "/organize"),
   ("Support Us", Icons.volunteer_activism, "/support"),
   ("Feedback", Icons.feedback, _feedback),
   ("About", Icons.info, "/about"),
@@ -72,7 +77,7 @@ class _AccountPageState extends State<AccountPage> {
   _Tab _tab = _Tab.alters;
   bool _singlet = false;
 
-  /// The folder or tag that is shown.
+  /// The folder that is shown.
   String? _group;
 
   /// Where the last move between folders went: 1 is into one, -1 out of one,
@@ -84,6 +89,9 @@ class _AccountPageState extends State<AccountPage> {
 
   /// Whether there is room for the alter next to the grid.
   bool _wide = false;
+
+  /// Makes a new navigation bar when it changes.
+  int _bars = 0;
 
   /// Sorting by hand, on a phone.
   bool _arranging = false;
@@ -310,7 +318,7 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  /// Goes into a folder or tag, or to the top.
+  /// Goes into a folder, or to the top.
   void _enter(String? group) => setState(() {
     _moveTo(group);
     _arranging = false;
@@ -340,7 +348,7 @@ class _AccountPageState extends State<AccountPage> {
   /// [_upTile] instead of [arrow].
   Widget _path({bool arrow = false}) {
     final all = _system!.organization;
-    if (all.folders.isEmpty && all.tags.isEmpty) return const SizedBox();
+    if (all.folders.isEmpty) return const SizedBox();
     final path = all.path(_group);
     Widget step(IconData icon, Color? color, String text, String? id) {
       final here = id == _group;
@@ -389,7 +397,7 @@ class _AccountPageState extends State<AccountPage> {
                   step(Icons.home, null, "Everyone", null),
                   for (final g in path) ...[
                     const Icon(Icons.chevron_right, size: 18),
-                    step(groupIcon(g), groupColor(g), g.name, g.id),
+                    step(Icons.folder, groupColor(g), g.name, g.id),
                   ],
                 ],
               ),
@@ -400,14 +408,12 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  /// A folder or tag in the list. Alters can be dropped on it.
+  /// A folder in the list. Alters can be dropped on it.
   Widget _groupTile(AlterGroup g) => _dropOn(
     g,
     (over) => GroupTile(
       group: g,
-      folders: g.kind == GroupKind.tag
-          ? 0
-          : _system!.organization.inside(g.id).length,
+      folders: _system!.organization.inside(g.id).length,
       over: over,
       onTap: () => _enter(g.id),
     ),
@@ -471,7 +477,7 @@ class _AccountPageState extends State<AccountPage> {
 
   // ----------------------------------------------------------------- shared
 
-  /// Alters, and folders and tags to go into.
+  /// Alters, and folders to go into.
   List<Object> get _shown {
     if (_singlet) return _system!.show().take(1).toList();
     if (_tab == _Tab.fronting) {
@@ -494,8 +500,11 @@ class _AccountPageState extends State<AccountPage> {
     return c == null ? null : ColorFromList(c);
   }
 
-  Future<void> _menu(Alter alter, Offset position) async {
-    final fronts = _fronts(alter);
+  /// Shows a menu at [position], and does what is chosen.
+  Future<void> _showMenu(
+    Offset position,
+    List<(IconData, String, Future<void> Function())> options,
+  ) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<Future<void> Function()>(
@@ -505,90 +514,100 @@ class _AccountPageState extends State<AccountPage> {
         Offset.zero & overlay.size,
       ),
       items: [
-        PopupMenuItem(
-          value: () => _toggleFront(alter),
-          child: ListTile(
-            leading: Icon(fronts ? Icons.download : Icons.upload),
-            title: Text(fronts ? "Take out of front" : "Set as fronting"),
+        for (final (icon, text, action) in options)
+          PopupMenuItem(
+            value: action,
+            child: ListTile(leading: Icon(icon), title: Text(text)),
           ),
-        ),
-        PopupMenuItem(
-          value: () => _edit(alter),
-          child: const ListTile(leading: Icon(Icons.edit), title: Text("Edit")),
-        ),
-        PopupMenuItem(
-          value: () => _chooseGroups(alter),
-          child: const ListTile(
-            leading: Icon(Icons.folder),
-            title: Text("Folders and tags"),
-          ),
-        ),
-        PopupMenuItem(
-          value: () => _delete(alter),
-          child: const ListTile(
-            leading: Icon(Icons.delete),
-            title: Text("Delete"),
-          ),
-        ),
       ],
     );
     await action?.call();
   }
 
-  Future<void> _chooseGroups(Alter alter) async {
-    final id = alter.id.toString();
-    final all = _system!.organization;
-    final groups = [for (final (f, _) in all.tree()) f, ...all.tags];
-    if (groups.isEmpty) {
-      await _open("/organize");
-      return;
-    }
-    final before = {for (final g in all.containing(id)) g.id};
-    final chosen = {...before};
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (_, setState) => AlertDialog(
-          title: Text(alter.name),
-          content: SizedBox(
-            width: 360,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final g in groups)
-                  CheckboxListTile(
-                    secondary: Icon(groupIcon(g), color: groupColor(g)),
-                    title: Text(g.name),
-                    value: chosen.contains(g.id),
-                    onChanged: (v) => setState(
-                      () => v! ? chosen.add(g.id) : chosen.remove(g.id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text("Cancel"),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text("Save"),
-            ),
-          ],
+  Future<void> _menu(Alter alter, Offset position) {
+    final fronts = _fronts(alter);
+    return _showMenu(position, [
+      (
+        fronts ? Icons.download : Icons.upload,
+        fronts ? "Take out of front" : "Set as fronting",
+        () => _toggleFront(alter),
+      ),
+      (Icons.more_time, "Add missing fronting time", () => _addFront(alter)),
+      (Icons.edit, "Edit", () => _edit(alter)),
+      (Icons.delete, "Delete alter", () => _delete(alter)),
+    ]);
+  }
+
+  /// For one time that somebody fronted, or still does. [alter] is null if they
+  /// were deleted.
+  Future<void> _frontMenu(Fronter fronter, Alter? alter, Offset position) {
+    final name = alter?.name ?? "Somebody deleted";
+    return _showMenu(position, [
+      if (alter != null && fronter.front.end == 0)
+        (Icons.download, "Take out of front", () => _toggleFront(alter)),
+      (
+        Icons.schedule,
+        "Correct fronting time",
+        () => _correctFront(fronter, name),
+      ),
+      if (_tab == _Tab.history)
+        (
+          Icons.delete,
+          "Remove from history",
+          () => _removeFront(fronter, name),
         ),
+      if (alter != null && _tab == _Tab.fronting)
+        (Icons.edit, "Edit alter", () => _edit(alter)),
+    ]);
+  }
+
+  Future<void> _correctFront(Fronter fronter, String name) async {
+    final Front(:start, :end) = fronter.front;
+    final times = await showDialog<(int, int?)>(
+      context: context,
+      builder: (_) => _FrontTimeDialog(
+        name: name,
+        start: start,
+        end: end == 0 ? null : end,
       ),
     );
-    if (save != true) return;
-    try {
-      for (final g in groups) {
-        if (before.contains(g.id) != chosen.contains(g.id)) {
-          await setInGroup(g, id, chosen.contains(g.id));
-        }
+    if (times == null || times == (start, end == 0 ? null : end)) return;
+    await _do(
+      () => NetworkInterface.correctFront(fronter.id, times.$1, times.$2),
+    );
+  }
+
+  /// Adds a time to the history that nobody wrote down.
+  Future<void> _addFront(Alter alter) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final times = await showDialog<(int, int?)>(
+      context: context,
+      builder: (_) =>
+          _FrontTimeDialog(name: alter.name, start: now - 3600, end: now),
+    );
+    if (times == null) return;
+    await _do(() async {
+      final reply = await NetworkInterface.insertFronter(
+        Front(alterId: alter.id.toString(), start: times.$1, end: times.$2!),
+      );
+      if (reply.success && mounted) {
+        showMessage(context, "Added to the history");
       }
-    } catch (e) {
-      if (mounted) showMessage(context, explain(e));
+      return reply;
+    });
+  }
+
+  Future<void> _removeFront(Fronter fronter, String name) async {
+    if (await confirm(
+      context,
+      title: "Remove from history?",
+      text:
+          "This time that $name fronted is forgotten"
+          "${fronter.front.end == 0 ? ", and they are out of front" : ""}. "
+          "It can't be undone.",
+      button: "Remove",
+    )) {
+      await _do(() => NetworkInterface.deleteFronter(fronter.id));
     }
   }
 
@@ -598,16 +617,20 @@ class _AccountPageState extends State<AccountPage> {
     bool menu = true,
     Widget? trailing,
   }) {
-    final front = _system!.fronting[alter.id.toString()]?.front;
+    final fronter = _system!.fronting[alter.id.toString()];
     return AlterWidget(
       name: alter.name,
       pronouns: _system!.pronouns(alter),
       image: alter.avatarAddress,
       color: _color(alter),
-      frontStart: front?.start ?? 0,
+      frontStart: fronter?.front.start ?? 0,
       selected: _selected == alter.id.toString(),
       onTap: onTap,
-      onMenu: menu ? (at) => _menu(alter, at) : null,
+      onMenu: !menu
+          ? null
+          : _tab == _Tab.fronting && fronter != null
+          ? (at) => _frontMenu(fronter, alter, at)
+          : (at) => _menu(alter, at),
       trailing: trailing,
     );
   }
@@ -643,12 +666,30 @@ class _AccountPageState extends State<AccountPage> {
     ],
   );
 
+  /// Hides folders from the list, or shows them again.
+  Widget _foldersButton() {
+    final all = _system!.organization;
+    if (all.folders.isEmpty) return const SizedBox();
+    final hidden = MemoryState.A.foldersHidden;
+    return IconButton(
+      tooltip: hidden ? "Show folders" : "Hide folders",
+      icon: Icon(hidden ? Icons.folder_off : Icons.folder),
+      onPressed: () {
+        setState(() {
+          MemoryState.A.foldersHidden = !hidden;
+          _moveTo(null);
+        });
+        setAppSettings();
+      },
+    );
+  }
+
   Widget _searchField({bool short = false}) => TextField(
     controller: _search,
     focusNode: _searchFocus,
     textInputAction: TextInputAction.search,
     decoration: InputDecoration(
-      hintText: short ? "Search" : "Search names, text or #tags",
+      hintText: short ? "Search" : "Search names, text or #folders",
       prefixIcon: const Icon(Icons.search),
       isDense: true,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(32)),
@@ -745,6 +786,7 @@ class _AccountPageState extends State<AccountPage> {
                     image: alter?.avatarAddress,
                     color: alter == null ? null : _color(alter),
                     note: "${time(start)} to $until · $span",
+                    onMenu: (at) => _frontMenu(past[i], alter, at),
                   ),
                 ),
               ],
@@ -817,8 +859,10 @@ class _AccountPageState extends State<AccountPage> {
                 onPressed: () => setState(() => _arranging = false),
                 child: const Text("Done"),
               )
-            else if (_tab == _Tab.alters && !_singlet && notReady == null)
+            else if (_tab == _Tab.alters && !_singlet && notReady == null) ...[
+              _foldersButton(),
               _sortButton(phone: true),
+            ],
           ],
         ),
         drawer: Drawer(
@@ -827,6 +871,18 @@ class _AccountPageState extends State<AccountPage> {
               children: [
                 _who(before: () => Navigator.pop(context)),
                 const Divider(),
+                if (!_singlet)
+                  for (final t in _Tab.values)
+                    if (!NavItem.shown.contains(t.item))
+                      ListTile(
+                        leading: Icon(t.icon),
+                        title: Text(t.label),
+                        selected: t == _tab,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _goTo(t);
+                        },
+                      ),
                 for (final (text, icon, route) in _pages)
                   ListTile(
                     leading: Icon(icon),
@@ -847,10 +903,10 @@ class _AccountPageState extends State<AccountPage> {
                 notReady == null &&
                 (shown.isNotEmpty || _inFolder) &&
                 !_singlet
-            ? FloatingActionButton(
+            ? FloatingButton(
                 tooltip: "Add an alter",
                 onPressed: _add,
-                child: const Icon(Icons.add),
+                icon: const Icon(Icons.add),
               )
             : null,
         bottomNavigationBar: _singlet ? null : _bottomBar(),
@@ -863,7 +919,11 @@ class _AccountPageState extends State<AccountPage> {
                 _ => Column(
                   children: [
                     if (list && _tab == _Tab.alters && !_singlet && !_arranging)
-                      _options.folders ? _path() : _chips(),
+                      if (MemoryState.A.foldersHidden)
+                        // Only if a folder was chosen when there was a sidebar.
+                        _group == null ? const SizedBox() : _path()
+                      else
+                        _options.folders ? _path() : _chips(),
                     Expanded(
                       child: _arranging && _canArrange
                           ? _arrangeList(_inOrder)
@@ -877,57 +937,51 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _bottomBar() {
-    if (isGlass) {
-      return GlassTabBar.bottom(
-        selectedIndex: _tab.index,
-        onTabSelected: (i) => _goTo(_Tab.values[i]),
-        selectedIconColor: getNavSelColor(),
-        unselectedIconColor: Colors.white70,
-        tabs: [
-          for (final t in _Tab.values)
-            GlassTab(label: t.label, icon: Icon(t.icon)),
-        ],
-      );
+  /// Null if there is none.
+  Widget? _bottomBar() {
+    final items = NavItem.shown;
+    if (items.isEmpty) return null;
+    Future<void> go(int i) async {
+      final item = items[i];
+      if (item.route case final route?) {
+        await _open(route);
+        // The bar went along to it, but this page didn't.
+        if (mounted) setState(() => _bars++);
+      } else {
+        _goTo(_Tab.values.firstWhere((t) => t.item == item));
+      }
     }
-    return BottomNavigationBar(
-      type: BottomNavigationBarType.fixed,
-      currentIndex: _tab.index,
-      onTap: (i) => _goTo(_Tab.values[i]),
-      selectedItemColor: getNavSelColor(),
-      unselectedItemColor: getNavUnselColor(),
-      items: [
-        for (final t in _Tab.values)
-          BottomNavigationBarItem(icon: Icon(t.icon), label: t.label),
-      ],
+
+    final at = items.indexOf(_tab.item);
+    return BottomBar(
+      key: ValueKey((_bars, items.length)),
+      items: [for (final t in items) (t.label, t.icon)],
+      // What the menu opened may not be on the bar.
+      selected: at < 0 ? null : at,
+      onTap: go,
     );
   }
 
-  /// Folders and tags to look into, in a row to swipe through.
+  /// Folders to look into, in a row to swipe through.
   Widget _chips() {
     final all = _system!.organization;
-    if (all.folders.isEmpty && all.tags.isEmpty) return const SizedBox();
+    if (all.folders.isEmpty) return const SizedBox();
     return SizedBox(
       height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
-          for (final g in [
-            null,
-            for (final (f, _) in all.tree()) f,
-            ...all.tags,
-          ])
+          for (final g in [null, for (final (f, _) in all.tree()) f])
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                avatar: g == null
-                    ? null
-                    : Icon(groupIcon(g), size: 18, color: groupColor(g)),
-                showCheckmark: false,
-                label: Text(g?.name ?? "Everyone"),
+              child: Tag(
+                g?.name ?? "Everyone",
+                icon: g == null ? null : Icons.folder,
+                iconColor: g == null ? null : groupColor(g),
+                checkmark: false,
                 selected: _group == g?.id,
-                onSelected: (_) => setState(() => _moveTo(g?.id)),
+                onTap: () => setState(() => _moveTo(g?.id)),
               ),
             ),
         ],
@@ -1046,6 +1100,7 @@ class _AccountPageState extends State<AccountPage> {
         }
         return SimplePage(
           title: "",
+          background: alter.shownBackground,
           actions: [
             IconButton(
               tooltip: "Edit",
@@ -1071,6 +1126,7 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _frontButton(Alter alter, {void Function()? then}) =>
       FilledButton.tonalIcon(
+        style: tonalStyle,
         onPressed: () {
           _toggleFront(alter);
           then?.call();
@@ -1080,7 +1136,7 @@ class _AccountPageState extends State<AccountPage> {
       );
 
   Widget _who({void Function()? before}) => ListTile(
-    leading: const Icon(Icons.account_circle, size: 36),
+    leading: const OwnImage(size: 36),
     title: const AccountName(),
     subtitle: const Text("Account"),
     onTap: () {
@@ -1189,9 +1245,11 @@ class _AccountPageState extends State<AccountPage> {
                     ),
             ),
             if (_tab == _Tab.alters && ready) ...[
+              if (!tight) _foldersButton(),
               _sortButton(phone: false),
               if (tight)
                 IconButton.filled(
+                  style: isGlass ? glassButton(glassAccent) : null,
                   tooltip: "New alter",
                   onPressed: _add,
                   icon: const Icon(Icons.add),
@@ -1247,7 +1305,7 @@ class _AccountPageState extends State<AccountPage> {
         children: [
           Expanded(child: Text(text, style: theme.textTheme.labelMedium)),
           IconButton(
-            tooltip: "Folders and tags",
+            tooltip: "Edit folders",
             visualDensity: VisualDensity.compact,
             iconSize: 18,
             onPressed: () => _open("/organize"),
@@ -1256,11 +1314,11 @@ class _AccountPageState extends State<AccountPage> {
         ],
       ),
     );
-    // Alters can be dropped on a folder or tag to put them there.
+    // Alters can be dropped on a folder to put them there.
     Widget group(AlterGroup g, [int depth = 0]) => _dropOn(
       g,
       (over) => item(
-        icon: groupIcon(g),
+        icon: Icons.folder,
         color: groupColor(g),
         text: g.name,
         indent: 14.0 * depth,
@@ -1303,12 +1361,16 @@ class _AccountPageState extends State<AccountPage> {
                     ),
                   title("FOLDERS"),
                   for (final (f, depth) in all.tree()) group(f, depth),
-                  title("TAGS"),
-                  for (final t in all.tags) group(t),
                 ],
               ),
             ),
             const Divider(),
+            item(
+              icon: Icons.group,
+              text: "Friends",
+              selected: false,
+              onTap: () => _open("/friends"),
+            ),
             item(
               icon: Icons.photo_library,
               text: "Images",
@@ -1328,7 +1390,7 @@ class _AccountPageState extends State<AccountPage> {
                   tooltip: "More",
                   onSelected: _open,
                   itemBuilder: (_) => [
-                    for (final (text, icon, route) in _pages.skip(3))
+                    for (final (text, icon, route) in _pages.skip(4))
                       PopupMenuItem(
                         value: route,
                         child: ListTile(leading: Icon(icon), title: Text(text)),
@@ -1415,8 +1477,8 @@ class _AccountPageState extends State<AccountPage> {
 
   Widget _detail(Alter alter) => Padding(
     padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-    child: Panel(
-      padding: EdgeInsets.zero,
+    child: _DetailPanel(
+      background: alter.shownBackground,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1450,4 +1512,158 @@ class _AccountPageState extends State<AccountPage> {
       ),
     ),
   );
+}
+
+/// Asks when somebody fronted. Answers with Unix times.
+class _FrontTimeDialog extends StatefulWidget {
+  final String name;
+  final int start;
+
+  /// Null if they still do.
+  final int? end;
+  const _FrontTimeDialog({
+    required this.name,
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  State<StatefulWidget> createState() => _FrontTimeState();
+}
+
+class _FrontTimeState extends State<_FrontTimeDialog> {
+  static DateTime _at(int time) =>
+      DateTime.fromMillisecondsSinceEpoch(time * 1000);
+  static int _unix(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
+  late DateTime _start = _at(widget.start);
+  late DateTime? _end = widget.end == null ? null : _at(widget.end!);
+
+  Future<void> _pickDay(DateTime from, void Function(DateTime) set) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: from.isAfter(now) ? now : from,
+      firstDate: DateTime(1970, 1, 2),
+      lastDate: now,
+    );
+    if (day == null || !mounted) return;
+    setState(
+      () => set(DateTime(day.year, day.month, day.day, from.hour, from.minute)),
+    );
+  }
+
+  Future<void> _pickTime(DateTime from, void Function(DateTime) set) async {
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(from),
+    );
+    if (time == null || !mounted) return;
+    setState(
+      () => set(
+        DateTime(from.year, from.month, from.day, time.hour, time.minute),
+      ),
+    );
+  }
+
+  List<Widget> _tiles(
+    String title,
+    DateTime value,
+    void Function(DateTime) set,
+  ) {
+    final words = MaterialLocalizations.of(context);
+    return [
+      ListTile(
+        leading: const Icon(Icons.event),
+        title: Text("$title day"),
+        subtitle: Text(words.formatFullDate(value)),
+        onTap: () => _pickDay(value, set),
+      ),
+      ListTile(
+        leading: const Icon(Icons.schedule),
+        title: Text("$title time"),
+        subtitle: Text(words.formatTimeOfDay(TimeOfDay.fromDateTime(value))),
+        onTap: () => _pickTime(value, set),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final end = _end;
+    final wrong = _start.isAfter(now) || (end?.isAfter(now) ?? false)
+        ? "This is in the future"
+        : end != null && end.isBefore(_start)
+        ? "The end is before the start"
+        : null;
+    final span = formatSpan((end ?? now).difference(_start).inSeconds);
+    return AlertDialog(
+      title: Text(
+        end == null
+            ? "Since when has ${widget.name} been fronting?"
+            : "When did ${widget.name} front?",
+      ),
+      scrollable: true,
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ..._tiles("Start", _start, (v) => _start = v),
+            if (end != null) ..._tiles("End", end, (v) => _end = v),
+            const SizedBox(height: 8),
+            Text(
+              wrong ??
+                  (end == null ? "Fronting for $span" : "Fronted for $span"),
+              style: wrong == null
+                  ? null
+                  : TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text("Cancel"),
+        ),
+        FilledButton(
+          onPressed: wrong != null
+              ? null
+              : () => Navigator.pop(context, (
+                  _unix(_start),
+                  end == null ? null : _unix(end),
+                )),
+          child: const Text("Save"),
+        ),
+      ],
+    );
+  }
+}
+
+/// The panel at the side with an alter, in front of their own background if
+/// they have one.
+class _DetailPanel extends StatelessWidget {
+  final Background? background;
+  final Widget child;
+  const _DetailPanel({required this.background, required this.child});
+
+  @override
+  Widget build(BuildContext context) => background == null
+      ? Panel(padding: EdgeInsets.zero, child: child)
+      : DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(RADIUS),
+            border: isGlass ? Border.all(color: Colors.white24) : null,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(RADIUS),
+            child: PageBackground(
+              background: background,
+              child: Material(type: MaterialType.transparency, child: child),
+            ),
+          ),
+        );
 }

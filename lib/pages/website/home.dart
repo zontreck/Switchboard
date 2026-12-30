@@ -88,14 +88,14 @@ class _sbhome extends State<SBWebHome> {
                       children: const [
                         TextSpan(
                           text:
-                              "This app is compatible with Octocon export data, and will automatically migrate any profiles, custom fields' data, and avatar photos",
+                              "This app is compatible with Octocon export data, and will automatically migrate any profiles and custom fields' data",
                           style: TextStyle(
                             decoration: TextDecoration.underline,
                           ),
                         ),
                         TextSpan(
                           text:
-                              " from any relevant CDNs (Albeit a bit slowly due to Octocon's rate limit; We also host our own CDN to allow images or avatar images to be permalinked!).\nWe're hoping to add import from SimplyPlural and other alternatives at some point.",
+                              "! (Avatar photos can't come along, as Octocon's CDN is permanently offline. We host our own CDN, so that images and avatar images can be permalinked!)\nExports from Ourcana and PluralKit can be imported too.",
                         ),
                       ],
                     ),
@@ -207,9 +207,7 @@ class _sbhome extends State<SBWebHome> {
                         SizedBox(width: 50),
                         SBOutlineButton(
                           onTap: () {
-                            launchUrlString(
-                              "https://patreon.com/AstaraStudios",
-                            );
+                            launchUrlString("https://ko-fi.com/zontreck");
                           },
                           title: Text(
                             "Ko-Fi",
@@ -235,6 +233,26 @@ class _sbhome extends State<SBWebHome> {
       ),
     );
   }
+}
+
+/// Opens BugVault.
+class SBWebBugVaultButton extends StatelessWidget {
+  const SBWebBugVaultButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => SBOutlineButton(
+    onTap: () {
+      launchUrlString(BUGVAULT_URL);
+    },
+    title: const Text(
+      "Open BugVault",
+      style: TextStyle(
+        fontFamily: "merriweather",
+        fontSize: 20,
+        color: Color(0xffc7bddf),
+      ),
+    ),
+  );
 }
 
 class SBOutlineButton extends StatelessWidget {
@@ -366,10 +384,30 @@ class SBWebFeatRichPromo extends FeatPromo {
 List<Widget> getPromoFeatures(BuildContext ctx, bool isFeaturesPage) {
   return [
     SBWebFeatPromo(
-      title: "Import From Octocon",
+      title: "Import From Octocon, Ourcana & PluralKit",
       body:
-          "Switchboard can import all of your system info easily from your Octocon export! Just select 'Import from Octocon', select the export JSON file, and choose whether to erase any alters you might've already made in Switchboard, or keep them in addition to imported ones.",
+          "Switchboard can import your system info easily from your Octocon, Ourcana or PluralKit export! Just select the export file: Switchboard finds out by itself which app it is from, and shows you what is in it before anything changes. Then choose whether to erase any alters you might've already made in Switchboard, or keep them in addition to imported ones.",
       width: 500,
+    ),
+    SBWebFeatPromo(
+      title: "Export Everything",
+      body:
+          "Your data is yours! Save your alters, front history, custom fields and folders as one file, which Switchboard can import again. Your avatars and images can be put into the file, or saved as ZIP files.",
+    ),
+    SBWebFeatPromo(
+      title: "Friends + Permission Groups",
+      body:
+          "Add friends, and let them view your system! Permission groups say what each friend can see: who is fronting, names, descriptions, single custom fields, or only some of your alters. You can also let friends get a notification when your front changes, and choose whose changes you hear of.\n\nFor example, you can create a group that shows everything, and give it only to your therapist.",
+    ),
+    SBWebFeatPromo(
+      title: "Folders",
+      body:
+          "Sort your alters into folders and sub-folders, with descriptions and colours. An alter can be in more than one.",
+    ),
+    SBWebFeatPromo(
+      title: "Images In Markdown",
+      body:
+          "Put images into descriptions and custom markdown fields, for the aesthetic you want! Upload them in the app, and use them wherever you like.",
     ),
     SBWebFeatPromo(
       title: "Themes + Import/Export",
@@ -419,7 +457,7 @@ List<Widget> getPromoFeatures(BuildContext ctx, bool isFeaturesPage) {
     SBWebFeatPromo(
       title: "Custom Fields",
       body:
-          "Add custom fields, including with markdown! Field types can be plain text, markdown text, colours, numbers, or dates! More types will be added in the future.",
+          "Add custom fields, including with markdown! Field types can be plain text, markdown text with images, colours, lists of colours, progress bars, numbers, dates, or yes/no! More types will be added in the future.",
     ),
     SBWebFeatPromo(
       title: "Add & Track Alters + Front History",

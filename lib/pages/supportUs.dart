@@ -3,6 +3,7 @@ import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/support.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -29,7 +30,7 @@ class _SupportUsState extends State<SupportUsPage> {
     _lifecycle = AppLifecycleListener(onResume: widget.support?.refresh);
     widget.support?.refresh();
     _load();
-    Atlantis.A.checkEmployee();
+    Atlantis.A.checkAccount();
   }
 
   @override
@@ -92,6 +93,7 @@ class _SupportUsState extends State<SupportUsPage> {
       trailing: mine
           ? const Text("Yours now")
           : FilledButton.tonal(
+              style: tonalStyle,
               onPressed: support.isBuying ? null : () => support.choose(offer),
               child: Text(support.active == null ? "Subscribe" : "Change"),
             ),

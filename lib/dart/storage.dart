@@ -9,8 +9,10 @@ import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/exceptions.dart';
 import 'package:switchboard/dart/globalHelpers.dart';
 import 'package:switchboard/dart/codecs/octocon_format.dart';
+import 'package:switchboard/dart/friends.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/organize.dart';
+import 'package:switchboardd/background.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/funcs.dart';
 import 'package:switchboardd/network.dart';
@@ -23,28 +25,32 @@ class PushInfo {
 
   /// What the Android app signs up with, or null.
   final Map<String, String>? android;
-  final bool switchboard;
-  final bool system;
+
+  /// What is turned on.
+  final Set<PushTopic> on;
 
   const PushInfo({
     required this.ios,
     required this.android,
-    required this.switchboard,
-    required this.system,
+    this.on = const {},
   });
 
   PushInfo.fromJson(Map<String, dynamic> js)
     : ios = js['ios'] == true,
       android = (js['android'] as Map?)?.map((k, v) => MapEntry("$k", "$v")),
-      switchboard = js['switchboard'] != false,
-      system = js['system'] != false;
+      on = {
+        for (final t in PushTopic.values)
+          if (js[t.key] == true) t,
+      };
 
-  PushInfo copyWith({bool? switchboard, bool? system}) => PushInfo(
+  PushInfo turned(PushTopic topic, bool to) => PushInfo(
     ios: ios,
     android: android,
-    switchboard: switchboard ?? this.switchboard,
-    system: system ?? this.system,
+    on: to ? {...on, topic} : ({...on}..remove(topic)),
   );
+
+  /// To any kind of phone.
+  bool get sends => ios || android != null;
 
   /// To this kind of phone.
   bool get available => switch (defaultTargetPlatform) {
@@ -52,6 +58,25 @@ class PushInfo {
     TargetPlatform.android => android != null,
     _ => false,
   };
+}
+
+/// What can be turned on and off for the whole account.
+enum PushTopic {
+  /// Of Astara Studios, except for [updates].
+  alerts("alerts"),
+  updates("updates"),
+
+  /// Somebody wants to be a friend.
+  requests("requests"),
+
+  /// The fronts of friends, and one's own for them. Each friend can be turned
+  /// off, too: see [Person.hearFront] and [Person.tellFront].
+  fronts("fronts"),
+  shareFronts("share_fronts");
+
+  /// Its name on the server.
+  final String key;
+  const PushTopic(this.key);
 }
 
 /// How many bytes of a request or its answer have gone through, and of how
@@ -99,6 +124,9 @@ class NetworkInterface {
     );
     final js = reply.data;
     if (js is! Map) {
+      if (reply.statusCode == 400 && "$js".trim() == "Invalid Request") {
+        throw const NotOnServer();
+      }
       throw Exception(
         "The Switchboard server answered with an error (${reply.statusCode}).",
       );
@@ -186,6 +214,26 @@ class NetworkInterface {
         ),
       );
 
+  /// Puts [background] behind the app, or the usual one for null.
+  static Future<void> setBackground(Background? background) async {
+    await _ask("PUT", "/background", data: {"background": background});
+    // One's own profile has it.
+    NetworkCaches.registry.clear();
+  }
+
+  /// Saves what somebody writes about their system. Empty for nothing.
+  static Future<void> setBio(String bio) async {
+    await _ask(
+      "PUT",
+      "/bio",
+      data: {"bio": bio},
+      errors: const {
+        ServerErrorCodes.error_payload_too_large: "This is too long.",
+      },
+    );
+    NetworkCaches.registry.clear();
+  }
+
   /// Erases everything but the account itself, images included.
   static Future<S2CLazyResponse> wipeAccount() async {
     await Images.deleteAll();
@@ -212,7 +260,7 @@ class NetworkInterface {
         ServerErrorCodes.error_payload_too_large =>
           "This system is too large to import.",
         ServerErrorCodes.error_too_many =>
-          "There would be too many alters, fields, folders or tags.",
+          "There would be too many alters, fields, folders or groups.",
         ServerErrorCodes.error_bad_request ||
         ServerErrorCodes.error_folder_cycle =>
           "Something in this file isn't right, so nothing was imported.",
@@ -232,14 +280,8 @@ class NetworkInterface {
     return PushInfo.fromJson(js['data']);
   }
 
-  static Future<S2CLazyResponse> savePush(PushInfo info) async =>
-      S2CLazyResponse.decode(
-        await _call(
-          "PUT",
-          "/push",
-          data: {"switchboard": info.switchboard, "system": info.system},
-        ),
-      );
+  static Future<void> setPush(PushTopic topic, bool on) =>
+      _ask("PUT", "/push", data: {topic.key: on});
 
   /// [phone] is what the native side answered.
   static Future<void> addPhone(Map<String, dynamic> phone) async {
@@ -402,7 +444,19 @@ class NetworkInterface {
   static Future<S2CLazyResponse> unfrontFronter(String alter) =>
       _changed("PATCH", "/fronting", {"id": alter});
 
-  // ------------------------------------------------------- folders and tags
+  /// Corrects when somebody fronted. [front] is the ID of the front, and [end]
+  /// is null for one that isn't over.
+  static Future<S2CLazyResponse> correctFront(
+    String front,
+    int start,
+    int? end,
+  ) => _changed("PATCH", "/fronting", {
+    "front": front,
+    "start": start,
+    "end": ?end,
+  });
+
+  // ------------------------------------------------------------------- folders
 
   static Future<Organization> getOrganization() async {
     final js = await _get("/organize");
@@ -410,24 +464,26 @@ class NetworkInterface {
     return Organization.fromJson(js['data']);
   }
 
-  /// Makes a folder or tag, and answers with its ID.
+  /// Makes a folder, and answers with its ID.
   static Future<String> newGroup(
     GroupKind kind,
     String name, {
     String? parent,
     String color = "",
     String desc = "",
+    bool? counted,
   }) async {
     final js = await _change("POST", "/${kind.name}/new", {
       "name": name,
       "color": color,
+      "counted": ?counted,
       if (kind == GroupKind.folder) ...{"parent": parent, "desc": desc},
     });
     if (js['success'] != true) throw Exception("${js['reason']}");
     return js['data']['id'] as String;
   }
 
-  /// [changes] can have `name`, `color` and `order`, and for folders `desc`
+  /// [changes] can have `name`, `color`, `order` and `counted`, and for folders `desc`
   /// and `parent`.
   static Future<S2CLazyResponse> updateGroup(
     GroupKind kind,
@@ -444,6 +500,142 @@ class NetworkInterface {
     String id,
     List<String> alters,
   ) => _changed("PUT", "/${kind.name}/$id", {"alters": alters});
+
+  // ---------------------------------------------------------------- friends
+
+  /// Like [_call], for what doesn't change one's own system. [errors] are the
+  /// texts for some of the server's reasons.
+  static Future<dynamic> _ask(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, String> errors = const {},
+  }) async {
+    final js = await _call(method, path, data: data);
+    if (js['success'] == true) return js['data'];
+    final reason = js['reason'];
+    throw Exception(
+      errors[reason] ?? "The Switchboard server said no ($reason).",
+    );
+  }
+
+  static Future<Friends> getFriends() async =>
+      Friends.fromJson(await _ask("GET", "/friends"));
+
+  /// Who has [username], or null if nobody does.
+  static Future<Person?> findPerson(String username) async {
+    final js = await _call("GET", "/user/${Uri.encodeComponent(username)}");
+    if (js['success'] != true) return null;
+    return Person(
+      id: js['data']['id'],
+      name: js['data']['user'],
+      employee: js['data']['employee'] == true,
+    );
+  }
+
+  /// Asks [person], or accepts if they asked before. Answers with whether the
+  /// two are friends now.
+  static Future<bool> addFriend(Person person, {bool byID = false}) async {
+    final js = await _ask(
+      "POST",
+      "/friends",
+      data: byID ? {"id": person.id} : {"name": person.name},
+      errors: {
+        ServerErrorCodes.error_no_such_user:
+            "${person.name} hasn't used Switchboard since the export, or "
+            "deleted their account.",
+        ServerErrorCodes.error_bad_request: "That is you.",
+        ServerErrorCodes.error_too_many:
+            "There are too many friends or requests. Take some back first.",
+      },
+    );
+    return js['state'] == "friends";
+  }
+
+  static Future<void> removeFriend(Person person, FriendList from) =>
+      _ask("DELETE", "/friends/${person.id}", data: {"from": from.name});
+
+  /// Gives a friend exactly these groups. The first one counts most.
+  static Future<void> setFriendGroups(String friend, List<String> groups) =>
+      _ask("PATCH", "/friends/$friend", data: {"groups": groups});
+
+  /// Whether a friend is told when one's front changes, and whether one is told
+  /// of theirs. Null leaves it as it is.
+  static Future<void> setFrontNews(String friend, {bool? tell, bool? hear}) =>
+      _ask(
+        "PATCH",
+        "/friends/$friend",
+        data: {"tell_front": ?tell, "hear_front": ?hear},
+      );
+
+  static Future<List<AccessGroup>> getAccessGroups() async => [
+    for (final g in await _ask("GET", "/groups") as List)
+      AccessGroup.fromJson(g),
+  ];
+
+  /// Answers with the ID of the new group, which can start as a [copy].
+  static Future<String> newAccessGroup(String name, {String? copy}) async =>
+      (await _ask(
+        "POST",
+        "/groups",
+        data: {"name": name, "copy": ?copy},
+        errors: const {
+          ServerErrorCodes.error_too_many: "You have too many groups.",
+          ServerErrorCodes.error_bad_request: "This name is too long.",
+        },
+      ))['id'];
+
+  /// [changes] can have a `name`, and rules in `all` and `alters`, where null
+  /// takes one away. What isn't in it stays.
+  static Future<AccessGroup> changeAccessGroup(
+    String id,
+    Map<String, dynamic> changes,
+  ) async => AccessGroup.fromJson(
+    await _ask(
+      "PATCH",
+      "/groups/$id",
+      data: changes,
+      errors: const {
+        ServerErrorCodes.error_bad_request:
+            "This name is too long, or a field is gone.",
+      },
+    ),
+  );
+
+  static Future<void> deleteAccessGroup(String id) =>
+      _ask("DELETE", "/groups/$id");
+
+  /// What somebody shows to whoever is signed in. With one's own ID, it is what
+  /// somebody with [groups] would see.
+  static Future<SharedSystem> getShared(
+    String id, {
+    List<String>? groups,
+  }) async {
+    final pages = <Map<String, dynamic>>[];
+    int? skip = 0;
+    while (skip != null) {
+      final query = Uri(
+        queryParameters: {
+          "id": id,
+          "skip": "$skip",
+          "count": "500",
+          if (groups != null) "groups": groups.join(","),
+        },
+      ).query;
+      final page = await _ask(
+        "GET",
+        "/shared?$query",
+        errors: const {
+          ServerErrorCodes.error_no_such_user: "This account is gone.",
+        },
+      );
+      pages.add((page as Map).cast());
+      final int? next = page['next'];
+      // It always goes on, or this would never end.
+      skip = next != null && next > skip ? next : null;
+    }
+    return SharedSystem.fromPages(pages);
+  }
 
   // ---------------------------------------------------------------- Discord
 
@@ -477,8 +669,85 @@ class NetworkInterface {
         "proxy_mode": mode,
       });
 
+  static Future<DiscordSettings> getDiscordSettings() async {
+    final js = await _call("GET", "/discord/settings");
+    if (js['success'] != true) _noDiscordSettings(js['reason']);
+    return DiscordSettings.fromJson(js['data']);
+  }
+
+  /// Changes what isn't null, and answers with what the settings are then.
+  static Future<DiscordSettings> changeDiscordSettings({
+    String? tag,
+    bool? tagOn,
+    bool? showPronouns,
+  }) async {
+    final js = await _call(
+      "PATCH",
+      "/discord/settings",
+      data: {"tag": ?tag, "tag_on": ?tagOn, "show_pronouns": ?showPronouns},
+    );
+    if (js['success'] != true) _noDiscordSettings(js['reason']);
+    return DiscordSettings.fromJson(js['data']);
+  }
+
+  /// An older server takes this for something that only the bot may do.
+  static Never _noDiscordSettings(Object? reason) => throw switch (reason) {
+    ServerErrorCodes.error_insufficient_privileges ||
+    ServerErrorCodes.error_method_not_allowed => const NoDiscordSettings(),
+    _ => Exception("The Switchboard server said no ($reason)."),
+  };
+
   static Future<S2CLazyResponse> unlinkDiscord(String discordID) =>
       _changed("DELETE", "/discord", {"discord_id": discordID});
+}
+
+/// The server is too old for what was asked of it.
+class NotOnServer implements Exception {
+  const NotOnServer();
+
+  @override
+  String toString() =>
+      "Exception: This Switchboard server is older than the app, and doesn't "
+      "have this yet.";
+}
+
+/// The server is too old for them.
+class NoDiscordSettings implements Exception {
+  const NoDiscordSettings();
+
+  @override
+  String toString() =>
+      "Exception: This Switchboard server doesn't have these settings yet.";
+}
+
+/// The most that a system tag can have, as on the server.
+const int maxSystemTag = 60;
+
+/// What the bot adds to names, for all Discord accounts of the system.
+class DiscordSettings {
+  final String tag;
+
+  /// While this is off, the tag is only kept.
+  final bool tagOn;
+  final bool showPronouns;
+
+  DiscordSettings.fromJson(Map<String, dynamic> js)
+    : tag = js['tag'] as String,
+      tagOn = js['tag_on'] as bool,
+      showPronouns = js['show_pronouns'] as bool;
+
+  Map<String, dynamic> toJson() => {
+    "tag": tag,
+    "tag_on": tagOn,
+    "show_pronouns": showPronouns,
+  };
+
+  /// How a name looks, with [tag] instead of the one that is saved.
+  String example({String? tag}) {
+    final end = tagOn ? tag ?? this.tag : "";
+    return "Tara${showPronouns ? " (She/they)" : ""}"
+        "${end.isEmpty ? "" : " $end"}";
+  }
 }
 
 /// A Discord account that proxies for this system.
@@ -685,6 +954,7 @@ class Alter extends ServerAlter {
     required super.proxyName,
     required super.proxies,
     super.bannerUrl,
+    super.background,
     super.sortOrder,
   });
 
@@ -703,6 +973,7 @@ class Alter extends ServerAlter {
       proxyName: x.proxyName,
       proxies: x.proxies,
       bannerUrl: x.bannerUrl,
+      background: x.background,
       sortOrder: x.sortOrder,
     );
   }
@@ -730,6 +1001,7 @@ class Alter extends ServerAlter {
       super.proxyName = alter.proxyName;
       super.proxies = alter.proxies;
       super.bannerUrl = alter.bannerUrl;
+      super.background = alter.background;
       super.sortOrder = alter.sortOrder;
       await isFronting();
     }
@@ -759,6 +1031,9 @@ class Alter extends ServerAlter {
 
   /// Null if there is none.
   String? get bannerAddress => Images.resolve(user.toString(), bannerUrl);
+
+  /// [background] with the full address of its image.
+  Background? get shownBackground => Images.behind(user.toString(), background);
 
   /// The server takes these under other names than it gives them.
   @override

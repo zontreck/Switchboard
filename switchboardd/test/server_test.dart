@@ -21,6 +21,7 @@ import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
+import 'package:switchboardd/server/news.dart';
 import 'package:switchboardd/server/push.dart';
 import 'package:switchboardd/server/router.dart';
 import 'package:test/test.dart';
@@ -250,6 +251,36 @@ void main() {
       await sql("CREATE TABLE ${name}Before0009 LIKE $name;");
       await sql("INSERT INTO ${name}Before0009 SELECT * FROM $name;");
     }
+    await Migrator.performMigrations(pool, until: "0018_Backgrounds");
+    await sql(
+      "INSERT INTO PermissionGroups (ID, User, Name, Rules) VALUES (:id, :u, 'Old', :r);",
+      {
+        "id": uuid(61),
+        "u": bob,
+        "r": json.encode({
+          "all": {"visible": true, "banner": true, "count": true},
+          "alters": {
+            b1: {"banner": false},
+          },
+        }),
+      },
+    );
+    // One has the ID of a folder.
+    for (final (id, name, order, counted) in [
+      (uuid(62), "Tagged", 0, 0),
+      (work, "Same ID", 1, null),
+    ]) {
+      await sql(
+        "INSERT INTO Tags (ID, UserID, Name, Color, SortOrder, Counted) VALUES (:id, :u, :n, 'FF445566', :o, :c);",
+        {"id": id, "u": ann, "n": name, "o": order, "c": counted},
+      );
+      for (final (i, alter) in [a2, a1].indexed) {
+        await sql(
+          "INSERT INTO AlterTags (TagID, AlterID, SortOrder) VALUES (:t, :a, :o);",
+          {"t": id, "a": alter, "o": i},
+        );
+      }
+    }
     await Migrator.performMigrations(pool);
 
     atlantisAway = false;
@@ -266,6 +297,8 @@ void main() {
           "username": switch (token.split(".").first) {
             "reader" => "ann",
             "dan2" => "dan",
+            "lou2" => "lou",
+            "sol2" => "sol",
             final name => name,
           },
           "role": w.$2,
@@ -287,10 +320,44 @@ void main() {
     await Migrator.performMigrations(pool);
   });
 
+  test("backgrounds are shown to those who saw banners", () async {
+    final old = (await ok("bob", "GET", "/groups") as List).singleWhere(
+      (g) => g["id"] == uuid(61),
+    );
+    expect(old["all"], {
+      "visible": true,
+      "banner": true,
+      "count": true,
+      "background": true,
+      "app_background": true,
+      // Whoever knew the number sees what is written about the system.
+      "bio": true,
+    });
+    expect(old["alters"][b1], {"banner": false, "background": false});
+    await ok("bob", "DELETE", "/groups/${uuid(61)}");
+  });
+
   test("old folders became a tree", () async {
     final data = await ok("ann", "GET", "/organize");
     final folders = {for (final f in data['folders']) f['name']: f};
-    expect(folders.keys, unorderedEquals(["Work", "Sub", "Listed"]));
+    expect(
+      folders.keys,
+      unorderedEquals(["Work", "Sub", "Listed", "Tagged", "Same ID"]),
+    );
+    // Tags are there too, with who had them.
+    expect(data['tags'], isEmpty);
+    expect(folders["Tagged"], {
+      "id": uuid(62),
+      "name": "Tagged",
+      "color": "FF445566",
+      "order": folders["Tagged"]['order'],
+      "counted": false,
+      "parent": null,
+      "desc": "",
+      "alters": [a2, a1],
+    });
+    expect(folders["Same ID"]['id'], isNot(work));
+    expect(folders["Same ID"]['alters'], [a2, a1]);
     expect(folders["Work"]['parent'], isNull);
     expect(folders["Work"]['alters'], [a1]);
     expect(folders["Work"]['color'], "FF010203");
@@ -437,6 +504,9 @@ void main() {
         {"id": uuid(n + 2), "u": id},
       );
       await sql("INSERT INTO PushSettings (User) VALUES (:u);", {"u": id});
+      await sql("INSERT INTO DiscordSettings (User, Tag) VALUES (:u, 't');", {
+        "u": id,
+      });
     }
 
     Future<List> alters(String token) async =>
@@ -609,10 +679,9 @@ void main() {
     final fields = base64.encode([for (var i = 0; i < 1 << 20; i++) i & 0xFF]);
     final made = <String>{};
     for (var i = 0; i < 6; i++) {
-      final id =
-          (await ok("eve", "PUT", "/alter/new", {
-            "alter": {"name": "Long $i", "fields": fields},
-          }))['id'];
+      final id = (await ok("eve", "PUT", "/alter/new", {
+        "alter": {"name": "Long $i", "fields": fields},
+      }))['id'];
       made.add(id);
       await ok("eve", "PATCH", "/alter/$id", {
         "alter": {"fields": fields},
@@ -674,7 +743,7 @@ void main() {
     await ok("ann", "DELETE", "/alter/${made['id']}");
   });
 
-  test("folders and tags", () async {
+  test("folders", () async {
     final top = (await ok("ann", "POST", "/folder/new", {"name": "Top"}))['id'];
     final low = (await ok("ann", "POST", "/folder/new", {
       "name": "Low",
@@ -709,7 +778,11 @@ void main() {
         (data[kind] as List).where((f) => f['id'] == id).firstOrNull;
     expect(find("folders", low)['alters'], [a2, a1]);
     expect(find("folders", top)['color'], "FF112233");
-    expect(find("tags", tag)['alters'], [a1]);
+    // Older apps make them, and they are folders.
+    expect(data["tags"], isEmpty);
+    expect(find("folders", tag)['alters'], [a1]);
+    await ok("ann", "PATCH", "/folder/$tag", {"parent": low});
+    await ok("ann", "PATCH", "/folder/$tag", {"parent": null});
     await ok("ann", "PATCH", "/folder/$low", {"parent": null});
     await ok("ann", "PATCH", "/folder/$low", {"parent": top});
     await ok("ann", "DELETE", "/folder/$top");
@@ -776,6 +849,59 @@ void main() {
     expect((await ok("bot", "GET", "/discord/fronting?since=0"))['changed'], [
       discord,
     ]);
+
+    expect((user['tag'], user['show_pronouns']), ("", false));
+    Future<void> settings(
+      String who,
+      String tag,
+      bool on,
+      bool pronouns,
+    ) async => expect(await ok(who, "GET", "/discord/settings"), {
+      "tag": tag,
+      "tag_on": on,
+      "show_pronouns": pronouns,
+    });
+    await settings("ann", "", true, false);
+    await ok("ann", "PATCH", "/discord/settings", {
+      "tag": " tag\n🦊 tag ",
+      "show_pronouns": true,
+    });
+    await settings("ann", "tag 🦊 tag", true, true);
+    var told = await ok("bot", "GET", "/discord/users/$discord");
+    expect((told['tag'], told['show_pronouns']), ("tag 🦊 tag", true));
+    // Turned off, the tag is kept.
+    await ok("ann", "PATCH", "/discord/settings", {"tag_on": false});
+    await settings("ann", "tag 🦊 tag", false, true);
+    told = await ok("bot", "GET", "/discord/users/$discord");
+    expect(told['tag'], "");
+    // The bot can, for whoever is linked, and nobody else for others.
+    expect(
+      await ok("bot", "PATCH", "/discord/settings", {
+        "discord_id": discord,
+        "tag": "x",
+        "tag_on": true,
+      }),
+      {"tag": "x", "tag_on": true, "show_pronouns": true},
+    );
+    await settings("ann", "x", true, true);
+    await refused("E3A00", "bob", "PATCH", "/discord/settings", {
+      "discord_id": discord,
+      "tag": "mine",
+    });
+    await refused("E3A00", "bot", "PATCH", "/discord/settings", {
+      "discord_id": "5",
+      "tag": "x",
+    });
+    for (final bad in [
+      {"tag": "x" * 61},
+      {"tag": 5},
+      {"tag_on": 1},
+      {"show_pronouns": "yes"},
+    ]) {
+      await refused("E0B00", "ann", "PATCH", "/discord/settings", bad);
+    }
+    await settings("ann", "x", true, true);
+    await settings("bob", "", true, false);
 
     await refused("E3A00", "bob", "PATCH", "/discord", {
       "discord_id": discord,
@@ -880,14 +1006,39 @@ void main() {
         p: await ok(who, "GET", p),
     };
 
+    test("Discord settings come along", () async {
+      Future<dynamic> now() => ok("eve", "GET", "/discord/settings");
+      Map<String, dynamic> of(Object? discord) => {
+        "format": "switchboard",
+        "version": 1,
+        "discord": discord,
+      };
+      const first = {"tag": "🦊", "tag_on": false, "show_pronouns": true};
+      const second = {"tag": "b", "tag_on": true, "show_pronouns": false};
+      await send("eve", "merge", of(first));
+      expect(await now(), first);
+      await send("eve", "merge", of(second));
+      expect(await now(), first);
+      // Not in older files.
+      await send("eve", "merge", of(null));
+      expect(await now(), first);
+      await ok("eve", "PATCH", "/discord/settings", {"tag": ""});
+      await send("eve", "merge", of(second));
+      expect(await now(), {...second, "show_pronouns": true});
+      await refused("E0B00", "eve", "POST", "/import", {
+        "mode": "merge",
+        "data": of({"tag": "x" * 61}),
+      });
+    });
+
     test("adds what isn't there, once", () async {
       final before = await all("bob");
       expect(await send("bob", "merge"), {
         "fields": 1,
         "alters": 2,
         "fronting": 452,
-        "folders": 2,
-        "tags": 1,
+        "folders": 3,
+        "friends": 0,
       });
       final after = await all("bob");
       final alters = after["/alters"]["alters"] as List;
@@ -924,7 +1075,9 @@ void main() {
 
     test("only brings back what was deleted since", () async {
       final organized = await ok("bob", "GET", "/organize");
-      final tag = organized["tags"][0];
+      final tag = (organized["folders"] as List).firstWhere(
+        (f) => f["name"] == "T",
+      );
       await ok("bob", "PUT", "/tag/${tag["id"]}", {"alters": []});
       final lee = ((await ok("bob", "GET", "/alters"))["alters"] as List)
           .firstWhere((a) => a["name"] == "Lee");
@@ -932,7 +1085,10 @@ void main() {
       final added = await send("bob", "merge");
       expect([added["alters"], added["fronting"]], [1, 451]);
       final now = await ok("bob", "GET", "/organize");
-      expect(now["tags"][0]["alters"], isEmpty);
+      expect(
+        (now["folders"] as List).firstWhere((f) => f["name"] == "T")["alters"],
+        isEmpty,
+      );
       expect(
         (now["folders"] as List).firstWhere((f) => f["name"] == "In")["alters"],
         hasLength(2),
@@ -956,7 +1112,14 @@ void main() {
         {"id": id, "name": "Alone"},
       ];
       own["fronting"] = own["folders"] = own["tags"] = [];
+      const discord = {"tag": "", "tag_on": false, "show_pronouns": false};
+      own["discord"] = discord;
+      await ok("eve", "PATCH", "/discord/settings", {
+        "tag": "gone",
+        "show_pronouns": true,
+      });
       expect((await send("eve", "replace", own))["alters"], 1);
+      expect(await ok("eve", "GET", "/discord/settings"), discord);
       final after = await all("eve");
       expect(after["/alters"]["alters"].single["id"], id);
       expect(after["/fronting?history=true"], isNull);
@@ -1020,6 +1183,863 @@ void main() {
     });
   });
 
+  group("friends", () {
+    final flo = uuid(801), gil = uuid(802), hug = uuid(803), ida = uuid(804);
+    late String one, two, three, custom, friendsGroup, everyone;
+
+    Future<dynamic> seen(String token, [String of = "flo"]) =>
+        ok(token, "GET", "/shared?user=$of");
+    List<Object?> names(dynamic shared) => [
+      for (final a in shared["alters"]) a["name"],
+    ];
+    Future<void> set(String group, Map<String, dynamic> rules) async =>
+        ok("flo", "PATCH", "/groups/$group", rules);
+    Future<void> assign(List<String> groups) =>
+        ok("flo", "PATCH", "/friends/$gil", {"groups": groups});
+
+    setUpAll(() async {
+      who["flo"] = (flo, "user", null);
+      who["gil"] = (gil, "user", null);
+      who["hug"] = (hug, "user", null);
+      who["ida"] = (ida, "user", null);
+      for (final name in ["flo", "gil", "hug", "ida"]) {
+        await ok(name, "GET", "/user");
+      }
+      Future<String> alter(String name) async {
+        final id = (await ok("flo", "PUT", "/alter/new", {
+          "alter": {"name": name},
+        }))["id"];
+        final fields = await ok("flo", "GET", "/fields") as List;
+        String field(int type) =>
+            fields.firstWhere((f) => f["type"] == type)["id"];
+        await ok("flo", "PATCH", "/alter/$id", {
+          "alter": {
+            "name": name,
+            "avatar": "https://cdn.example.com/$name-avatar",
+            "banner": "https://cdn.example.com/$name-banner",
+            "proxies": ["secret:text"],
+            "fields": base64.encode(
+              utf8.encode(
+                json.encode({
+                  "A": [
+                    {
+                      "id": field(-1),
+                      "value": {"type": 1, "data": "about $name"},
+                    },
+                    {
+                      "id": custom,
+                      "value": {"type": 0, "data": "role of $name"},
+                    },
+                  ],
+                }),
+              ),
+            ),
+          },
+        });
+        return id;
+      }
+
+      await ok("flo", "POST", "/field/new", {"name": "Role", "type": 0});
+      custom = (await ok("flo", "GET", "/fields") as List).firstWhere(
+        (f) => f["name"] == "Role",
+      )["id"];
+      one = await alter("One");
+      two = await alter("Two");
+      three = await alter("Three");
+      final groups = await ok("flo", "GET", "/groups") as List;
+      expect([for (final g in groups) g["kind"]], ["friends", "everyone"]);
+      friendsGroup = groups[0]["id"];
+      everyone = groups[1]["id"];
+    });
+
+    test("asking, declining and accepting", () async {
+      await refused("E1A00", "gil", "POST", "/friends", {"name": "nobody"});
+      await refused("E0B00", "gil", "POST", "/friends", {"name": "gil"});
+      await refused("E1A04", "reader", "POST", "/friends", {"name": "flo"});
+      await refused("E1A01", "", "GET", "/friends");
+      expect(await ok("gil", "POST", "/friends", {"name": "flo"}), {
+        "state": "sent",
+      });
+      expect((await ok("flo", "GET", "/friends"))["incoming"][0]["id"], gil);
+      // Waiting shows nothing yet.
+      expect((await seen("gil"))["alters"], isEmpty);
+
+      // Whoever was declined can't tell, or ask again.
+      await ok("flo", "DELETE", "/friends/$gil", {"from": "incoming"});
+      for (var i = 0; i < 2; i++) {
+        expect((await ok("flo", "GET", "/friends"))["incoming"], isEmpty);
+        expect((await ok("gil", "GET", "/friends"))["outgoing"], hasLength(1));
+        await ok("gil", "DELETE", "/friends/$flo", {"from": "outgoing"});
+        expect((await ok("gil", "GET", "/friends"))["outgoing"], isEmpty);
+        await ok("gil", "POST", "/friends", {"name": "flo"});
+      }
+
+      expect(await ok("flo", "POST", "/friends", {"name": "gil"}), {
+        "state": "friends",
+      });
+      final mine = await ok("flo", "GET", "/friends");
+      expect(mine["friends"][0]["groups"], [friendsGroup]);
+      expect([mine["incoming"], mine["outgoing"]], [isEmpty, isEmpty]);
+      expect((await ok("gil", "GET", "/friends"))["friends"][0]["name"], "flo");
+      await ok("gil", "POST", "/friends", {"name": "flo"});
+      expect((await ok("flo", "GET", "/friends"))["friends"], hasLength(1));
+    });
+
+    test("friends see alters, and others nothing", () async {
+      final shared = await seen("gil");
+      expect(names(shared), ["One", "Two", "Three"]);
+      expect(shared["count"], 3);
+      final first = shared["alters"][0];
+      expect(first["avatar_url"], "https://cdn.example.com/One-avatar");
+      expect(first["fields"], hasLength(1));
+      expect(first["fields"][0]["value"]["data"], "about One");
+      // What nobody chose to show isn't even mentioned.
+      expect("$shared", isNot(contains("Role")));
+      expect("$shared", isNot(contains("secret")));
+
+      final other = await seen("hug");
+      expect(
+        [other["alters"], other["fields"], other["count"]],
+        [isEmpty, isEmpty, null],
+      );
+      await refused("E1A01", "", "GET", "/shared?user=flo");
+      await refused("E3A01", "gil", "GET", "/alters/$flo");
+
+      for (final (token, count) in [("gil", 3), ("hug", 0), ("", 0)]) {
+        final user = await ok(token, "GET", "/user/flo");
+        expect([user["alter_count"], user["fields"]], [count, isEmpty]);
+        expect(user, isNot(contains("counted_alters")));
+      }
+      expect((await ok("flo", "GET", "/user"))["counted_alters"], 3);
+    });
+
+    test("single alters can be shown in part, or not at all", () async {
+      await set(friendsGroup, {
+        "alters": {
+          one: {"description": false, "banner": false},
+          two: {"name": false, "description": false},
+          three: {"visible": false},
+        },
+      });
+      final shared = await seen("gil");
+      expect(names(shared), ["One", null]);
+      final [first, second] = shared["alters"];
+      expect([first["banner_url"], first["fields"]], ["", isEmpty]);
+      expect(second["avatar_url"], "https://cdn.example.com/Two-avatar");
+      // Not a trace of the third, in number neither.
+      expect("$shared", isNot(contains(three)));
+      expect(shared["count"], 2);
+      expect((await ok("gil", "GET", "/user/flo"))["alter_count"], 2);
+      final pages = [
+        for (var i = 0; i < 2; i++)
+          await ok("gil", "GET", "/shared?user=flo&skip=$i&count=1"),
+      ];
+      expect([for (final p in pages) p["next"]], [1, null]);
+
+      await set(friendsGroup, {
+        "alters": {
+          one: null,
+          two: null,
+          three: {"visible": null},
+        },
+      });
+      expect(names(await seen("gil")), ["One", "Two", "Three"]);
+    });
+
+    test("the first group that says something is right", () async {
+      Future<String> make(String name, Map<String, dynamic> rules) async {
+        final id = (await ok("flo", "POST", "/groups", {"name": name}))["id"];
+        await set(id, rules);
+        return id;
+      }
+
+      final yes = await make("Yes", {
+        "all": {"name": true, custom: true, "front": true},
+      });
+      final no = await make("No", {
+        "all": {"name": false},
+        "alters": {
+          one: {"visible": false},
+        },
+      });
+      await assign([yes, no, friendsGroup]);
+      var shared = await seen("gil");
+      expect(names(shared), ["Two", "Three"]);
+      expect(shared["fields"].map((f) => f["name"]), contains("Role"));
+      await assign([no, yes, friendsGroup]);
+      expect(names(await seen("gil")), [null, null]);
+      await assign([friendsGroup, no]);
+      expect(names(await seen("gil")), ["One", "Two", "Three"]);
+      // The owner sees the same beforehand.
+      final preview = await ok("flo", "GET", "/shared?id=$flo&groups=$no,$yes");
+      expect(preview["alters"], isEmpty);
+
+      // Everyone comes last, and is also for those who aren't friends.
+      await set(everyone, {
+        "all": {"visible": true, "name": true, "count": true},
+      });
+      expect(names(await seen("hug")), ["One", "Two", "Three"]);
+      expect((await ok("hug", "GET", "/user/flo"))["alter_count"], 3);
+      expect((await ok("", "GET", "/user/flo"))["alter_count"], 0);
+      await assign([no]);
+      expect(names(await seen("gil")), [null, null]);
+      await assign([]);
+      expect(names(await seen("gil")), ["One", "Two", "Three"]);
+      await set(everyone, {
+        "all": {"visible": null, "name": null, "count": null},
+      });
+      expect((await seen("gil"))["alters"], isEmpty);
+
+      // Who fronts is only told where that is allowed.
+      await assign([yes, friendsGroup]);
+      await ok("flo", "POST", "/fronting", {"alter": one});
+      expect((await seen("gil"))["alters"][0]["front"], greaterThan(0));
+      await ok("flo", "DELETE", "/groups/$yes");
+      expect((await seen("gil"))["alters"][0]["front"], isNull);
+      expect((await ok("flo", "GET", "/friends"))["friends"][0]["groups"], [
+        friendsGroup,
+      ]);
+      await ok("flo", "DELETE", "/groups/$no");
+      await assign([friendsGroup]);
+    });
+
+    test("only one's own groups, alters and fields", () async {
+      await refused("E3A00", "gil", "PATCH", "/groups/$friendsGroup", {
+        "all": {"name": false},
+      });
+      await refused("E3A00", "gil", "PATCH", "/friends/$flo", {
+        "groups": [friendsGroup],
+      });
+      await refused("E3A00", "flo", "PATCH", "/friends/$gil", {
+        "groups": [everyone],
+      });
+      await refused("E3A00", "flo", "PATCH", "/friends/$hug", {"groups": []});
+      await refused("E0B00", "flo", "DELETE", "/groups/$friendsGroup");
+      for (final rules in [
+        {
+          "all": {"nonsense": true},
+        },
+        {
+          "all": {"name": "yes"},
+        },
+        {
+          "alters": {
+            one: {"count": true},
+          },
+        },
+        {"name": "Mine"},
+        {
+          "all": {fieldOf(ann, -1): true},
+        },
+      ]) {
+        await refused("E0B00", "flo", "PATCH", "/groups/$friendsGroup", rules);
+      }
+      await refused("E3A01", "flo", "PATCH", "/groups/$friendsGroup", {
+        "alters": {
+          b1: {"name": true},
+        },
+      });
+    });
+
+    test("alters and folders can be left out of the count", () async {
+      Future<int> count() async => (await seen("gil"))["count"];
+      final out = (await ok("flo", "POST", "/folder/new", {
+        "name": "Out",
+        "counted": false,
+      }))["id"];
+      final inner = (await ok("flo", "POST", "/folder/new", {
+        "name": "In",
+        "parent": out,
+      }))["id"];
+      await ok("flo", "PUT", "/folder/$inner", {
+        "alters": [one, two],
+      });
+      expect(await count(), 1);
+      expect(names(await seen("gil")), hasLength(3));
+      await ok("flo", "PATCH", "/folder/$inner", {"counted": true});
+      expect(await count(), 3);
+      // The lower one matters, also for those who are in both.
+      await ok("flo", "PUT", "/folder/$out", {
+        "alters": [one, three],
+      });
+      expect(await count(), 2);
+      await ok("flo", "PUT", "/folder/$out", {"alters": []});
+      final tag = (await ok("flo", "POST", "/tag/new", {"name": "T"}))["id"];
+      await ok("flo", "PUT", "/tag/$tag", {
+        "alters": [two],
+      });
+      await ok("flo", "PATCH", "/tag/$tag", {"counted": false});
+      expect(await count(), 2);
+      await ok("flo", "PATCH", "/alter/$one", {
+        "alter": {"name": "One", "flags": 2},
+      });
+      expect(await count(), 1);
+      final mine = await ok("flo", "GET", "/user");
+      expect([mine["alter_count"], mine["counted_alters"]], [3, 1]);
+      final data = await ok("flo", "GET", "/organize");
+      expect(
+        [for (final f in data["folders"]) f["counted"]],
+        [false, true, false],
+      );
+    });
+
+    Map<String, dynamic> file() => {
+      "format": "switchboard",
+      "version": 1,
+      "alters": [
+        {"id": uuid(701), "name": "Shown"},
+        {"id": uuid(702), "name": "Hidden"},
+      ],
+      "folders": [
+        {"id": uuid(703), "name": "F", "counted": false},
+      ],
+      "groups": [
+        {
+          "id": uuid(711),
+          "kind": "friends",
+          "name": "Friends",
+          "all": {"visible": true, "name": true, "count": true},
+          "alters": {
+            uuid(702): {"visible": false},
+          },
+        },
+        {
+          "id": uuid(712),
+          "kind": "custom",
+          "name": "Close",
+          "all": {"front": true},
+        },
+      ],
+      "friends": [
+        {
+          "id": gil,
+          "name": "gil",
+          "groups": [uuid(712), uuid(711)],
+        },
+        {
+          "id": uuid(799),
+          "name": "gone",
+          "groups": [uuid(712)],
+        },
+        {"id": hug, "name": "hug", "groups": []},
+      ],
+    };
+
+    test("importing makes nobody a friend, and keeps their groups", () async {
+      Future<dynamic> send(String mode, [Object? data]) =>
+          ok("hug", "POST", "/import", {"mode": mode, "data": data ?? file()});
+      final added = await send("merge");
+      expect(added["friends"], 2);
+      expect((await send("merge"))["friends"], 0);
+      var mine = await ok("hug", "GET", "/friends");
+      expect(mine["friends"], isEmpty);
+      expect([for (final f in mine["imported"]) f["name"]], ["gil", "gone"]);
+      final groups = await ok("hug", "GET", "/groups") as List;
+      final close = groups.firstWhere((g) => g["name"] == "Close")["id"];
+      expect(mine["imported"][0]["groups"], [close, groups[0]["id"]]);
+      await refused("E1A00", "hug", "POST", "/friends", {"id": uuid(799)});
+      await ok("hug", "DELETE", "/friends/${uuid(799)}", {"from": "imported"});
+
+      await ok("hug", "POST", "/friends", {"id": gil});
+      expect((await seen("gil", "hug"))["alters"], isEmpty);
+      await ok("gil", "POST", "/friends", {"id": hug});
+      mine = await ok("hug", "GET", "/friends");
+      expect(mine["imported"], isEmpty);
+      expect(mine["friends"][0]["groups"], [close, groups[0]["id"]]);
+      // Hidden in the file, so not shown by the group that was here.
+      expect(names(await seen("gil", "hug")), ["Shown"]);
+
+      // Without the group that they had, they see nothing.
+      final without = file()
+        ..["groups"] = [file()["groups"][0]]
+        ..["friends"] = [];
+      await send("replace", without);
+      mine = await ok("hug", "GET", "/friends");
+      expect(mine["friends"][0]["groups"], isEmpty);
+      expect((await seen("gil", "hug"))["alters"], isEmpty);
+      await send("replace");
+      expect(
+        (await ok("hug", "GET", "/friends"))["friends"][0]["groups"],
+        hasLength(2),
+      );
+      expect(names(await seen("gil", "hug")), ["Shown"]);
+
+      // Files from before there were groups leave them alone.
+      final before = await ok("hug", "GET", "/groups");
+      final older = file()
+        ..remove("groups")
+        ..remove("friends");
+      await send("merge", older);
+      expect(await ok("hug", "GET", "/groups"), before);
+      for (final bad in [
+        file()..["groups"][0]["kind"] = "admin",
+        file()..["groups"][0]["all"] = {"x": true},
+        file()..["groups"][1]["kind"] = "friends",
+        file()..["friends"][0]["id"] = "x",
+      ]) {
+        await refused("E0B00", "hug", "POST", "/import", {
+          "mode": "merge",
+          "data": bad,
+        });
+      }
+    });
+
+    test("friends follow an account that moves", () async {
+      final old = uuid(805), now = uuid(806);
+      who["kai"] = (old, "user", null);
+      await ok("kai", "POST", "/friends", {"name": "flo"});
+      await ok("flo", "POST", "/friends", {"name": "kai"});
+      who["kai2"] = (now, "user", null);
+      await syncAccount(
+        pool,
+        Identity(
+          id: UUID.parse(now),
+          username: "kai",
+          access: TokenAccess.write,
+          personal: false,
+        ),
+      );
+      final friends = (await ok("flo", "GET", "/friends"))["friends"] as List;
+      expect([for (final f in friends) f["id"]], [gil, now]);
+    });
+
+    test("friends see who is an employee, as Atlantis said last", () async {
+      Future<void> says(bool? employee) => syncAccount(
+        pool,
+        Identity(
+          id: UUID.parse(gil),
+          username: "gil",
+          access: TokenAccess.write,
+          personal: false,
+          employee: employee,
+        ),
+      );
+      Future<List<Object?>> marks() async => [
+        (await ok(
+          "flo",
+          "GET",
+          "/friends",
+        ))["friends"].firstWhere((f) => f["id"] == gil)["employee"],
+        (await ok("flo", "GET", "/user/gil"))["employee"],
+        (await seen("flo", "gil"))["employee"],
+      ];
+      expect(await marks(), [false, false, false]);
+      await says(true);
+      expect(await marks(), [true, true, true]);
+      // An answer without it changes nothing.
+      await says(null);
+      expect(await marks(), [true, true, true]);
+      expect(
+        (await ok("gil", "GET", "/friends"))["friends"][0]["employee"],
+        false,
+      );
+      await says(false);
+      expect(await marks(), [false, false, false]);
+    });
+
+    test("removing somebody hides everything again, on both sides", () async {
+      await ok("gil", "DELETE", "/friends/$flo", {"from": "friends"});
+      expect((await seen("gil"))["alters"], isEmpty);
+      expect(
+        (await ok("flo", "GET", "/friends"))["friends"].map((f) => f["id"]),
+        isNot(contains(gil)),
+      );
+    });
+
+    test("two who ask each other at once are friends", () async {
+      await Future.wait([
+        ok("gil", "POST", "/friends", {"name": "ida"}),
+        ok("ida", "POST", "/friends", {"name": "gil"}),
+      ]);
+      for (final name in ["gil", "ida"]) {
+        final all = await ok(name, "GET", "/friends");
+        expect(
+          [all["incoming"], all["outgoing"]],
+          [isEmpty, isEmpty],
+          reason: name,
+        );
+      }
+      await ok("ida", "DELETE", "/wipe");
+      expect((await ok("ida", "GET", "/friends"))["friends"], isEmpty);
+    });
+  });
+
+  group("backgrounds", () {
+    final lou = uuid(821), max = uuid(822);
+    const color = {
+      "type": "color",
+      "colors": ["#102030"],
+      "dim": 0,
+    };
+    const glow = {
+      "type": "gradient",
+      "colors": ["#102030", "#405060", "#708090"],
+      "shape": "glow",
+      "angle": 45,
+      "dim": 10,
+    };
+    const image = {"type": "image", "image": "sky", "fit": "tile", "dim": 40};
+    late String alter, friends;
+
+    Future<dynamic> seen() => ok("max", "GET", "/shared?user=lou");
+    Future<void> rules(Map<String, dynamic> rules) =>
+        ok("lou", "PATCH", "/groups/$friends", rules);
+
+    setUpAll(() async {
+      who["lou"] = (lou, "user", null);
+      who["max"] = (max, "user", null);
+      await ok("lou", "GET", "/user");
+      await ok("max", "POST", "/friends", {"name": "lou"});
+      await ok("lou", "POST", "/friends", {"name": "max"});
+      alter = (await ok("lou", "PUT", "/alter/new", {
+        "alter": {"name": "One", "background": color},
+      }))["id"];
+      friends = (await ok("lou", "GET", "/groups"))[0]["id"];
+    });
+
+    test("are kept, and only as the app makes them", () async {
+      final alters = await ok("lou", "GET", "/alters");
+      expect(alters["alters"][0]["background"], color);
+      await ok("lou", "PATCH", "/alter/$alter", {
+        "alter": {"name": "One", "background": image},
+      });
+      // Older versions of the app don't send one.
+      await ok("lou", "PATCH", "/alter/$alter", {
+        "alter": {"name": "One"},
+      });
+      expect((await ok("lou", "GET", "/alter/$alter"))["background"], image);
+      await ok("lou", "PUT", "/background", {"background": glow});
+      expect((await ok("lou", "GET", "/user"))["background"], glow);
+      expect(
+        await ok("max", "GET", "/user/lou"),
+        isNot(contains("background")),
+      );
+
+      for (final bad in [
+        "x",
+        {"type": "video"},
+        {...color, "colors": <String>[]},
+        {
+          ...color,
+          "colors": ["red"],
+        },
+        {...color, "dim": 100},
+        {...glow, "colors": List.filled(7, "#000000")},
+        {...glow, "angle": 360},
+        {...image, "image": ""},
+        {...image, "image": "http://example.com/a.gif"},
+        {...image, "image": "javascript:alert(1)"},
+        {...image, "image": "https://example.com/${"a" * 1024}"},
+      ]) {
+        await refused("E0B00", "lou", "PUT", "/background", {
+          "background": bad,
+        });
+        await refused("E0B00", "lou", "PATCH", "/alter/$alter", {
+          "alter": {"name": "One", "background": bad},
+        });
+      }
+      await refused("E0B00", "lou", "PUT", "/background", {});
+      await refused("E1A04", "reader", "PUT", "/background", {
+        "background": null,
+      });
+      await refused("E1A01", "", "PUT", "/background", {"background": null});
+      expect((await ok("lou", "GET", "/user"))["background"], glow);
+    });
+
+    test("are shown to whoever may see them", () async {
+      var shared = await seen();
+      expect(shared["background"], glow);
+      expect(shared["alters"][0]["background"], {
+        ...image,
+        "image": "$cdn/files/images/$lou/sky",
+      });
+      await rules({
+        "all": {"app_background": false},
+        "alters": {
+          alter: {"background": false},
+        },
+      });
+      shared = await seen();
+      expect(shared["background"], isNull);
+      expect(shared["alters"][0]["background"], isNull);
+      expect("$shared", isNot(contains("sky")));
+      // This one isn't about an alter.
+      await refused("E0B00", "lou", "PATCH", "/groups/$friends", {
+        "alters": {
+          alter: {"app_background": true},
+        },
+      });
+
+      // Everybody who is signed in, if that is wanted.
+      await ok("max", "DELETE", "/friends/$lou", {"from": "friends"});
+      final everyone = (await ok("lou", "GET", "/groups"))[1]["id"];
+      expect((await seen())["background"], isNull);
+      await ok("lou", "PATCH", "/groups/$everyone", {
+        "all": {"app_background": true},
+      });
+      expect((await seen())["background"], glow);
+      expect((await seen())["alters"], isEmpty);
+      await ok("lou", "PATCH", "/groups/$everyone", {
+        "all": {"app_background": null},
+      });
+      await rules({
+        "all": {"app_background": true},
+      });
+    });
+
+    test("are imported", () async {
+      Map<String, dynamic> file(Object? background) => {
+        "format": "switchboard",
+        "version": 1,
+        "background": background,
+        "alters": [
+          {"id": uuid(823), "name": "Two", "background": color},
+        ],
+        "groups": [
+          {
+            "id": uuid(824),
+            "kind": "friends",
+            "name": "Friends",
+            "all": {"visible": true},
+          },
+        ],
+      };
+      Future<dynamic> send(String mode, Object? background) => ok(
+        "lou",
+        "POST",
+        "/import",
+        {"mode": mode, "data": file(background)},
+      );
+      Future<dynamic> now() async =>
+          (await ok("lou", "GET", "/user"))["background"];
+      Future<dynamic> shown() async =>
+          (await ok("lou", "GET", "/groups"))[0]["all"]["app_background"];
+
+      await send("merge", color);
+      expect(await now(), glow);
+      expect(await shown(), true);
+      await ok("lou", "PUT", "/background", {"background": null});
+      await send("merge", color);
+      expect(await now(), color);
+      // It was hidden in the file.
+      expect(await shown(), isNull);
+      await send("replace", null);
+      expect(await now(), isNull);
+      final alters = await ok("lou", "GET", "/alters");
+      expect(alters["alters"][0]["background"], color);
+      await refused("E0B00", "lou", "POST", "/import", {
+        "mode": "merge",
+        "data": file({"type": "color"}),
+      });
+      await ok("lou", "PUT", "/background", {"background": glow});
+    });
+
+    test("follow an account that moves, and go when it is wiped", () async {
+      final now = uuid(825);
+      await syncAccount(
+        pool,
+        Identity(
+          id: UUID.parse(now),
+          username: "lou",
+          access: TokenAccess.write,
+          personal: false,
+        ),
+      );
+      who["lou2"] = (now, "user", null);
+      expect((await ok("lou2", "GET", "/user"))["background"], glow);
+      await ok("lou2", "DELETE", "/wipe");
+      expect(await ok("lou2", "GET", "/user"), isNot(contains("background")));
+    });
+  });
+
+  test("the times of a front can be corrected", () async {
+    who["ivy"] = (uuid(841), "user", null);
+    await ok("ivy", "GET", "/user");
+    final alter = (await ok("ivy", "PUT", "/alter/new", {
+      "alter": {"name": "One"},
+    }))["id"];
+    final now = (await ok("ivy", "POST", "/fronting", {"alter": alter}));
+    await ok("ivy", "PATCH", "/fronting", {
+      "front": now["id"],
+      "start": now["start"] - 3600,
+    });
+    Future<dynamic> fronts([bool history = false]) =>
+        ok("ivy", "GET", "/fronting?history=$history");
+    final after = (await fronts() as List).single;
+    expect(after, {
+      "id": now["id"],
+      "alter": alter,
+      "start": now["start"] - 3600,
+      "end": 0,
+    });
+    for (final bad in [null, 0, -5, "x", now["start"] + 7200]) {
+      await refused("E0B00", "ivy", "PATCH", "/fronting", {
+        "front": now["id"],
+        "start": bad,
+      });
+    }
+    // Only one's own.
+    await refused("E3A00", "bob", "PATCH", "/fronting", {
+      "front": now["id"],
+      "start": 5,
+    });
+    expect((await fronts() as List).single, after);
+
+    // One that is over can't start after its end.
+    final past = await ok("ivy", "PUT", "/fronting", {
+      "alter": alter,
+      "start": 1000,
+      "end": 2000,
+    });
+    await refused("E0B00", "ivy", "PATCH", "/fronting", {
+      "front": past["id"],
+      "start": 2001,
+    });
+    await ok("ivy", "PATCH", "/fronting", {"front": past["id"], "start": 1500});
+    expect((await fronts(true) as List).last["start"], 1500);
+    await ok("ivy", "PATCH", "/fronting", {
+      "front": past["id"],
+      "start": 3000,
+      "end": 4000,
+    });
+    final moved = (await fronts(true) as List).last;
+    expect([moved["start"], moved["end"]], [3000, 4000]);
+    for (final end in [2999, 0, null, "x", now["start"] + 7200]) {
+      await refused("E0B00", "ivy", "PATCH", "/fronting", {
+        "front": past["id"],
+        "start": 3000,
+        "end": end,
+      });
+    }
+    // This isn't how somebody is taken out.
+    await refused("E0B00", "ivy", "PATCH", "/fronting", {
+      "front": now["id"],
+      "start": now["start"],
+      "end": now["start"],
+    });
+    expect((await fronts() as List).single, after);
+    // Taking them out still works.
+    await ok("ivy", "PATCH", "/fronting", {"id": alter});
+    expect(await fronts(), isNull);
+  });
+
+  test("a field can be a list of colors", () async {
+    final id = (await ok("bob", "POST", "/field/new", {
+      "name": "Flag",
+      "type": 6,
+    }))["id"];
+    // Moving or renaming it keeps the type.
+    await ok("bob", "POST", "/field/$id", {
+      "name": "Pride",
+      "type": 6,
+      "order": 7,
+    });
+    expect(await ok("bob", "GET", "/field/$id"), {
+      "id": id,
+      "name": "Pride",
+      "type": 6,
+      "order": 7,
+    });
+    await ok("bob", "DELETE", "/field/$id");
+  });
+
+  group("the bio", () {
+    final sol = uuid(831), kim = uuid(832);
+    late String friends;
+    Future<dynamic> seen() async =>
+        (await ok("kim", "GET", "/shared?user=sol"))["bio"];
+    Future<dynamic> own([String w = "sol"]) async =>
+        (await ok(w, "GET", "/user"))["bio"];
+    Future<void> write(Object? bio) => ok("sol", "PUT", "/bio", {"bio": bio});
+
+    setUpAll(() async {
+      who["sol"] = (sol, "user", null);
+      who["kim"] = (kim, "user", null);
+      await ok("sol", "GET", "/user");
+      await ok("kim", "GET", "/user");
+      friends = (await ok("sol", "GET", "/groups"))[0]["id"];
+    });
+
+    test("is kept, unless it is too long", () async {
+      expect(await own(), isNull);
+      await write("  We are **five** 🌻\n");
+      expect(await own(), "We are **five** 🌻");
+      await write("🌻" * 5000);
+      expect((await own()).length, 10000);
+      await refused("E0B02", "sol", "PUT", "/bio", {"bio": "a" * 10001});
+      await refused("E0B00", "sol", "PUT", "/bio", {"bio": 5});
+      await refused("E0B00", "sol", "PUT", "/bio", {});
+      await refused("E1A04", "reader", "PUT", "/bio", {"bio": "x"});
+      await refused("E1A01", "", "PUT", "/bio", {"bio": "x"});
+      await write(" ");
+      expect(await own(), isNull);
+      await write("Hello");
+    });
+
+    test("is shown to friends, as far as a group allows it", () async {
+      expect(await seen(), isNull);
+      expect(await ok("kim", "GET", "/user/sol"), isNot(contains("bio")));
+      await ok("kim", "POST", "/friends", {"name": "sol"});
+      expect(await seen(), isNull);
+      await ok("sol", "POST", "/friends", {"name": "kim"});
+      expect(await seen(), "Hello");
+      await ok("sol", "PATCH", "/groups/$friends", {
+        "all": {"bio": false},
+      });
+      expect(await seen(), isNull);
+      await ok("sol", "PATCH", "/groups/$friends", {
+        "all": {"bio": true},
+      });
+    });
+
+    test("is imported, and stays hidden if it was", () async {
+      Future<dynamic> send(String mode, Object? bio) =>
+          ok("sol", "POST", "/import", {
+            "mode": mode,
+            "data": {
+              "format": "switchboard",
+              "version": 1,
+              "bio": bio,
+              "groups": [
+                {
+                  "id": uuid(833),
+                  "kind": "friends",
+                  "name": "Friends",
+                  "all": {"visible": true},
+                },
+              ],
+            },
+          });
+      await send("merge", "From the file");
+      expect(await own(), "Hello");
+      expect(await seen(), "Hello");
+      await write(null);
+      await send("merge", "From the file");
+      expect(await own(), "From the file");
+      expect(await seen(), isNull);
+      await send("replace", null);
+      expect(await own(), isNull);
+      await write("Hello");
+    });
+
+    test("follows an account that moves, and goes when it is wiped", () async {
+      final now = uuid(834);
+      await syncAccount(
+        pool,
+        Identity(
+          id: UUID.parse(now),
+          username: "sol",
+          access: TokenAccess.write,
+          personal: false,
+        ),
+      );
+      who["sol2"] = (now, "user", null);
+      expect(await own("sol2"), "Hello");
+      await ok("sol2", "DELETE", "/wipe");
+      expect(await own("sol2"), isNull);
+    });
+  });
+
   test("wiping leaves nothing but the account", () async {
     final bobs = await ok("bob", "GET", "/alters");
     await ok("ann", "DELETE", "/wipe");
@@ -1041,13 +2061,32 @@ void main() {
       expect(await ok("ann", "GET", "/push"), {
         "ios": false,
         "android": null,
+        "updates": true,
+        "alerts": true,
+        "requests": true,
+        "fronts": true,
+        "share_fronts": false,
+        // As apps before 0.4.3 know them.
         "switchboard": true,
         "system": true,
       });
       await ok("ann", "PUT", "/push", {"switchboard": true, "system": false});
       expect((await ok("ann", "GET", "/push"))['system'], isFalse);
       expect((await ok("bob", "GET", "/push"))['system'], isTrue);
-      await refused("E0B00", "ann", "PUT", "/push", {"system": true});
+      expect((await ok("ann", "GET", "/push"))['alerts'], isFalse);
+      await ok("ann", "PUT", "/push", {"share_fronts": true});
+      final now = await ok("ann", "GET", "/push");
+      expect([now['share_fronts'], now['alerts']], [true, false]);
+      await ok("ann", "PUT", "/push", {"share_fronts": false});
+      for (final bad in [
+        {},
+        {"alerts": 1},
+        {"alerts": null},
+        {"User": true},
+        {"alerts": true, "x": true},
+      ]) {
+        await refused("E0B00", "ann", "PUT", "/push", bad);
+      }
       await refused("E1A01", "", "GET", "/push");
       await refused("E1A04", "bot", "POST", "/push/devices", ios(phone));
       await refused("E0B00", "ann", "POST", "/push/devices", ios("../x"));
@@ -1103,6 +2142,7 @@ void main() {
         int age = 0,
         int? ends,
         String? link,
+        String kind = "news",
       }) {
         String at(int s) => DateTime.fromMillisecondsSinceEpoch(
           s * 1000,
@@ -1112,6 +2152,7 @@ void main() {
           "id": id,
           "product": product,
           "product_name": product?.toUpperCase(),
+          "kind": kind,
           "title": "Notice $id",
           "body": "é" * 500,
           "link": link,
@@ -1149,8 +2190,13 @@ void main() {
       own.add(notice(1, null));
       expect(await round(), isEmpty);
 
-      // Ann doesn't want the system's, and gets Switchboard's.
-      final update = notice(3, "switchboard", link: "https://example.com/a");
+      // Ann doesn't want alerts, and gets updates.
+      final update = notice(
+        3,
+        "switchboard",
+        kind: "update",
+        link: "https://example.com/a",
+      );
       all.addAll([
         notice(2, null, link: "https://www.patreon.com/x"),
         update,
@@ -1223,6 +2269,202 @@ void main() {
     });
   });
 
+  group("news of friends", () {
+    final mio = uuid(901), nia = uuid(902), oli = uuid(903);
+    final phones = {
+      for (final (i, p) in [mio, nia, oli].indexed) p: "${i + 1}" * 64,
+    };
+    final apple = FakePush();
+    late String ada, ben, group;
+
+    /// What arrives once some time has gone by: whose phone, title and text.
+    Future<List<(String, String, String)>> arrives([int seconds = 100]) async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000 + seconds;
+      apple.sent.clear();
+      await tellFronts(pool, now);
+      await PushService(
+        pool: pool,
+        product: "switchboard",
+        now: () => now,
+        senders: {"ios": apple},
+        feeds: {},
+      ).sendDue();
+      final whose = {for (final e in phones.entries) e.value: e.key};
+      return [
+        for (final m in apple.sent)
+          if (whose[m.token] case final who?) (who, m.title, m.body),
+      ];
+    }
+
+    Future<void> front(String alter) =>
+        ok("mio", "POST", "/fronting", {"alter": alter});
+    Future<void> leave(String alter) =>
+        ok("mio", "PATCH", "/fronting", {"id": alter});
+    Future<void> rules(Map<String, dynamic> rules) =>
+        ok("mio", "PATCH", "/groups/$group", rules);
+
+    setUpAll(() async {
+      for (final (name, id) in [("mio", mio), ("nia", nia), ("oli", oli)]) {
+        who[name] = (id, "user", null);
+        await ok(name, "GET", "/user");
+        await ok(name, "POST", "/push/devices", {
+          "platform": "ios",
+          "token": phones[id]!,
+        });
+      }
+      Future<String> alter(String name) async => (await ok(
+        "mio",
+        "PUT",
+        "/alter/new",
+        {
+          "alter": {"name": name},
+        },
+      ))["id"];
+      ada = await alter("Ada");
+      ben = await alter("Ben");
+      group = (await ok("mio", "GET", "/groups") as List)[0]["id"];
+      await arrives();
+    });
+
+    test("somebody who is asked hears of it once", () async {
+      await ok("nia", "POST", "/friends", {"name": "mio"});
+      expect(await arrives(), [
+        (mio, "Friend request", "nia wants to be your friend."),
+      ]);
+      expect(apple.sent.single.notice, lessThan(0));
+      // Not again, however often it is sent.
+      await ok("nia", "POST", "/friends", {"name": "mio"});
+      await ok("nia", "DELETE", "/friends/$mio", {"from": "outgoing"});
+      await ok("nia", "POST", "/friends", {"name": "mio"});
+      expect(await arrives(), isEmpty);
+      await ok("mio", "POST", "/friends", {"name": "nia"});
+      expect(await arrives(), isEmpty);
+
+      // Taken back before it was sent.
+      await ok("oli", "POST", "/friends", {"name": "nia"});
+      await ok("oli", "DELETE", "/friends/$nia", {"from": "outgoing"});
+      expect(await arrives(), isEmpty);
+
+      await ok("mio", "PUT", "/push", {"requests": false});
+      await ok("oli", "POST", "/friends", {"name": "mio"});
+      expect(await arrives(), isEmpty);
+      await ok("mio", "POST", "/friends", {"name": "oli"});
+    });
+
+    test("a front is only told if everybody involved wants it", () async {
+      Future<List<(String, String, String)>> change() async {
+        await front(ada);
+        final told = await arrives();
+        await leave(ada);
+        await arrives();
+        return told;
+      }
+
+      const on = {"hear_front": true}, off = {"hear_front": false};
+      await rules({
+        "all": {"front": true},
+      });
+      final friend = (await ok("mio", "GET", "/friends"))["friends"][0];
+      expect([friend["tell_front"], friend["hear_front"]], [true, false]);
+      expect(await change(), isEmpty, reason: "nobody asked for it");
+      await ok("nia", "PATCH", "/friends/$mio", on);
+      expect(await change(), isEmpty, reason: "not shared");
+      await ok("mio", "PUT", "/push", {"share_fronts": true});
+      final told = [(nia, "mio", "Fronting now: Ada")];
+      expect(await change(), told, reason: "oli didn't ask for it");
+
+      await ok("mio", "PATCH", "/friends/$nia", {"tell_front": false});
+      expect(await change(), isEmpty, reason: "not with nia");
+      await ok("mio", "PATCH", "/friends/$nia", {"tell_front": true});
+      await ok("nia", "PUT", "/push", {"fronts": false});
+      expect(await change(), isEmpty, reason: "nia turned all off");
+      await ok("nia", "PUT", "/push", {"fronts": true});
+      await ok("nia", "PATCH", "/friends/$mio", off);
+      expect(await change(), isEmpty, reason: "nia turned mio off");
+      await ok("nia", "PATCH", "/friends/$mio", on);
+      expect(await change(), told);
+
+      // The groups are as they were.
+      expect(
+        (await ok("mio", "GET", "/friends"))["friends"][0]["groups"],
+        [group],
+      );
+      for (final bad in [
+        {},
+        {"tell_front": 1},
+        {"groups": null},
+      ]) {
+        await refused("E0B00", "mio", "PATCH", "/friends/$nia", bad);
+      }
+      await refused("E3A00", "mio", "PATCH", "/friends/$eve", on);
+    });
+
+    test("it says no more than the groups allow", () async {
+      await rules({
+        "alters": {
+          ben: {"front": false},
+        },
+      });
+      await front(ben);
+      expect(await arrives(), isEmpty, reason: "Ben's front is hidden");
+      await front(ada);
+      expect(await arrives(), [(nia, "mio", "Fronting now: Ada")]);
+      await leave(ben);
+      expect(await arrives(), isEmpty);
+      await rules({
+        "alters": {
+          ada: {"name": false},
+        },
+      });
+      await leave(ada);
+      final hidden = "Not fronting any more: 1 alter whose name is hidden";
+      expect(await arrives(), [(nia, "mio", hidden)]);
+      await rules({
+        "alters": {
+          ada: {"visible": false},
+        },
+      });
+      await front(ada);
+      expect(await arrives(), isEmpty);
+      await leave(ada);
+      await arrives();
+      await rules({
+        "alters": {ada: null, ben: null},
+      });
+    });
+
+    test("only what is left after a while, and once", () async {
+      await front(ada);
+      expect(await arrives(0), isEmpty, reason: "too early");
+      await leave(ada);
+      expect(await arrives(), isEmpty, reason: "a mistake");
+      await front(ada);
+      await front(ben);
+      await leave(ada);
+      expect(await arrives(), [(nia, "mio", "Fronting now: Ben")]);
+      expect(await arrives(), isEmpty);
+      // Correcting the past isn't news.
+      await ok("mio", "PUT", "/fronting", {"alter": ada, "start": 5, "end": 9});
+      expect(await arrives(), isEmpty);
+      // The server couldn't send anything for a long time.
+      await front(ada);
+      expect(await arrives(9000), isEmpty);
+      await leave(ada);
+      expect(await arrives(), [(nia, "mio", "Fronting now: Ben")]);
+    });
+
+    test("what waits is dropped with the friend", () async {
+      apple.answer = (_) => PushResult.later;
+      await front(ada);
+      expect(await arrives(), hasLength(1));
+      apple.answer = (_) => PushResult.sent;
+      await ok("mio", "DELETE", "/friends/$nia", {"from": "friends"});
+      expect(await arrives(200), isEmpty);
+      await ok("mio", "DELETE", "/wipe");
+      expect(await arrives(), isEmpty);
+    });
+  });
+
   test(
     "who deletes their account in Atlantis is erased, and nobody else",
     () async {
@@ -1238,6 +2480,9 @@ void main() {
         "INSERT INTO DiscordLinks (DiscordID, User, DiscordName, LinkedAt) VALUES ('77', :u, 'bob', 1);",
         {"u": bob},
       );
+      await sql("REPLACE INTO DiscordSettings (User, Tag) VALUES (:u, 't');", {
+        "u": bob,
+      });
       final asked = <int>[];
       bool away = true;
       final atlantis = Atlantis(
@@ -1282,6 +2527,7 @@ void main() {
         ("Tags", "UserID"),
         ("DiscordLinks", "User"),
         ("PushDevices", "User"),
+        ("DiscordSettings", "User"),
       ]) {
         expect(await count(table, column, bob), 0, reason: table);
       }

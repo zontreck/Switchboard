@@ -109,6 +109,7 @@ class Program
 
     var manager = SetUp(client);
     await manager.RegisterCommandsAsync(client.Rest, client.Id);
+    await InstallSettings.Complete(client.Rest);
 
     if (services is { Web: { } web, Connections: { } connections })
     {

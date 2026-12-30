@@ -4,6 +4,7 @@ import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/job.dart';
 import 'package:switchboard/file_picker.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 /// Everything of one's system as a file, and all images as ZIP files.
@@ -126,7 +127,7 @@ class _ExportPageState extends State<ExportPage> {
         "${fileSize(Backup.sizeOf(images))}";
   }
 
-  Widget _embedSwitch(ImageCollection c) => SwitchListTile(
+  Widget _embedSwitch(ImageCollection c) => Toggle(
     secondary: Icon(
       c == ImageCollection.avatars ? Icons.account_circle : Icons.photo_library,
     ),
@@ -146,7 +147,7 @@ class _ExportPageState extends State<ExportPage> {
           leading: Icon(Icons.inventory_2),
           title: Text("Everything in one file"),
           subtitle: Text(
-            "Alters, front history, fields, folders and tags. Anybody who has "
+            "Alters, front history, fields and folders. Anybody who has "
             "the file can read it.",
           ),
         ),

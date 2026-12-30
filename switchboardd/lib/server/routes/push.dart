@@ -2,6 +2,7 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/news.dart';
 
 /// The most phones an account can have. The one not used for longest goes.
 const int MAX_DEVICES = 20;
@@ -11,6 +12,18 @@ final _tokens = {
   "android": RegExp(r'^[A-Za-z0-9_:-]{20,512}$'),
 };
 
+/// What can be turned on and off, and its column in `PushSettings`.
+const _settings = {
+  "updates": "Switchboard",
+  "alerts": "System",
+  "requests": "Requests",
+  "fronts": "Fronts",
+  "share_fronts": "ShareFronts",
+};
+
+/// How apps before 0.4.3 call the first two.
+const _before = {"switchboard": "updates", "system": "alerts"};
+
 /// /push: which notifications somebody wants, and what the app needs to know to
 /// sign up a phone. None of that is secret.
 Future<void> handlePush(RequestContext ctx) async {
@@ -18,26 +31,49 @@ Future<void> handlePush(RequestContext ctx) async {
   switch (ctx.method) {
     case "GET":
       final res = await ctx.pool.execute(
-        "SELECT `Switchboard`, `System` FROM `PushSettings` WHERE `User` = :user;",
+        "SELECT * FROM `PushSettings` WHERE `User` = :user;",
         {"user": user},
       );
-      final row = res.rows.firstOrNull;
+      final row = res.rows.firstOrNull?.assoc();
+      final wanted = {
+        for (final MapEntry(:key, :value) in _settings.entries)
+          // Somebody's own front is only announced if they said so.
+          key: row == null ? key != "share_fronts" : dbBool(row[value]),
+      };
       ctx.sendData({
         "ios": ctx.state.push.apple != null,
         "android": ctx.state.push.google?.app,
-        "switchboard": row == null || dbBool(row.colByName('Switchboard')),
-        "system": row == null || dbBool(row.colByName('System')),
+        ...wanted,
+        for (final MapEntry(:key, :value) in _before.entries)
+          key: wanted[value],
       });
     case "PUT":
-      final switchboard = ctx.body['switchboard'], system = ctx.body['system'];
-      if (switchboard is! bool || system is! bool) {
+      final changes = {
+        for (final MapEntry(:key, :value) in ctx.body.entries)
+          _settings[_before[key] ?? key]: value,
+      };
+      if (changes.isEmpty ||
+          changes.containsKey(null) ||
+          changes.values.any((v) => v is! bool)) {
         throw RequestError(ServerErrorCodes.error_bad_request);
       }
-      await ctx.pool.execute(
-        "INSERT INTO `PushSettings` (`User`, `Switchboard`, `System`) VALUES (:user, :a, :b) "
-        "ON DUPLICATE KEY UPDATE `Switchboard` = VALUES(`Switchboard`), `System` = VALUES(`System`);",
-        {"user": user, "a": switchboard ? 1 : 0, "b": system ? 1 : 0},
-      );
+      await ctx.pool.transactional((conn) async {
+        await conn.execute(
+          "INSERT IGNORE INTO `PushSettings` (`User`) VALUES (:user);",
+          {"user": user},
+        );
+        await conn.execute(
+          "UPDATE `PushSettings` SET ${changes.keys.map((c) => "`$c` = :$c").join(", ")} WHERE `User` = :user;",
+          {
+            "user": user,
+            for (final MapEntry(:key, :value) in changes.entries)
+              key!: value == true ? 1 : 0,
+          },
+        );
+        if (changes["ShareFronts"] == false) {
+          await dropNews(conn, News.front, about: user);
+        }
+      });
       ctx.sendOk();
     default:
       throw RequestError(ServerErrorCodes.error_method_not_allowed);

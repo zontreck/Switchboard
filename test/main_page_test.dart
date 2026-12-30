@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:switchboard/dart/MemoryState.dart';
@@ -13,6 +14,7 @@ import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/pages/mainPage.dart';
+import 'package:switchboard/pages/navigation.dart';
 import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/pages/settings_categories/alterList.dart';
 import 'package:switchboard/theme.dart';
@@ -123,7 +125,7 @@ void main() {
     ]);
   }, variant: onDesktop);
 
-  testWidgets("dropping a card on a tag puts it there", (tester) async {
+  testWidgets("dropping a card on a folder puts it there", (tester) async {
     await open(tester, desktop);
     // In the sidebar, and in the list.
     for (final place in [find.byType(ListTile), find.byType(GroupTile)]) {
@@ -221,7 +223,7 @@ void main() {
     expect(find.text("Garden house"), findsOneWidget);
   });
 
-  testWidgets("folders and tags can be buttons as before", (tester) async {
+  testWidgets("folders can be buttons as before", (tester) async {
     await open(tester, phone);
     expect(find.byType(ChoiceChip), findsNothing);
     MemoryState.A.groupsAsButtons = true;
@@ -333,5 +335,273 @@ void main() {
       o.foldersByName,
     ], everyElement(true));
     expect([o.frontingFirst, o.frontingAboveFolders], [true, true]);
+  });
+
+  testWidgets("folders can be hidden from the list", (tester) async {
+    MemoryState.A.hideGrouped = true;
+    await open(tester, const Size(390, 2400));
+    expect(find.byType(GroupTile), findsWidgets);
+    expect(find.text("Juniper"), findsNothing);
+    await tester.tap(find.byTooltip("Hide folders"));
+    await tester.pumpAndSettle();
+    expect(find.byType(GroupTile), findsNothing);
+    expect(find.bySemanticsLabel("Where you are"), findsNothing);
+    // Nobody is gone along with their folder.
+    expect(find.byType(AlterWidget), findsNWidgets(8));
+    MemoryState.A.reset();
+    await getAppSettings();
+    expect(MemoryState.A.foldersHidden, true);
+    await tester.tap(find.byTooltip("Show folders"));
+    await tester.pumpAndSettle();
+    expect(find.byType(GroupTile), findsWidgets);
+  });
+
+  group("holding somebody who fronts", () {
+    Future<void> hold(WidgetTester tester, String name) async {
+      await tester.longPress(find.text(name));
+      await tester.pumpAndSettle();
+    }
+
+    for (final size in [phone, desktop]) {
+      testWidgets("corrects their time, ${size.width.round()} wide", (
+        tester,
+      ) async {
+        await open(tester, size);
+        await tester.tap(find.text("Fronting").first);
+        await tester.pumpAndSettle();
+        await hold(tester, "Juniper");
+        await tester.tap(find.text("Correct fronting time"));
+        await tester.pumpAndSettle();
+        final before = DateTime.fromMillisecondsSinceEpoch(1760000000 * 1000);
+        await tester.tap(find.text("Start day"));
+        await tester.pumpAndSettle();
+        final day = before.day == 5 ? 6 : 5;
+        await tester.tap(find.text("$day").last);
+        await tester.tap(find.text("OK"));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, "Save"));
+        await tester.pumpAndSettle();
+        final sent = changes().single;
+        expect((sent.method, sent.uri.path), ("PATCH", "/fronting"));
+        expect(sent.body, {
+          "front": "1f73081a-3a2c-4dc5-9d34-1ac9c681f8fd",
+          "start":
+              DateTime(
+                before.year,
+                before.month,
+                day,
+                before.hour,
+                before.minute,
+              ).millisecondsSinceEpoch ~/
+              1000,
+        });
+      });
+    }
+
+    testWidgets("takes them out, as does swiping right", (tester) async {
+      await open(tester, phone);
+      final sent = {"id": "5a2fc171-f16f-4d64-94f6-9ff79b074cda"};
+      await hold(tester, "Juniper");
+      await tester.tap(find.text("Take out of front"));
+      await tester.pumpAndSettle();
+      expect(changes().single.method, "PATCH");
+      expect(changes().single.body, sent);
+      server.calls.clear();
+      await tester.drag(find.text("Juniper"), const Offset(320, 0));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(changes().single.method, "PATCH");
+      expect(changes().single.body, sent);
+    });
+
+    testWidgets("has only what is about the alter in the list of alters", (
+      tester,
+    ) async {
+      await open(tester, phone);
+      await hold(tester, "Juniper");
+      Finder option(String text) =>
+          find.widgetWithText(PopupMenuItem<Future<void> Function()>, text);
+      for (final text in ["Take out of front", "Edit", "Delete alter"]) {
+        expect(option(text), findsOneWidget);
+      }
+      expect(option("Correct fronting time"), findsNothing);
+      expect(option("Folders"), findsNothing);
+    });
+
+    testWidgets("adds a time that is missing", (tester) async {
+      await open(tester, phone);
+      await hold(tester, "Juniper");
+      await tester.tap(find.text("Add missing fronting time"));
+      await tester.pumpAndSettle();
+      expect(find.text("When did Juniper front?"), findsOneWidget);
+      expect(find.text("Fronted for 1h"), findsOneWidget);
+      // The first of an earlier month is never in the future.
+      await tester.tap(find.text("Start day"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip("Previous month"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("1").last);
+      await tester.tap(find.text("OK"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, "Save"));
+      await tester.pumpAndSettle();
+      final sent = changes().single;
+      expect((sent.method, sent.uri.path), ("PUT", "/fronting"));
+      final Map body = sent.body as Map;
+      expect(body["alter"], "5a2fc171-f16f-4d64-94f6-9ff79b074cda");
+      final start = DateTime.fromMillisecondsSinceEpoch(body["start"] * 1000);
+      expect(start.day, 1);
+      expect(body["end"], greaterThan(body["start"]));
+      expect(find.text("Added to the history"), findsOneWidget);
+    });
+
+    testWidgets("in the history corrects both times, or removes the entry", (
+      tester,
+    ) async {
+      await open(tester, phone);
+      final usual = server.answer;
+      int at(int day, int hour) =>
+          DateTime(2025, 3, day, hour, 30).millisecondsSinceEpoch ~/ 1000;
+      server.answer = (c) {
+        final (status, body) = usual(c);
+        if (c.method != "GET" || !"${c.uri}".contains("history=true")) {
+          return (status, body);
+        }
+        final js = json.decode(json.encode(body));
+        js["data"] = [
+          {
+            "id": "1f73081a-3a2c-4dc5-9d34-000000000009",
+            "alter": "5a2fc171-f16f-4d64-94f6-9ff79b074cda",
+            "start": at(10, 8),
+            "end": at(12, 9),
+          },
+        ];
+        return (status, js);
+      };
+      NetworkCaches.invalidate();
+      await tester.tap(find.text("History"));
+      await tester.pumpAndSettle();
+      await hold(tester, "Juniper");
+      expect(find.text("Take out of front"), findsNothing);
+      await tester.tap(find.text("Correct fronting time"));
+      await tester.pumpAndSettle();
+      Future<void> day(String which, int day) async {
+        await tester.tap(find.text("$which day"));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("$day").last);
+        await tester.tap(find.text("OK"));
+        await tester.pumpAndSettle();
+      }
+
+      final save = find.widgetWithText(FilledButton, "Save");
+      await day("Start", 14);
+      expect(find.text("The end is before the start"), findsOneWidget);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await day("End", 15);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(changes().single.method, "PATCH");
+      expect(changes().single.body, {
+        "front": "1f73081a-3a2c-4dc5-9d34-000000000009",
+        "start": at(14, 8),
+        "end": at(15, 9),
+      });
+
+      server.calls.clear();
+      await hold(tester, "Juniper");
+      await tester.tap(find.text("Remove from history"));
+      await tester.pumpAndSettle();
+      expect(changes(), isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, "Remove"));
+      await tester.pumpAndSettle();
+      expect(changes().single.method, "DELETE");
+      expect(changes().single.body, {
+        "id": "1f73081a-3a2c-4dc5-9d34-000000000009",
+      });
+    });
+  });
+
+  group("the navigation bar", () {
+    for (final glass in [false, true]) {
+      testWidgets("has what was chosen, glass: $glass", (tester) async {
+        MemoryState.A.navigation = [
+          "fronting", "friends", "gone", "alters", //
+        ];
+        await open(tester, phone, glass: glass);
+        final bar = find.byType(glass ? GlassTabBar : BottomNavigationBar);
+        Finder on(String text) =>
+            find.descendant(of: bar, matching: find.text(text));
+        expect(on("Fronting"), findsWidgets);
+        expect(on("Friends"), findsWidgets);
+        expect(on("History"), findsNothing);
+        expect(
+          tester.getCenter(on("Fronting").first).dx,
+          lessThan(tester.getCenter(on("Alters").first).dx),
+        );
+        // The menu has the others.
+        await tester.tap(find.byTooltip("Open navigation menu"));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(ListTile, "Alters"), findsNothing);
+        await tester.tap(find.widgetWithText(ListTile, "History"));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text("History"),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), null);
+      });
+    }
+
+    testWidgets("can be gone completely", (tester) async {
+      MemoryState.A.navigation = ["alters"];
+      await open(tester, phone);
+      expect(find.byType(BottomNavigationBar), findsNothing);
+      await tester.tap(find.byTooltip("Open navigation menu"));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, "Alters"), findsOneWidget);
+      expect(find.widgetWithText(ListTile, "Journal"), findsOneWidget);
+    });
+
+    testWidgets("is chosen in the settings", (tester) async {
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: NavigationSettings()),
+          ),
+        ),
+      );
+      Future<void> tap(String tooltip) async {
+        await tester.tap(find.byTooltip(tooltip));
+        await tester.pumpAndSettle();
+      }
+
+      await tap("Remove Journal");
+      await tap("Add Friends");
+      await tap("Add Settings");
+      expect(find.textContaining("The bar is full"), findsOneWidget);
+      await tap("Add Images");
+      final handle = find.byIcon(Icons.drag_handle);
+      final drag = await tester.startGesture(tester.getCenter(handle.at(3)));
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(const Offset(0, -20));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      const now = ["friends", "alters", "fronting", "history", "settings"];
+      expect(MemoryState.A.navigation, now);
+      MemoryState.A.reset();
+      expect(MemoryState.A.navigation, hasLength(4));
+      await getAppSettings();
+      expect(MemoryState.A.navigation, now);
+    });
   });
 }

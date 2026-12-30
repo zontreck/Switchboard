@@ -12,6 +12,7 @@ import 'package:switchboard/globalHelpers.dart';
 import 'package:switchboard/pages/settings_categories/progressDisplayPage.dart';
 import 'package:switchboard/session.dart';
 import 'package:switchboard/theme.dart';
+import 'package:switchboardd/payloads.dart';
 
 /// Imports a file from any app that there is a codec for. The person only
 /// chooses the file; [ImportFile.decode] finds out what it is.
@@ -79,7 +80,7 @@ class _3p extends State<ThirdPartyImport> {
           title: "Replace everything?",
           text: switch (file) {
             SwitchboardImport() =>
-              "All alters, front history, custom fields, folders and tags "
+              "All alters, front history, custom fields and folders "
                   "that you have now are deleted, and those in the file take "
                   "their place. Export them first if you may want them back."
                   "\n\nImages and Discord links stay.",
@@ -112,6 +113,7 @@ class _3p extends State<ThirdPartyImport> {
     Job job,
   ) async {
     final result = await Backup.write(file, job, replace: replace);
+    await readBackground();
     _file = null;
     final added = [
       for (final (kind, one) in const [
@@ -119,9 +121,11 @@ class _3p extends State<ThirdPartyImport> {
         ("fronting", "front"),
         ("fields", "custom field"),
         ("folders", "folder"),
-        ("tags", "tag"),
+        ("friends", "friend to ask again"),
       ])
-        if (result.added[kind] case final n? when n > 0) howMany(n, one),
+        if ((result.added[kind] ?? 0) +
+                (kind == "folders" ? result.added["tags"] ?? 0 : 0)
+            case final n when n > 0) howMany(n, one, kind == "friends" ? "friends to ask again" : null),
     ];
     final text = added.isEmpty
         ? "Everything in this file is there already."
@@ -144,13 +148,30 @@ class _3p extends State<ThirdPartyImport> {
       if (!reply.success) {
         throw Exception("Nothing was imported (${reply.reason}).");
       }
+      MemoryState.A.background.value = null;
     }
+    await _bio(file.data.user.description ?? "");
     if (!mounted) return null;
     pageChanged();
     await Navigator.pushNamed(context, "/settings/3p/migrate", arguments: file);
     pageChanged();
     _file = null;
     return null;
+  }
+
+  /// Takes over what they wrote about their system, if there is nothing here.
+  /// Everything else matters more, so this may fail.
+  Future<void> _bio(String bio) async {
+    if (bio.trim().isEmpty) return;
+    try {
+      final own = (await NetworkInterface.getUser("")).data;
+      if (own == null || own.bio != null) return;
+      await NetworkInterface.setBio(
+        bio.length > maxBio ? bio.substring(0, maxBio) : bio,
+      );
+    } catch (e) {
+      print("The bio wasn't imported: $e");
+    }
   }
 
   String _name(ImportFile file) => switch (file) {
@@ -169,8 +190,11 @@ class _3p extends State<ThirdPartyImport> {
             .length,
         "custom field",
       ),
-      howMany(data.count("folders"), "folder"),
-      howMany(data.count("tags"), "tag"),
+      howMany(data.count("folders") + data.count("tags"), "folder"),
+      if (data.data["groups"] case final List groups)
+        howMany(groups.length, "permission group"),
+      if (data.data["friends"] case final List friends)
+        howMany(friends.length, "friend"),
       howMany(data.embedded.length, "image"),
       if (data.images.length - data.embedded.length case final n when n > 0)
         howMany(n, "link to an image", "links to images"),
@@ -179,7 +203,7 @@ class _3p extends State<ThirdPartyImport> {
       howMany(data.alters.length, "alter"),
       howMany(data.fronts.length, "front"),
       howMany(data.user.fields.length, "custom field"),
-      howMany(data.tags.length, "tag"),
+      howMany(data.tags.length, "folder"),
     ].join(", "),
   };
 

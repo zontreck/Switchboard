@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/images.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/file_picker.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 /// Lets somebody choose one of their images of a collection, or upload one.
@@ -69,6 +71,8 @@ class _ImagesState extends State<ImagesPage> {
           final where = [
             if (alter.avatarUrl.contains(image.name)) "avatar",
             if (alter.bannerUrl.contains(image.name)) "banner",
+            if (alter.background?.image.contains(image.name) ?? false)
+              "background",
             if (text.contains(image.name)) "text",
           ];
           if (where.isNotEmpty) {
@@ -76,6 +80,16 @@ class _ImagesState extends State<ImagesPage> {
               "${alter.name} (${where.join(", ")})",
             );
           }
+        }
+      }
+      final bio = (await NetworkInterface.getUser("")).data?.bio ?? "";
+      final behind = MemoryState.A.background.value?.image ?? "";
+      for (final image in images) {
+        if (behind.contains(image.name)) {
+          (uses[image.name] ??= []).add("The background of the app");
+        }
+        if (bio.contains(image.name)) {
+          (uses[image.name] ??= []).add("Your bio");
         }
       }
       // They may look at the other ones by now.
@@ -221,7 +235,7 @@ class _ImagesState extends State<ImagesPage> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    floatingActionButton: FloatingButton(
       tooltip: "To your ${_collection.name}",
       onPressed: _uploading ? null : _upload,
       icon: _uploading
@@ -230,7 +244,7 @@ class _ImagesState extends State<ImagesPage> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.upload),
-      label: Text(_uploading ? "Uploading…" : "Upload"),
+      label: _uploading ? "Uploading…" : "Upload",
     ),
     body: BesideCamera(
       child: widget.picking != null
@@ -239,16 +253,14 @@ class _ImagesState extends State<ImagesPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(8),
-                  child: SegmentedButton<ImageCollection>(
-                    segments: [
+                  child: Chooser<ImageCollection>(
+                    choices: [
                       for (final c in ImageCollection.values)
-                        ButtonSegment(value: c, label: Text(c.title)),
+                        Choice(c, c.title),
                     ],
-                    selected: {_collection},
+                    chosen: _collection,
                     // What is uploaded goes to the one that is shown.
-                    onSelectionChanged: _uploading
-                        ? null
-                        : (chosen) => _switchTo(chosen.single),
+                    onChanged: _uploading ? null : _switchTo,
                   ),
                 ),
                 Expanded(child: _body()),

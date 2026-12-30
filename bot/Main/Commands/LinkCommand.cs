@@ -82,16 +82,39 @@ public class LinkCommandModule : ApplicationCommandModule<ApplicationCommandCont
         return text;
     });
 
+    [SlashCommand("systemtag", "Set the system tag, which goes after the names of your alters",
+        IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
+        Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
+    public Task SystemTag(
+        [SlashCommandParameter(Description = "The new tag: words, emojis, or anything else", MaxLength = DiscordText.MaxTag)] string? tag = null,
+        [SlashCommandParameter(Description = "Whether it is shown. A tag that is turned off is kept")] bool? shown = null)
+        => Replies.Private(Context.Interaction, async () =>
+    {
+        tag = tag?.Trim();
+        if (tag is { Length: > DiscordText.MaxTag }) return $"A system tag can have at most {DiscordText.MaxTag} characters, and most emojis count as two or more.";
+        if (tag != null && DiscordText.HasServerEmoji(tag)) return "Discord doesn't show the emojis of servers in names. The usual emojis work.";
+        var user = Context.User.Id;
+        // Whoever sets a tag wants to see it.
+        var now = await BotServices.Current.Api.ChangeNames(DataStore.ServerFor(user, Context.Interaction.GuildId), user, tag, shown ?? (string.IsNullOrEmpty(tag) ? null : true));
+        BotServices.Current.Links.Invalidate(user);
+
+        if (string.IsNullOrEmpty(now.Tag)) return "You have no system tag. Set one with the `tag` option, or in the Switchboard App.";
+        var example = DiscordText.Escape(DiscordText.WebhookName("Name", now.ShowPronouns ? "pronouns" : null, now.Tag));
+        return now.TagOn
+            ? $"Your alters are shown like this: {example}"
+            : $"Your system tag is {DiscordText.Escape(now.Tag)}, and it is turned off. Use the `shown` option to turn it on.";
+    });
+
     [SlashCommand("connect", "Show who is fronting on your Discord profile",
         IntegrationTypes = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall],
         Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel, InteractionContextType.DMChannel])]
     public Task Connect() => Replies.Private(Context.Interaction, () => Task.FromResult(BotServices.Current.Web is { } web
         ? new Reply("Discord can show who is fronting as a connection on your profile, in servers where you have a role that is linked to this bot. Everybody who can see your profile there can see it.\n\n" +
-            "1. Open the link below and allow it.\n" +
+            "1. Open the link below and allow it. It is only for you, and works for ten minutes.\n" +
             "2. In the server, open the menu at its name, choose **Linked Roles**, and get the role.\n\n" +
             "If the server has no such role, somebody who can manage roles there can make one: **Server Settings → Roles**, choose or create a role, then **Links → Add requirement**, and choose this bot.")
         {
-            Components = [new ActionRowProperties([new LinkButtonProperties(web.ConnectUrl, "Connect")])]
+            Components = [new ActionRowProperties([new LinkButtonProperties(web.LinkFor(Context.User.Id, DataStore.ServerFor(Context.User.Id, Context.Interaction.GuildId)), "Connect")])]
         }
         : NoConnections));
 
@@ -155,6 +178,6 @@ public class LinkModal : ComponentInteractionModule<ModalInteractionContext>
         }
         BotServices.Current.Links.Invalidate(user);
         return $"Success, your Discord account has been linked to the Switchboard account **{DiscordText.Escape(account.Username)}**.\n\n" +
-            "Use `/proxymode` to choose which messages are proxied, and `/connect` to show who is fronting on your profile.";
+            "Use `/proxymode` to choose which messages are proxied, `/systemtag` to add something to the names of all your alters, and `/connect` to show who is fronting on your profile.";
     });
 }

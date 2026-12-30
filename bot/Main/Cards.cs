@@ -48,12 +48,13 @@ static class Cards
     /// A message as an alter, for places without webhooks.
     /// </summary>
     /// <param name="alter">Who it is from.</param>
+    /// <param name="name">What they are called there.</param>
     /// <param name="text">What they say.</param>
     /// <param name="avatar">The address of their avatar, which can be a file of the message.</param>
     /// <param name="image">The same for a picture that they send.</param>
-    public static EmbedProperties Message(AlterCard alter, string text, string? avatar, string? image) => new()
+    public static EmbedProperties Message(AlterCard alter, string name, string text, string? avatar, string? image) => new()
     {
-        Author = new() { Name = DiscordText.Truncate(string.IsNullOrWhiteSpace(alter.DisplayName) ? "Unnamed" : alter.DisplayName, 256) },
+        Author = new() { Name = name },
         // The icon next to the name would be tiny.
         Thumbnail = avatar != null ? new(avatar) : null,
         Description = text,

@@ -1,3 +1,4 @@
+using LibSwitchboard.Proxying;
 using Newtonsoft.Json;
 
 namespace LibSwitchboard.Packets;
@@ -47,7 +48,25 @@ public record LinkedUser(
     [property: JsonProperty("proxy_mode")] string ProxyMode,
     [property: JsonProperty("fronting")] IReadOnlyList<AlterCard>? Fronting,
     // The ID of the alter who was proxied last. Null if nobody was, or the server is too old to say.
-    [property: JsonProperty("last")] string? Last = null);
+    [property: JsonProperty("last")] string? Last = null,
+    // What goes after every name. Empty if there is none, or it is turned off.
+    [property: JsonProperty("tag")] string? Tag = null,
+    [property: JsonProperty("show_pronouns")] bool ShowPronouns = false)
+{
+    /// <summary>The name for a webhook, such as "Tara (She/they) tag".</summary>
+    public string WebhookName(AlterCard alter) => DiscordText.WebhookName(alter.DisplayName, PronounsOf(alter), Tag);
+
+    /// <summary>The same for a card, which can be longer.</summary>
+    public string CardName(AlterCard alter) => DiscordText.FullName(alter.DisplayName, PronounsOf(alter), Tag, 256);
+
+    private string? PronounsOf(AlterCard alter) => ShowPronouns ? alter.Pronouns : null;
+}
+
+/// <summary>What is added to names. The tag is kept while it is turned off.</summary>
+public record NameSettings(
+    [property: JsonProperty("tag")] string? Tag,
+    [property: JsonProperty("tag_on")] bool TagOn,
+    [property: JsonProperty("show_pronouns")] bool ShowPronouns);
 
 public record FrontChanges(
     [property: JsonProperty("now")] long Now,

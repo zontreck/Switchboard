@@ -49,7 +49,9 @@ On the CDN there must be the collections `avatars` and `images`, the latter for 
 
 # Notifications
 
-Phones hear of what Astara Studios announces in Atlantis. Every five minutes the server asks for new notices at `/notices/all`, which are those to everyone and about any published product, and at `/notices?product=switchboard`, which also has those about Switchboard while it isn't published there. One that is in both is sent once. In the app, under Settings, Notifications, people choose whether they want those about Switchboard, and all the others.
+Phones hear of what Astara Studios announces in Atlantis. Every five minutes the server asks for new notices at `/notices/all`, which are those to everyone and about any published product, and at `/notices?product=switchboard`, which also has those about Switchboard while it isn't published there. One that is in both is sent once. In the app, under Settings, Notifications, people choose whether they want updates, which are the notices of that kind, and alerts, which are all others.
+
+They also hear of friend requests, and of front changes of friends if both sides turned that on. A front has to be left alone for a minute first.
 
 Notices from before the first start aren't sent, nor any that are over or older than a day. Links to Patreon and Ko-fi are left out, as the app stores don't allow them. Without the settings below, everything else works, and phones aren't asked for permission.
 

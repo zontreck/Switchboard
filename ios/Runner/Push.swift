@@ -2,7 +2,7 @@ import Flutter
 import UIKit
 import UserNotifications
 
-/// Notifications about what Astara Studios announces, for lib/push.dart.
+/// Notifications of friends, and of what Astara Studios announces, for lib/push.dart.
 final class Push: NSObject, UNUserNotificationCenterDelegate {
   static let shared = Push()
 

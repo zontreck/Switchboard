@@ -52,16 +52,28 @@ class ExportImage {
 ///     app       the version that made it
 ///     cdn       where the images were
 ///     user      {id, name}
+///     background  what is behind the app, as in `background.dart` of the
+///               server. It is only there if one was chosen
+///     bio       what they wrote about their system, if they did
 ///     fields    [{id, name, type, order}]
-///     alters    [{id, name, avatar, banner, subid, parent, flags, proxy_name,
-///                 proxies, fields: {field ID: {type, data}}}]
+///     alters    [{id, name, avatar, banner, background, subid, parent, flags,
+///                 proxy_name, proxies, fields: {field ID: {type, data}}}]
 ///     fronting  [{alter, start, end}], where an end of 0 is still in front
-///     folders   [{id, name, color, desc, parent, alters}]
-///     tags      [{id, name, color, alters}]
+///     folders   [{id, name, color, desc, parent, counted, alters}]
+///     tags      [{id, name, color, counted, alters}], where counted is only
+///               there if it was chosen. Empty in new files: these are folders
+///               at the top now
+///     groups    [{id, kind, name, all: {permission: allowed},
+///                 alters: {alter ID: {permission: allowed}}}], the permission
+///               groups. Early files don't have them, nor friends
+///     friends   [{id, name, groups: [group ID]}], the first being the most
+///               important
+///     discord   {tag, tag_on, show_pronouns}, which isn't in early files
 ///     images    [{collection, name, url, data}], where data is base64, and is
 ///               only there if the person wanted the images in the file
 ///
-/// An avatar or banner is an address, or empty. In early files, it can also be
+/// An avatar or banner is an address, or empty, and so is the image of a
+/// background. In early files, it can also be
 /// the name of one of the images.
 ///
 /// Lists are in the order that the person gave them. Add to this, but don't
@@ -145,6 +157,12 @@ class SwitchboardFormat {
     for (final kind in ["fields", "alters", "fronting", "folders", "tags"]) {
       (f.data[kind] as List).cast<Map<String, dynamic>>().every((_) => true);
     }
+    for (final kind in ["groups", "friends"]) {
+      (f.data[kind] as List?)?.cast<Map<String, dynamic>>().every((_) => true);
+    }
+    f.data['discord'] as Map<String, dynamic>?;
+    f.data['background'] as Map<String, dynamic>?;
+    f.data['bio'] as String?;
   }
 
   Uint8List toJson() => JsonUtf8Encoder().convert({
@@ -211,6 +229,14 @@ class _Bytes extends ByteArrayTag {
     ..writeInt(bytes.length)
     ..writeBytes(bytes);
 }
+
+/// What is kept as it is, under these names.
+const _kept = [
+  ("Groups", "groups"),
+  ("Friends", "friends"),
+  ("Background", "background"),
+  ("Bio", "bio"),
+];
 
 class _NbtWriter {
   final SwitchboardFormat format;
@@ -300,6 +326,7 @@ class _NbtWriter {
     "Color": _textOrNone(g['color']),
     "Description": _textOrNone(g['desc'] ?? ""),
     "Parent": _place(_folders, g['parent']),
+    "Counted": g['counted'] == null ? null : _value(g['counted']),
     "Alters": IntArrayTag.valueOf([
       for (final a in g['alters'] as List) ?_alters[a],
     ]),
@@ -353,6 +380,9 @@ class _NbtWriter {
             "Name": _text(a['name']),
             "Avatar": _image(a['avatar']),
             "Banner": _image(a['banner']),
+            "Background": a['background'] == null
+                ? null
+                : _value(a['background']),
             "SubId": _intOrNone(a['subid']),
             "Parent": _place(_alters, a['parent']),
             "Flags": _intOrNone(a['flags']),
@@ -371,6 +401,16 @@ class _NbtWriter {
       "Fronting": _fronting(),
       "Folders": _list([for (final f in data['folders'] as List) _group(f)]),
       "Tags": _list([for (final t in data['tags'] as List) _group(t)]),
+      for (final (name, kind) in _kept)
+        name: data[kind] == null ? null : _value(data[kind]),
+      "Discord": switch (data['discord']) {
+        null => null,
+        final discord => _compound({
+          "Tag": _textOrNone(discord['tag']),
+          "TagOn": _value(discord['tag_on']),
+          "ShowPronouns": _value(discord['show_pronouns']),
+        }),
+      },
       "Images": _list([
         for (final i in format.images)
           _compound({
@@ -499,6 +539,7 @@ class _NbtReader {
       "id": idOf(g),
       "name": _text(g["Name"]),
       "color": _text(g["Color"]),
+      "counted": ?_plain(g["Counted"]),
       "alters": [for (final a in _array(g["Alters"])) alters[a]],
     };
 
@@ -531,6 +572,7 @@ class _NbtReader {
             "name": _text(a["Name"]),
             "avatar": _image(a["Avatar"], cdn, userID),
             "banner": _image(a["Banner"], cdn, userID),
+            if (a["Background"] case final tag?) "background": _plain(tag),
             "subid": _int(a["SubId"]),
             "parent": at(alters, a["Parent"]),
             "flags": _int(a["Flags"]),
@@ -559,6 +601,14 @@ class _NbtReader {
           },
       ],
       "tags": [for (final t in all("Tags")) group(t)],
+      for (final (name, kind) in _kept)
+        if (root[name] case final tag?) kind: _plain(tag),
+      if (root["Discord"] case final CompoundTag discord)
+        "discord": {
+          "tag": _text(discord["Tag"]),
+          "tag_on": _plain(discord["TagOn"]) as bool,
+          "show_pronouns": _plain(discord["ShowPronouns"]) as bool,
+        },
     }, images);
   }
 }

@@ -4,6 +4,7 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/users.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 const _access = {
@@ -107,10 +108,10 @@ class _TokensState extends State<TokensPage> {
   @override
   Widget build(BuildContext context) => SimplePage(
     title: "Access tokens",
-    floatingActionButton: FloatingActionButton.extended(
+    floatingActionButton: FloatingButton(
       onPressed: _add,
       icon: const Icon(Icons.add),
-      label: const Text("New token"),
+      label: "New token",
     ),
     children: [
       const Text(

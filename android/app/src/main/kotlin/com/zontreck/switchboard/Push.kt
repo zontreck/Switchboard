@@ -19,9 +19,10 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
 
-/** Notifications about what Astara Studios announces, for lib/push.dart. */
+/** Notifications of friends, and of what Astara Studios announces, for lib/push.dart. */
 object Push {
-    private const val CHANNEL = "notices"
+    private const val NOTICES = "notices"
+    private const val FRIENDS = "friends"
     private const val SETTINGS = "firebase"
 
     /**
@@ -63,7 +64,7 @@ object Push {
     }
 
     /** A tap opens its web page, or just the app if it has none. */
-    fun show(context: Context, title: String, body: String, notice: Int, link: String?) {
+    fun show(context: Context, title: String, body: String, notice: Int, link: String?, friends: Boolean) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -75,12 +76,18 @@ object Push {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val manager = NotificationManagerCompat.from(context)
+        // The phone's settings can turn off each of these.
+        val channel = if (friends) FRIENDS else NOTICES
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Announcements", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(
+                    channel,
+                    if (friends) "Friends" else "Announcements",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
             )
         }
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF4E4695.toInt())
             .setContentTitle(title)
@@ -111,7 +118,8 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val title = message.data["title"] ?: return
         val notice = message.data["notice"]?.toIntOrNull() ?: return
-        Push.show(this, title, message.data["body"] ?: "", notice, message.data["link"])
+        val friends = message.data["about"] == "friends"
+        Push.show(this, title, message.data["body"] ?: "", notice, message.data["link"], friends)
     }
 
     // The app sends the token to the server each time it starts.

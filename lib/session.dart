@@ -26,8 +26,20 @@ Future<void> openAccount() async {
     });
   }
   MemoryState.A.currentUser = reply.data!;
-  unawaited(Atlantis.A.checkEmployee());
+  MemoryState.A.background.value = reply.data!.background;
+  unawaited(Atlantis.A.checkAccount());
   unawaited(Push.A.signUp());
+}
+
+/// For when the background may have changed on the server, as by an import.
+Future<void> readBackground() async {
+  try {
+    if ((await NetworkInterface.getUser("")).data case final user?) {
+      MemoryState.A.background.value = user.background;
+    }
+  } catch (e) {
+    print("The background isn't known: $e");
+  }
 }
 
 /// Forgets everything about the person, and shows the login page.
@@ -40,6 +52,7 @@ Future<void> leaveAccount() async {
 void _forget() {
   unawaited(Push.A.signOff());
   MemoryState.A.currentUser.ID = UUID.ZERO;
+  MemoryState.A.background.value = null;
   NetworkCaches.registry.clear();
   flushImageCaches();
   navigatorKey.currentState?.pushNamedAndRemoveUntil("/login", (_) => false);

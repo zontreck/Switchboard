@@ -3,6 +3,9 @@ import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/globalHelpers.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
+/// Where to report bugs and ask for features.
+const String BUGVAULT_URL = "https://bugvault.zontreck.com";
+
 /// What every page of the website has around it: the menu at the side, or, on
 /// phones, behind a button, with the policies at the bottom.
 class SBWebPage extends StatelessWidget {
@@ -156,6 +159,15 @@ class SBWebBar extends StatelessWidget {
                     title: Text("About Us", style: sidebarStyleReg),
                     onTap: () {
                       Navigator.pushNamed(context, "/about");
+                    },
+                  ),
+                  ListTile(
+                    title: Text(
+                      "Report Bugs & Request Features",
+                      style: sidebarStyleReg,
+                    ),
+                    onTap: () {
+                      launchUrlString(BUGVAULT_URL);
                     },
                   ),
                   ListTile(

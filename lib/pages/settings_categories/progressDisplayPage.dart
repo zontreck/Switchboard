@@ -933,7 +933,7 @@ class _mfldr extends State<MigrateFolders> {
                   style: TextStyle(fontSize: 22),
                 ),
               Text(
-                "Your tags / folders are now being created and uploaded...\n\n> Switchboard refers to Tags a bit differently than others did. We refer to them as Folders. They currently are experimental, and function more like a filesystem than a tag. The feature can be revised and changed later.",
+                "Your folders are now being created...",
                 style: TextStyle(fontSize: 22),
               ),
 

@@ -129,8 +129,18 @@ public class BotTests
 
         world = await FakeWorld.Start(botPermissions: 0x400);
         world.Write("A:hi");
-        await world.Discord.WaitFor("POST", "/channels/777/messages");
+        var told = (string?)(await world.Discord.WaitFor("POST", "/channels/777/messages")).Json["content"];
         Assert.DoesNotContain(world.Discord.Requests, r => r.Method == "DELETE" || r.Path.Contains("webhooks"));
+        Assert.Contains("I don't have Manage Webhooks and Manage Messages there", told);
+        Assert.Contains($"permissions=536880128&guild_id={FakeWorld.Guild}", told);
+
+        // The server allows it, but not the channel. Adding the bot again wouldn't help.
+        world = await FakeWorld.Start(botPermissions: 0x20002400, channelDenies: 0x2000);
+        world.Write("A:hi");
+        told = (string?)(await world.Discord.WaitFor("POST", "/channels/777/messages")).Json["content"];
+        Assert.Contains("I don't have Manage Messages there", told);
+        Assert.Contains("Edit Channel", told);
+        Assert.DoesNotContain("oauth2", told);
     }
 
     [Fact]
@@ -178,6 +188,35 @@ public class BotTests
         Assert.Equal("front", (await world.Api.WaitFor("PATCH", "/discord")).Json["proxy_mode"]);
         world.Command("unlink");
         Assert.Equal(FakeWorld.Author.ToString(), (await world.Api.WaitFor("DELETE", "/discord")).Json["discord_id"]);
+    }
+
+    [Fact]
+    public async Task Names_have_the_pronouns_and_the_system_tag()
+    {
+        var world = await FakeWorld.Start();
+        world.Command("systemtag", [new { name = "tag", type = 3, value = "🦊 pack" }]);
+        Assert.Contains("Name 🦊 pack", (string?)(await world.Discord.WaitFor("PATCH", "/itoken")).Json["content"]);
+        var change = (await world.Api.WaitFor("PATCH", "/discord/settings")).Json;
+        Assert.Equal((FakeWorld.Author.ToString(), true), ((string?)change["discord_id"], (bool?)change["tag_on"]));
+
+        world.Write("A: hi");
+        Assert.Equal("Ann 🦊 pack", (await world.Discord.WaitFor("POST", "/wtoken")).Json["username"]);
+
+        world = await FakeWorld.Start();
+        (world.Tag, world.ShowPronouns) = ("🦊 pack", true);
+        world.Command("proxy", [new { name = "message", type = 3, value = "hi" }, new { name = "alter", type = 3, value = FakeWorld.Ann }]);
+        Assert.Equal("Ann (she/her) 🦊 pack", (await world.Discord.WaitFor("PATCH", "/itoken")).Json.SelectToken("embeds[0].author.name"));
+
+        world = await FakeWorld.Start();
+        world.Tag = "old";
+        world.Command("systemtag", [new { name = "shown", type = 5, value = false }]);
+        Assert.Contains("turned off", (string?)(await world.Discord.WaitFor("PATCH", "/itoken")).Json["content"]);
+        Assert.Null((await world.Api.WaitFor("PATCH", "/discord/settings")).Json["tag"]);
+
+        world = await FakeWorld.Start();
+        world.Command("systemtag", [new { name = "tag", type = 3, value = "<:fox:123456789012345678>" }]);
+        Assert.Contains("emojis of servers", (string?)(await world.Discord.WaitFor("PATCH", "/itoken")).Json["content"]);
+        Assert.DoesNotContain(world.Api.Requests, r => r.Path == "/discord/settings");
     }
 
     [Fact]

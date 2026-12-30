@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 
 const _modes = {
@@ -29,6 +30,7 @@ class DiscordPage extends StatefulWidget {
 class _DiscordState extends State<DiscordPage> {
   final _code = TextEditingController();
   List<DiscordLink>? _links;
+  DiscordSettings? _settings;
   String? _error;
   bool _busy = false;
 
@@ -47,6 +49,11 @@ class _DiscordState extends State<DiscordPage> {
   Future<void> _load() async {
     try {
       _links = await NetworkInterface.getDiscordLinks();
+      try {
+        _settings = await NetworkInterface.getDiscordSettings();
+      } on NoDiscordSettings {
+        _settings = null; // Everything else still works.
+      }
       _error = null;
     } catch (e) {
       _error = explain(e);
@@ -100,6 +107,18 @@ class _DiscordState extends State<DiscordPage> {
         ),
       );
       await _load();
+    } catch (e) {
+      if (mounted) showMessage(context, explain(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _showPronouns(bool on) async {
+    setState(() => _busy = true);
+    try {
+      _settings = await NetworkInterface.changeDiscordSettings(
+        showPronouns: on,
+      );
     } catch (e) {
       if (mounted) showMessage(context, explain(e));
     }
@@ -171,7 +190,43 @@ class _DiscordState extends State<DiscordPage> {
         )
       else if (_links == null)
         const Center(child: CircularProgressIndicator())
-      else
+      else ...[
+        if (_settings case final settings?)
+          Section(
+            title: "Names",
+            children: [
+              Toggle(
+                secondary: const Icon(Icons.badge),
+                title: const Text("Show pronouns"),
+                subtitle: const Text(
+                  "In parentheses after the name, for alters who have any",
+                ),
+                value: settings.showPronouns,
+                onChanged: _busy ? null : _showPronouns,
+              ),
+              ListTile(
+                leading: const Icon(Icons.sell),
+                title: const Text("System tag"),
+                subtitle: Text(
+                  settings.tag.isEmpty
+                      ? "None"
+                      : settings.tagOn
+                      ? settings.tag
+                      : "${settings.tag} (off)",
+                ),
+                trailing: const Icon(Icons.navigate_next),
+                onTap: () async {
+                  await Navigator.pushNamed(context, "/settings/account/tag");
+                  await _load();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.person),
+                title: Text(settings.example()),
+                subtitle: const Text("How names look on Discord"),
+              ),
+            ],
+          ),
         for (final link in _links!)
           Section(
             title: link.name,
@@ -210,6 +265,7 @@ class _DiscordState extends State<DiscordPage> {
               ),
             ],
           ),
+      ],
     ],
   );
 }

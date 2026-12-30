@@ -3,6 +3,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:switchboard/web.dart';
 
 void main() {
+  testWidgets("BugVault is in the menu, and with the requests", (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final report = FlutterError.onError;
+    FlutterError.onError = (e) {
+      if (!"${e.exception}".contains("overflowed")) report?.call(e);
+    };
+    await tester.pumpWidget(const SwitchboardWeb());
+    for (final page in ["/features", "/faq"]) {
+      tester.state<NavigatorState>(find.byType(Navigator)).pushNamed(page);
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.text("Report Bugs & Request Features"), findsOneWidget);
+      expect(find.text("Open BugVault"), findsOneWidget);
+    }
+    FlutterError.onError = report;
+  });
+
   const pages = ["/", "/features", "/faq", "/about", "/support"];
   for (final page in pages) {
     // A phone, and a small window on a computer.

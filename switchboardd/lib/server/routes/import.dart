@@ -8,7 +8,11 @@ import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/routes/alter.dart';
+import 'package:switchboardd/server/permissions.dart';
+import 'package:switchboardd/server/routes/discord.dart';
+import 'package:switchboardd/server/routes/friends.dart' show maxFriends;
 import 'package:switchboardd/server/routes/organize.dart';
+import 'package:switchboardd/server/routes/user.dart';
 
 /// The newest version of the export format that this server knows.
 const int EXPORT_VERSION = 1;
@@ -55,7 +59,7 @@ class _Field {
 
 class _Alter {
   final String id, name, avatar, banner, proxyName, proxies;
-  final String? parent;
+  final String? parent, background;
   final int subid, flags;
 
   /// By the ID of the field.
@@ -66,6 +70,7 @@ class _Alter {
       name = limitedText(js['name'], maxAlterName, nullable: false)!,
       avatar = imageReference(js['avatar']),
       banner = imageReference(js['banner']),
+      background = backgroundColumn(js['background']),
       proxyName = limitedText(js['proxy_name'], maxProxyName) ?? "",
       proxies = encodeProxies(js['proxies']),
       parent = js['parent'] == null ? null : _id(js['parent']),
@@ -95,6 +100,7 @@ class _Front {
 class _Group {
   final String id, name, color, desc;
   final String? parent;
+  final bool? counted;
   final List<String> alters;
   _Group(Map<String, dynamic> js)
     : id = _id(js['id']),
@@ -102,6 +108,7 @@ class _Group {
       color = groupColor(js['color']),
       desc = groupDescription(js['desc']),
       parent = js['parent'] == null ? null : _id(js['parent']),
+      counted = groupCounted(js['counted']),
       alters = switch (js['alters']) {
         null => const [],
         final List l when l.length <= maxAlters => [for (final a in l) _id(a)],
@@ -111,12 +118,73 @@ class _Group {
   }
 }
 
+/// A permission group. Alters and fields in it go by their IDs in the file.
+class _Rights {
+  final String id, name;
+  final GroupKind kind;
+  final Rules all;
+  final Map<String, Rules> alters;
+  _Rights(Map<String, dynamic> js)
+    : id = _id(js['id']),
+      kind = GroupKind.values.asNameMap()[js['kind']] ?? _bad(),
+      name = permissionGroupName(js['name']),
+      all = readRules<bool>(
+        js['all'],
+        (p) => Permission.ofSystem.contains(p) || _known(p),
+      ),
+      alters = switch (js['alters']) {
+        null => const {},
+        final Map<String, dynamic> alters when alters.length <= maxAlters => {
+          for (final MapEntry(:key, :value) in alters.entries)
+            _id(key): readRules<bool>(value, _known),
+        },
+        _ => _bad(),
+      };
+
+  static bool _known(String p) =>
+      Permission.ofAlters.contains(p) || jsUUID(p) != null;
+}
+
+/// Only who they are and which groups they had: nobody becomes a friend by this.
+class _Friend {
+  final String id, name;
+  final List<String> groups;
+  _Friend(Map<String, dynamic> js)
+    : id = _id(js['id']),
+      name = limitedText(js['name'], 255, nullable: false)!,
+      groups = switch (js['groups']) {
+        null => const [],
+        final List l when l.length <= maxPermissionGroups => [
+          for (final g in l) _id(g),
+        ],
+        _ => _bad(),
+      } {
+    _unique(groups);
+  }
+}
+
 /// An export, checked in full before anything is changed.
 class _Export {
   final List<_Field> fields;
   final List<_Alter> alters;
   final List<_Front> fronting;
-  final List<_Group> folders, tags;
+  final List<_Group> folders;
+
+  /// Older files have them apart. They become folders.
+  final List<_Group> tags;
+
+  /// Behind the app.
+  final String? background;
+
+  /// About the whole system.
+  final String? bio;
+
+  /// Null in files from before these were in them.
+  final DiscordSettings? discord;
+
+  /// The same.
+  final List<_Rights>? rights;
+  final List<_Friend> friends;
 
   _Export(Map<String, dynamic> js)
     : fields = [for (final f in _list(js['fields'], _maxFields)) _Field(f)],
@@ -125,13 +193,39 @@ class _Export {
       folders = _tree([
         for (final f in _list(js['folders'], maxGroups)) _Group(f),
       ]),
-      tags = [for (final t in _list(js['tags'], maxGroups)) _Group(t)] {
+      tags = [for (final t in _list(js['tags'], maxGroups)) _Group(t)],
+      background = backgroundColumn(js['background']),
+      bio = bioColumn(js['bio']),
+      discord = switch (js['discord']) {
+        null => null,
+        final Map<String, dynamic> settings => DiscordSettings.fromJson(
+          settings,
+        ),
+        _ => _bad(),
+      },
+      rights = js['groups'] == null
+          ? null
+          : [
+              for (final g in _list(js['groups'], maxPermissionGroups))
+                _Rights(g),
+            ],
+      friends = [
+        // Those who were imported before can be in it too.
+        for (final f in _list(js['friends'], 2 * maxFriends)) _Friend(f),
+      ] {
     if (js['format'] != "switchboard" || js['version'] is! int) _bad();
     if (js['version'] > EXPORT_VERSION || js['version'] < 1) _bad();
     _unique([for (final f in fields) f.id]);
     _unique([for (final a in alters) a.id]);
     _unique([for (final f in folders) f.id]);
     _unique([for (final t in tags) t.id]);
+    if (tags.any((t) => t.parent != null)) _bad();
+    _unique([for (final f in friends) f.id]);
+    _unique([for (final g in rights ?? const <_Rights>[]) g.id]);
+    _unique([
+      for (final g in rights ?? const <_Rights>[])
+        if (g.kind != GroupKind.custom) g.kind.name,
+    ]);
   }
 
   /// The folders, each after the one it is in.
@@ -233,23 +327,18 @@ class _Importer {
     );
     var alters = await _ids("Alters", "User");
     var fields = await _ids("Fields", "User");
-    final groups = {
-      for (final t in const ["Folders", "Tags"]) t: await _ids(t, "UserID"),
-    };
+    var folders = await _ids("Folders", "UserID");
     final alterAt = _places("alter", [
       for (final a in data.alters) a.id,
     ], alters);
     final fieldAt = _places("field", [
       for (final f in data.fields) f.id,
     ], fields);
-    final groupAt = {
-      "Folders": _places("folder", [
-        for (final f in data.folders) f.id,
-      ], groups["Folders"]!),
-      "Tags": _places("tag", [
-        for (final t in data.tags) t.id,
-      ], groups["Tags"]!),
-    };
+    final folderAt = _places("folder", [
+      for (final f in data.folders) f.id,
+    ], folders);
+    final tagAt = _places("tag", [for (final t in data.tags) t.id], folders);
+    _unique([...folderAt.values, ...tagAt.values]);
 
     if (replace) {
       for (final sql in const [
@@ -257,41 +346,221 @@ class _Importer {
         "DELETE FROM `Alters` WHERE `User` = :user;",
         "DELETE FROM `Fields` WHERE `User` = :user AND `FieldType` >= 0;",
         "DELETE FROM `Folders` WHERE `UserID` = :user;",
-        "DELETE FROM `Tags` WHERE `UserID` = :user;",
       ]) {
         await conn.execute(sql, _user);
       }
       alters = {};
       fields = await _ids("Fields", "User");
-      groups.updateAll((_, _) => {});
+      folders = {};
     }
 
     final newFields = await _fields(fields, fieldAt);
     final newAlters = await _alters(alters, alterAt, fieldAt);
     final newFronts = await _fronting(alterAt);
     final newFolders = await _groups(
-      "Folders",
-      data.folders,
-      groups["Folders"]!,
-      groupAt["Folders"]!,
+      [
+        for (final f in data.folders) (f, folderAt[f.id]!, folderAt[f.parent]),
+        for (final t in data.tags) (t, tagAt[t.id]!, null),
+      ],
+      folders,
       alterAt,
       newAlters,
     );
-    final newTags = await _groups(
-      "Tags",
-      data.tags,
-      groups["Tags"]!,
-      groupAt["Tags"]!,
-      alterAt,
-      newAlters,
+    await _discord();
+    final newOfSystem = {
+      if (await _own("Background", data.background)) Permission.appBackground,
+      if (await _own("Bio", data.bio)) Permission.bio,
+    };
+    final newFriends = await _friends(
+      await _permissions(alterAt, fieldAt, newAlters, newOfSystem),
     );
     return {
       "fields": newFields,
       "alters": newAlters.length,
       "fronting": newFronts,
       "folders": newFolders,
-      "tags": newTags,
+      "friends": newFriends,
     };
+  }
+
+  /// Without [replace], this only gives a tag to who has none, and doesn't
+  /// change what they have chosen already.
+  Future<void> _discord() async {
+    final settings = data.discord;
+    if (settings == null) return;
+    await conn.execute(
+      "INSERT INTO `DiscordSettings` (`User`, `Tag`, `TagOn`, `ShowPronouns`) VALUES (:user, :tag, :on, :pronouns) "
+      "ON DUPLICATE KEY UPDATE "
+      // In this order, as the second sees what the first did.
+      "${replace ? "`TagOn` = VALUES(`TagOn`), `Tag` = VALUES(`Tag`), `ShowPronouns` = VALUES(`ShowPronouns`)" : "`TagOn` = IF(`Tag` = '', VALUES(`TagOn`), `TagOn`), `Tag` = IF(`Tag` = '', VALUES(`Tag`), `Tag`)"};",
+      {..._user, ...settings.values},
+    );
+  }
+
+  /// Puts [value] into a [column] of the account. Without [replace], only for
+  /// who has none. Answers whether it is the one of the file now.
+  Future<bool> _own(String column, String? value) async {
+    if (!replace && value == null) return false;
+    final res = await conn.execute(
+      "UPDATE `users` SET `$column` = :value WHERE `ID` = :user"
+      "${replace ? "" : " AND `$column` IS NULL"};",
+      {..._user, "value": value},
+    );
+    return res.affectedRows > BigInt.zero;
+  }
+
+  /// Answers with where the groups of the file are now.
+  ///
+  /// Nobody may see more by this than either the file or the groups that are
+  /// here would show them. So without [replace], groups stay as they are, but
+  /// new alters are shown and hidden in them just as in the file, and
+  /// [newOfSystem] is hidden by those that hide it in the file.
+  Future<Map<String, String>> _permissions(
+    Map<String, String> alterAt,
+    Map<String, String> fieldAt,
+    Set<String> newAlters,
+    Set<String> newOfSystem,
+  ) async {
+    final file = data.rights;
+    if (file == null) return const {};
+    final present = await permissionGroups(conn, user, lock: true);
+    final own = {for (final g in present) g.id};
+    final at = _places("permissions", [
+      for (final g in file)
+        if (g.kind == GroupKind.custom) g.id,
+    ], own);
+    Rules moved(Rules rules) => {
+      for (final MapEntry(:key, :value) in rules.entries)
+        if (jsUUID(key) == null)
+          key: value
+        else if (fieldAt[key] case final field?)
+          field: value,
+    };
+    Map<String, Rules> single(_Rights g) => {
+      for (final MapEntry(:key, :value) in g.alters.entries)
+        if (alterAt[key] case final alter?) alter: moved(value),
+    };
+
+    if (replace) {
+      await conn.execute(
+        "DELETE FROM `PermissionGroups` WHERE `User` = :user AND `Kind` = 0;",
+        _user,
+      );
+    }
+    var count = replace ? file.length : present.length;
+    for (final (i, g) in file.indexed) {
+      final builtIn = present
+          .where((p) => p.kind == g.kind && p.kind != GroupKind.custom)
+          .firstOrNull;
+      final id = at[g.id] ??= builtIn!.id;
+      final here = replace
+          ? null
+          : builtIn ?? present.where((p) => p.id == id).firstOrNull;
+      if (here == null) {
+        if (builtIn == null && !replace) count++;
+        await savePermissionGroup(
+          conn,
+          user,
+          PermissionGroup(
+            id: id,
+            kind: g.kind,
+            name: builtIn?.name ?? g.name,
+            all: moved(g.all),
+            alters: single(g),
+          ),
+          i,
+        );
+        continue;
+      }
+      final all = moved(g.all), alters = single(g);
+      for (final p in newOfSystem) {
+        if (all[p] != true) here.all.remove(p);
+      }
+      for (final alter in newAlters) {
+        final wanted = {...all, ...?alters[alter]};
+        for (final p in {...wanted.keys, ...here.all.keys}) {
+          if (Permission.ofSystem.contains(p) || wanted[p] == here.all[p]) {
+            continue;
+          }
+          (here.alters[alter] ??= {})[p] = wanted[p] ?? false;
+        }
+      }
+      await savePermissionGroup(conn, user, here, 0);
+    }
+    if (count > maxPermissionGroups) {
+      throw RequestError(ServerErrorCodes.error_too_many);
+    }
+
+    if (replace) {
+      // Whoever had a group that is gone could see more without it.
+      final left = {for (final g in await permissionGroups(conn, user)) g.id};
+      final friends = await conn.execute(
+        "SELECT `Friend`, `Groups` FROM `Friends` WHERE `User` = :user FOR UPDATE;",
+        _user,
+      );
+      for (final f in friends.rows) {
+        final had = groupList(f.colByName('Groups')).where(own.contains);
+        if (had.every(left.contains)) continue;
+        await conn.execute(
+          "UPDATE `Friends` SET `Groups` = '[]' WHERE `User` = :user AND `Friend` = :friend;",
+          {..._user, "friend": dbString(f.colByName('Friend'))},
+        );
+      }
+    }
+    return at;
+  }
+
+  /// Keeps those of the file who aren't friends, to be asked by hand. Those who
+  /// are get their groups back with [replace].
+  Future<int> _friends(Map<String, String> groupAt) async {
+    var added = 0;
+    if (replace && data.rights != null) {
+      await conn.execute(
+        "DELETE FROM `ImportedFriends` WHERE `User` = :user;",
+        _user,
+      );
+    }
+    for (final f in data.friends) {
+      final moved = await conn.execute(
+        "SELECT `NewID` FROM `MovedAccounts` WHERE `OldID` = :id AND `NewID` <> '';",
+        {"id": f.id},
+      );
+      final id = moved.rows.isEmpty
+          ? f.id
+          : dbString(moved.rows.first.colByName('NewID'));
+      if (id == user.toString()) continue;
+      final values = {
+        ..._user,
+        "friend": id,
+        "groups": json.encode([for (final g in f.groups) ?groupAt[g]]),
+      };
+      final known = await conn.execute(
+        "SELECT 1 FROM `Friends` WHERE `User` = :user AND `Friend` = :friend;",
+        {..._user, "friend": id},
+      );
+      if (known.rows.isNotEmpty) {
+        if (replace && data.rights != null) {
+          await conn.execute(
+            "UPDATE `Friends` SET `Groups` = :groups WHERE `User` = :user AND `Friend` = :friend;",
+            values,
+          );
+        }
+        continue;
+      }
+      final res = await conn.execute(
+        "INSERT IGNORE INTO `ImportedFriends` (`User`, `Friend`, `Name`, `Groups`) VALUES (:user, :friend, :name, :groups);",
+        {...values, "name": f.name},
+      );
+      added += res.affectedRows.toInt();
+    }
+    final all = await conn.execute(
+      "SELECT COUNT(*) AS c FROM `ImportedFriends` WHERE `User` = :user;",
+      _user,
+    );
+    if (dbInt(all.rows.first.colByName('c')) > 2 * maxFriends) {
+      throw RequestError(ServerErrorCodes.error_too_many);
+    }
+    return added;
   }
 
   /// Also corrects [at] for those that are there under another ID.
@@ -381,6 +650,7 @@ class _Importer {
           "Name",
           "Avatar",
           "Banner",
+          "Background",
           "Fields",
           "SubID",
           "ParentID",
@@ -396,6 +666,7 @@ class _Importer {
             a.name,
             a.avatar,
             a.banner,
+            a.background,
             fields,
             a.subid,
             a.parent == a.id ? null : at[a.parent],
@@ -444,37 +715,33 @@ class _Importer {
     return rows.length;
   }
 
+  /// Each folder with its place, and that of the folder above.
   Future<int> _groups(
-    String table,
-    List<_Group> groups,
+    List<(_Group, String, String?)> groups,
     Set<String> own,
-    Map<String, String> at,
     Map<String, String> alterAt,
     Set<String> newAlters,
   ) async {
-    final isFolder = table == "Folders";
-    final next = await _next(table, "UserID");
+    final next = await _next("Folders", "UserID");
     final now = TimeUtils.getUnixTimestamp();
     final members = <List<dynamic>>[];
     var added = 0;
-    for (final g in groups) {
-      final id = at[g.id]!;
+    for (final (g, id, parent) in groups) {
       final isNew = !own.contains(id);
       if (isNew) {
         await _insert(
-          table,
-          [
+          "Folders",
+          const [
             "ID",
             "UserID",
             "Name",
             "Color",
             "SortOrder",
-            if (isFolder) ...const [
-              "ParentFolder",
-              "Created",
-              "Modified",
-              "Description",
-            ],
+            "Counted",
+            "ParentFolder",
+            "Created",
+            "Modified",
+            "Description",
           ],
           [
             [
@@ -483,7 +750,14 @@ class _Importer {
               g.name,
               g.color,
               next + added,
-              if (isFolder) ...[at[g.parent], now, now, g.desc],
+              switch (g.counted) {
+                null => null,
+                final counted => counted ? 1 : 0,
+              },
+              parent,
+              now,
+              now,
+              g.desc,
             ],
           ],
         );
@@ -498,8 +772,8 @@ class _Importer {
     if (own.length + added > maxGroups) {
       throw RequestError(ServerErrorCodes.error_too_many);
     }
-    await _insert(isFolder ? "AlterFolders" : "AlterTags", [
-      isFolder ? "FolderID" : "TagID",
+    await _insert("AlterFolders", const [
+      "FolderID",
       "AlterID",
       "SortOrder",
     ], members);
@@ -510,7 +784,7 @@ class _Importer {
 /// POST /import {mode, data}: puts an export of the app into the account.
 ///
 /// `mode` is `merge`, which only adds what isn't there, or `replace`, which
-/// deletes the alters, front history, fields, folders and tags first. It all
+/// deletes the alters, front history, fields and folders first. It all
 /// happens, or none of it. Images are on the CDN, where the app puts them.
 Future<void> handleImport(RequestContext ctx) async {
   final auth = ctx.requireLogin();
@@ -527,6 +801,6 @@ Future<void> handleImport(RequestContext ctx) async {
   final added = await ctx.pool.transactional(
     (conn) => _Importer(conn, auth.id, replace, data).run(),
   );
-  await touchFront(ctx.pool, auth.id);
+  await touchFront(ctx.pool, auth.id, quiet: true);
   ctx.sendData(added);
 }

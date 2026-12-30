@@ -2,15 +2,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:switchboard/dart/storage.dart';
 
-/// Signs this phone up for notifications while somebody is signed in. What is
-/// announced in Atlantis comes with them, by way of the Switchboard server. The
-/// native side is Push.swift and Push.kt.
+/// Signs this phone up for notifications while somebody is signed in. They tell
+/// of friends, and of what is announced in Atlantis, and come from the
+/// Switchboard server. The native side is Push.swift and Push.kt.
 class Push {
   static Push A = Push();
 
   static const _channel = MethodChannel("switchboard/push");
 
-  /// Computers have Atlantis itself, which shows the same.
+  /// Computers have Atlantis itself, which shows what is announced.
   static bool get isPhone =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||

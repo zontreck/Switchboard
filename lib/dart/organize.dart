@@ -6,7 +6,8 @@ import 'package:switchboardd/payloads.dart';
 /// Goes up whenever something about the system may have changed.
 final ValueNotifier<int> systemChanged = ValueNotifier(0);
 
-/// Folders nest, tags don't. An alter can be in any number of either.
+/// Where a folder is on the server. Servers from before 0.4.3 have some apart, as
+/// tags, which can't be inside of others. Nobody sees a difference.
 enum GroupKind { folder, tag }
 
 class AlterGroup {
@@ -19,6 +20,10 @@ class AlterGroup {
   final String desc;
   final String? parent;
   final int order;
+
+  /// Whether the alters in it are in the count that others see. Null is as in
+  /// the folder above.
+  final bool? counted;
   final List<String> alters;
 
   AlterGroup({
@@ -29,6 +34,7 @@ class AlterGroup {
     this.desc = "",
     this.parent,
     this.order = 0,
+    this.counted,
     this.alters = const [],
   });
 
@@ -41,45 +47,36 @@ class AlterGroup {
         desc: js['desc'] ?? "",
         parent: js['parent'],
         order: js['order'] ?? 0,
+        counted: js['counted'],
         alters: [for (final a in js['alters'] as List) "$a"],
       );
 
   /// Whether every word of [query] is in the name, or in [inside], the names of
-  /// the folders that it is in. `#word` only finds tags.
+  /// the folders that it is in. `#word` is as good as `word`.
   bool matches(String query, [String inside = ""]) {
     final text = "$name\n$inside".toLowerCase();
     return query
         .toLowerCase()
         .split(RegExp(r'\s+'))
-        .every(
-          (w) => w.startsWith("#")
-              ? kind == GroupKind.tag && text.contains(w.substring(1))
-              : text.contains(w),
-        );
+        .every((w) => text.contains(w.startsWith("#") ? w.substring(1) : w));
   }
 }
 
 class Organization {
   final List<AlterGroup> folders;
-  final List<AlterGroup> tags;
 
-  Organization({this.folders = const [], this.tags = const []});
+  Organization({this.folders = const []});
 
   factory Organization.fromJson(Map<String, dynamic> js) => Organization(
     folders: [
       for (final f in js['folders'] as List)
         AlterGroup.fromJson(GroupKind.folder, f),
-    ],
-    tags: [
-      for (final t in js['tags'] as List) AlterGroup.fromJson(GroupKind.tag, t),
+      for (final t in js['tags'] as List? ?? const [])
+        AlterGroup.fromJson(GroupKind.tag, t),
     ],
   );
 
-  List<AlterGroup> of(GroupKind kind) =>
-      kind == GroupKind.folder ? folders : tags;
-
-  AlterGroup? find(String? id) =>
-      [...folders, ...tags].where((g) => g.id == id).firstOrNull;
+  AlterGroup? find(String? id) => folders.where((g) => g.id == id).firstOrNull;
 
   /// The folders in tree order, with how deep each is. Folders that can't be
   /// reached from the top, which only old data could have, are put there.
@@ -103,13 +100,11 @@ class Organization {
     return result;
   }
 
-  /// What is right inside of [group], or at the top: folders, and there the
-  /// tags too.
+  /// What is right inside of [group], or at the top: folders.
   List<AlterGroup> inside(String? group) => group == null
       ? [
           for (final (f, depth) in tree())
             if (depth == 0) f,
-          ...tags,
         ]
       : [
           for (final f in folders)
@@ -142,7 +137,22 @@ class Organization {
   }
 
   Iterable<AlterGroup> containing(String alter) =>
-      [...folders, ...tags].where((g) => g.alters.contains(alter));
+      folders.where((g) => g.alters.contains(alter));
+
+  /// Whether one of the folders in [ids] keeps the alters in them out
+  /// of the count that others see. The same as on the server.
+  bool leavesOut(Set<String> ids) {
+    final paths = [
+      for (final f in folders)
+        if (ids.contains(f.id)) path(f.id),
+    ];
+    final higher = {for (final p in paths) ...p.take(p.length - 1)};
+    return paths.any(
+      (p) =>
+          !higher.contains(p.last) &&
+          p.map((f) => f.counted).nonNulls.lastOrNull == false,
+    );
+  }
 }
 
 enum AlterSort {
@@ -161,10 +171,10 @@ enum AlterSort {
 
 /// What goes where in the list of alters. The person chooses it.
 class ListOptions {
-  /// Whether folders and tags are in the list, to go into.
+  /// Whether folders are in the list, to go into.
   final bool folders;
 
-  /// Whether alters that are in a folder or tag are only shown in there.
+  /// Whether alters that are in a folder are only shown in there.
   final bool hideGrouped;
   final bool foldersFirst;
   final bool foldersByName;
@@ -185,7 +195,7 @@ class ListOptions {
   factory ListOptions.chosen() {
     final ms = MemoryState.A;
     return ListOptions(
-      folders: !ms.groupsAsButtons,
+      folders: !ms.groupsAsButtons && !ms.foldersHidden,
       hideGrouped: ms.hideGrouped,
       foldersFirst: ms.foldersFirst,
       foldersByName: ms.foldersByName,
@@ -205,12 +215,17 @@ class SystemData {
   /// Only read when it is needed to sort.
   final List<Fronter> history;
 
+  /// Whether whoever this belongs to works at Astara Studios. Null for one's
+  /// own.
+  final bool? employee;
+
   SystemData({
     this.alters = const [],
     this.fronting = const {},
     this.fields = const [],
     Organization? organization,
     this.history = const [],
+    this.employee,
   }) : organization = organization ?? Organization();
 
   SystemData withAlters(List<Alter> alters) => SystemData(
@@ -219,6 +234,7 @@ class SystemData {
     fields: fields,
     organization: organization,
     history: history,
+    employee: employee,
   );
 
   static Future<SystemData> load({bool history = false}) async {
@@ -260,7 +276,7 @@ class SystemData {
   /// [AlterGroup] to go into.
   ///
   /// With [ListOptions.folders], a folder only has what is right inside of it.
-  /// A search looks through everything below, and also finds folders and tags.
+  /// A search looks through everything below, and also finds folders.
   List<Object> browse({
     String? group,
     String query = "",
@@ -284,10 +300,7 @@ class SystemData {
             ? null
             : (organization.below(chosen.id)..remove(chosen.id));
         folders.addAll([
-          for (final g in [
-            for (final (f, _) in organization.tree()) f,
-            ...organization.tags,
-          ])
+          for (final (g, _) in organization.tree())
             if ((below == null || below.contains(g.id)) &&
                 words.every(
                   (w) => g.name.toLowerCase().contains(
@@ -307,10 +320,7 @@ class SystemData {
         options.hideGrouped &&
         chosen == null &&
         words.isEmpty) {
-      final grouped = {
-        for (final g in [...organization.folders, ...organization.tags])
-          ...g.alters,
-      };
+      final grouped = {for (final g in organization.folders) ...g.alters};
       found = [
         for (final a in found)
           // Whoever fronts is always on top, if that was chosen.
@@ -353,10 +363,10 @@ class SystemData {
 
   /// The alters to show, in order.
   ///
-  /// [group] is a folder, or a tag. With [below], a folder includes what is in
+  /// [group] is a folder. With [below], it includes what is in
   /// those below it. Every word
   /// of [query] has to be somewhere: in the name, pronouns, proxy, any text
-  /// field, or the name of a folder or tag. `#word` only looks at those last.
+  /// field, or the name of a folder. `#word` only looks at those last.
   List<Alter> show({
     String? group,
     String query = "",
@@ -368,7 +378,7 @@ class SystemData {
     final chosen = organization.find(group);
     if (chosen != null) {
       final ids = <String>{...chosen.alters};
-      if (below && chosen.kind == GroupKind.folder) {
+      if (below) {
         final inside = organization.below(chosen.id);
         for (final f in organization.folders) {
           if (inside.contains(f.id)) ids.addAll(f.alters);

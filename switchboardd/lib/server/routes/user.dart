@@ -4,6 +4,8 @@ import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/routes/alter.dart';
+import 'package:switchboardd/server/routes/friends.dart';
 import 'package:switchboardd/server/routes/organize.dart';
 import 'package:switchboardd/users.dart';
 
@@ -22,16 +24,44 @@ Future<void> handleUser(RequestContext ctx) async {
     throw RequestError(ServerErrorCodes.error_account_banned);
   }
   final self = ctx.auth?.id == user.userID ? ctx.auth : null;
+  // Only friends know how many alters there are, unless it was allowed.
+  final count = self != null
+      ? user.alterCount
+      : ctx.auth == null
+      ? null
+      : await alterCountFor(ctx.pool, user.userID, ctx.auth!.id);
+
+  final marked = await ctx.pool.execute(
+    "SELECT `Employee` FROM `users` WHERE `ID` = :id;",
+    {"id": user.userID.toString()},
+  );
+  // One's own also has what nobody else is told here.
+  final (counted, background, bio) = self == null
+      ? (null, null, null)
+      : await ctx.pool.withConnection(
+          (conn) async => (
+            (await getCountedAlters(conn, user.userID)).length,
+            await getBackground(conn, user.userID),
+            await getBio(conn, user.userID),
+          ),
+        );
 
   ctx.sendJson(
     ServerUserResponse(
       user: self?.username ?? user.username,
       displayName: user.displayName,
-      alterCount: await getTrackedAlterCount(ctx.pool, user.userID),
+      alterCount: count ?? 0,
+      countedAlters: counted,
+      background: background,
+      bio: bio,
       accountLevel:
           user.accountLevel | (self?.isAdmin ?? false ? USER_LEVEL_ADMIN : 0),
+      employee: marked.rows.any((r) => dbInt(r.colByName('Employee')) != 0),
       id: user.userID,
-      fields: await getAllUserFields(ctx.pool, user.userID),
+      // What people made fields for is nobody else's business. See /shared.
+      fields: self == null
+          ? const []
+          : await getAllUserFields(ctx.pool, user.userID),
       Success: true,
       Path: ctx.path,
       Method: ctx.method,
@@ -41,13 +71,55 @@ Future<void> handleUser(RequestContext ctx) async {
   );
 }
 
+/// PUT /background {background}: what is behind the app, or null for the usual.
+Future<void> handleBackground(RequestContext ctx) async {
+  final auth = ctx.requireLogin();
+  ctx.requireMethod("PUT");
+  if (!ctx.body.containsKey('background')) {
+    throw RequestError(ServerErrorCodes.error_bad_request);
+  }
+  await ctx.pool.execute(
+    "UPDATE `users` SET `Background` = :background WHERE `ID` = :user;",
+    {
+      "background": backgroundColumn(ctx.body['background']),
+      "user": auth.id.toString(),
+    },
+  );
+  ctx.sendOk();
+}
+
+/// Reads a bio from a request, as the column has it. Null for none.
+String? bioColumn(dynamic js) {
+  if (js == null) return null;
+  if (js is! String) throw RequestError(ServerErrorCodes.error_bad_request);
+  final bio = js.trim();
+  if (bio.length > maxBio) {
+    throw RequestError(ServerErrorCodes.error_payload_too_large);
+  }
+  return bio.isEmpty ? null : bio;
+}
+
+/// PUT /bio {bio}: what somebody writes about their system, or null for nothing.
+Future<void> handleBio(RequestContext ctx) async {
+  final auth = ctx.requireLogin();
+  ctx.requireMethod("PUT");
+  if (!ctx.body.containsKey('bio')) {
+    throw RequestError(ServerErrorCodes.error_bad_request);
+  }
+  await ctx.pool.execute(
+    "UPDATE `users` SET `Bio` = :bio WHERE `ID` = :user;",
+    {"bio": bioColumn(ctx.body['bio']), "user": auth.id.toString()},
+  );
+  ctx.sendOk();
+}
+
 /// DELETE /wipe: deletes all of the logged in user's data, keeping the account.
 /// The app deletes their images, which are on the CDN.
 Future<void> handleWipe(RequestContext ctx) async {
   final auth = ctx.requireLogin();
   ctx.requireMethod("DELETE");
   await wipeAccount(ctx.pool, auth.id);
-  await touchFront(ctx.pool, auth.id);
+  await touchFront(ctx.pool, auth.id, quiet: true);
   ctx.sendOk();
 }
 
@@ -78,7 +150,8 @@ Future<void> handleAlters(RequestContext ctx) async {
   ctx.requireMethod("GET");
   if (arg != null) {
     final requested = jsUUID(arg);
-    if (requested == null) throw RequestError(ServerErrorCodes.error_bad_request);
+    if (requested == null)
+      throw RequestError(ServerErrorCodes.error_bad_request);
     if (requested != auth.id && !auth.isAdmin) {
       throw RequestError(ServerErrorCodes.error_access_denied);
     }

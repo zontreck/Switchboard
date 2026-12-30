@@ -14,7 +14,8 @@ Create an application at <https://discord.com/developers/applications>.
 
 - **Bot**: copy the token for `BOT_TOKEN`. Turn on the privileged intents **Message Content** and **Server Members**. Discord refuses the connection without them.
 - **Installation**: allow both **User Install** and **Guild Install**. User Install is what makes `/proxy` work in DMs.
-  - Guild Install scopes: `bot`, `applications.commands`. Permissions: View Channels, Manage Messages, Manage Webhooks (`536880128`).
+  - Guild Install scopes: `bot`, `applications.commands`. Permissions: View Channels, Manage Messages, Manage Webhooks (`536880128`). When it starts, the bot adds what is missing here itself. It can't change a custom install link.
+  - Servers that have the bot without these permissions can open `https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applications.commands&permissions=536880128`, or turn them on for its role under Server Settings → Roles.
   - User Install scope: `applications.commands`.
 - **OAuth2** (only for linked connections): copy the client secret for `DISCORD_CLIENT_SECRET`, and add the redirect `<PUBLIC_URL>/callback`. The bot sets **Linked Roles Verification URL** under General Information to `<PUBLIC_URL>/connect` itself when it starts.
 
@@ -83,6 +84,7 @@ For releases to reach them, `switchboardbot` has to be a product in Atlantis, an
 | `/front [user]` | Who is fronting for someone |
 | `/whois`, and **Who is this?** in the menu of a message | The profile of the alter who sent it |
 | **Delete proxied message** in the menu of a message | Only for the person who sent it |
+| `/systemtag [tag] [shown]` | What goes after the name of every alter, or whether it is shown. Without options, it says what it is now |
 | `/connect`, `/disconnect` | Show who is fronting on the Discord profile, in servers with a [linked role](#who-is-fronting-on-the-profile) |
 | `/server` | Choose another API server |
 
@@ -113,7 +115,7 @@ The only way around that would be the login token of the person's own account. D
 Discord shows what a bot connected only on the profile of people who have a role that is linked to that bot, so `/connect` alone doesn't show anything. It takes three steps:
 
 1. Once for each server, by somebody who can manage roles: **Server Settings → Roles**, choose or create a role, then **Links → Add requirement**, and choose the bot. It has to be in the server. The role needs no permissions.
-2. Each person uses `/connect`, opens the link and allows it.
+2. Each person uses `/connect`, opens the link and allows it. The link is only for that person, and works for ten minutes, in any browser.
 3. They open the menu at the name of the server, choose **Linked Roles**, and get the role.
 
 If the bot isn't offered in step 1, look in its log for "Could not tell Discord where people connect", and see if `DISCORD_CLIENT_SECRET` and `PUBLIC_URL` are set.
