@@ -48,4 +48,4 @@ New here? Begin with [Getting started](/guide/start).
 - [Source code](https://git.zontreck.com/Astara/Switchboard)
 
 > [!NOTE]
-> These pages are about version 0.4.3. Where something needs that version, or 0.4.2, the page says so.
+> These pages are about version 0.4.4. Where something needs that version, 0.4.3 or 0.4.2, the page says so.
