@@ -2,11 +2,8 @@ import 'dart:math';
 
 import 'package:libacflutter/utils/colorHelpers.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/glass.dart';
 import 'package:switchboard/pages/color_list.dart';
-import 'package:switchboard/pages/drawn_seal.dart';
-import 'package:switchboard/pages/shatter.dart';
 import 'package:switchboard/theme.dart';
 
 enum ProgressStyle {
@@ -14,10 +11,7 @@ enum ProgressStyle {
   blocks("Blocks"),
   dots("Dots"),
   liquid("Liquid"),
-  ring("Ring"),
-
-  /// Only for employees of Astara Studios, whose sign it is.
-  seal("Atlantis logo");
+  ring("Ring");
 
   final String label;
   const ProgressStyle(this.label);
@@ -107,11 +101,10 @@ class Progress {
   ];
 }
 
-/// Shows [progress]. Without [employee], there is a bar instead of the seal.
+/// Shows [progress].
 class ProgressView extends StatefulWidget {
   final Progress progress;
-  final bool employee;
-  const ProgressView(this.progress, {super.key, required this.employee});
+  const ProgressView(this.progress, {super.key});
 
   @override
   State<ProgressView> createState() => _ProgressViewState();
@@ -167,9 +160,7 @@ class _ProgressViewState extends State<ProgressView>
   @override
   Widget build(BuildContext context) {
     final p = widget.progress;
-    final style = p.style == ProgressStyle.seal && !widget.employee
-        ? ProgressStyle.bar
-        : p.style;
+    final style = p.style;
     final text = Theme.of(context).textTheme;
     final number = p.number
         ? Text(
@@ -198,16 +189,8 @@ class _ProgressViewState extends State<ProgressView>
     );
     return Semantics(
       label: "${p.percent} percent",
-      excludeSemantics: style != ProgressStyle.seal,
+      excludeSemantics: true,
       child: switch (style) {
-        ProgressStyle.seal => Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            _SealProgress(drawn: p.percent / 100, size: p.size.ring * 1.3),
-            ?number,
-          ],
-        ),
         ProgressStyle.ring => Stack(
           alignment: Alignment.center,
           children: [painted(Size.square(p.size.ring)), ?number],
@@ -225,60 +208,6 @@ class _ProgressViewState extends State<ProgressView>
       },
     );
   }
-}
-
-/// The seal, drawn so far. Tapping it breaks the app to pieces for a moment.
-class _SealProgress extends StatefulWidget {
-  final double drawn;
-  final double size;
-  const _SealProgress({required this.drawn, required this.size});
-
-  @override
-  State<_SealProgress> createState() => _SealProgressState();
-}
-
-class _SealProgressState extends State<_SealProgress> {
-  bool _hidden = false;
-
-  void _play() {
-    // It is a lot of movement for those who want little.
-    if (MediaQuery.disableAnimationsOf(context)) return;
-    ShatterStage.of(context)?.play(
-      drawn: widget.drawn,
-      place: (stage) {
-        if (!mounted) return null;
-        final box = context.findRenderObject()! as RenderBox;
-        return box.localToGlobal(Offset.zero, ancestor: stage) & box.size;
-      },
-      hide: (hidden) {
-        if (mounted) setState(() => _hidden = hidden);
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: widget.size,
-    child: Semantics(
-      button: true,
-      label: "Seal of Astara",
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _play,
-        child: Opacity(
-          opacity: _hidden ? 0 : 1,
-          child: RepaintBoundary(
-            child: DrawnSeal(
-              size: widget.size,
-              drawn: widget.drawn,
-              written: widget.drawn,
-              settled: widget.drawn >= 1 ? 1 : 0,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _ProgressPainter extends CustomPainter {
@@ -466,6 +395,48 @@ class _ProgressPainter extends CustomPainter {
   bool shouldRepaint(_ProgressPainter old) => true;
 }
 
+/// One of [all] to choose, below a [title].
+class Choices<T> extends StatelessWidget {
+  final String title;
+  final List<T> all;
+  final T chosen;
+  final String Function(T) label;
+  final void Function(T) onChosen;
+  const Choices({
+    super.key,
+    required this.title,
+    required this.all,
+    required this.chosen,
+    required this.label,
+    required this.onChosen,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.labelLarge),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final one in all)
+              Tag(
+                label(one),
+                selected: one == chosen,
+                checkmark: false,
+                onTap: () => onChosen(one),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 /// Edits [progress], which is changed at once. Then [onChanged] is called.
 class ProgressField extends StatefulWidget {
   final String label;
@@ -488,151 +459,105 @@ class _ProgressFieldState extends State<ProgressField> {
     widget.onChanged();
   }
 
-  Widget _choices<T>(
-    String title,
-    List<T> all,
-    T chosen,
-    String Function(T) label,
-    void Function(T) choose,
-  ) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 8,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.labelLarge),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final one in all)
-              Tag(
-                label(one),
-                selected: one == chosen,
-                checkmark: false,
-                onTap: () => _change(() => choose(one)),
-              ),
-          ],
-        ),
-      ],
-    ),
-  );
-
   Future<void> _pick(Color from, void Function(Color) set) async {
     final picked = await pickColor(context, widget.label, from);
     if (picked != null && mounted) _change(() => set(picked));
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Atlantis.A.employee,
-    builder: (context, _) {
-      final p = widget.progress;
-      final employee = Atlantis.A.isEmployee;
-      final seal = employee && p.style == ProgressStyle.seal;
-      return Panel(
-        padding: EdgeInsets.zero,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.linear_scale),
-              title: Text(widget.label),
-              subtitle: Text(
-                seal
-                    ? "${p.percent}% drawn. Tap the logo to see it play."
-                    : "${p.percent}%",
+  Widget build(BuildContext context) {
+    final p = widget.progress;
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.linear_scale),
+            title: Text(widget.label),
+            subtitle: Text("${p.percent}%"),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Center(child: ProgressView(p)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: NumberSlider(
+              value: p.percent.toDouble(),
+              max: 100,
+              divisions: 100,
+              label: "${p.percent} percent",
+              onChanged: (v) => _change(() => p.percent = v.round()),
+            ),
+          ),
+          ExpansionTile(
+            leading: const Icon(Icons.tune),
+            title: const Text("Look and animation"),
+            shape: const Border(),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
+            children: [
+              Choices(
+                title: "Style",
+                all: ProgressStyle.values,
+                chosen: p.style,
+                label: (o) => o.label,
+                onChosen: (o) => _change(() => p.style = o),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Center(child: ProgressView(p, employee: employee)),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: NumberSlider(
-                value: p.percent.toDouble(),
-                max: 100,
-                divisions: 100,
-                label: "${p.percent} percent",
-                onChanged: (v) => _change(() => p.percent = v.round()),
+              Choices(
+                title: "Size",
+                all: ProgressSize.values,
+                chosen: p.size,
+                label: (o) => o.label,
+                onChosen: (o) => _change(() => p.size = o),
               ),
-            ),
-            ExpansionTile(
-              leading: const Icon(Icons.tune),
-              title: const Text("Look and animation"),
-              shape: const Border(),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
-              children: [
-                _choices(
-                  "Style",
-                  [
-                    for (final s in ProgressStyle.values)
-                      if (employee || s != ProgressStyle.seal) s,
-                  ],
-                  p.style,
-                  (s) => s.label,
-                  (s) => p.style = s,
+              Choices(
+                title: "Animation",
+                all: ProgressMotion.values,
+                chosen: p.motion,
+                label: (o) => o.label,
+                onChosen: (o) => _change(() => p.motion = o),
+              ),
+              ListTile(
+                leading: CircleAvatar(backgroundColor: p.color),
+                title: const Text("Color"),
+                subtitle: Text(colorCode(p.color)),
+                onTap: () => _pick(p.color, (c) => p.color = c),
+              ),
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: p.second ?? Colors.white12,
                 ),
-                _choices(
-                  "Size",
-                  ProgressSize.values,
-                  p.size,
-                  (s) => s.label,
-                  (s) => p.size = s,
+                title: const Text("Second color"),
+                subtitle: Text(
+                  p.second == null
+                      ? "None. With one, the first turns into it"
+                      : colorCode(p.second!),
                 ),
-                // The seal has its own colors and its own animation.
-                if (!seal) ...[
-                  _choices(
-                    "Animation",
-                    ProgressMotion.values,
-                    p.motion,
-                    (m) => m.label,
-                    (m) => p.motion = m,
-                  ),
-                  ListTile(
-                    leading: CircleAvatar(backgroundColor: p.color),
-                    title: const Text("Color"),
-                    subtitle: Text(colorCode(p.color)),
-                    onTap: () => _pick(p.color, (c) => p.color = c),
-                  ),
-                  ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: p.second ?? Colors.white12,
-                    ),
-                    title: const Text("Second color"),
-                    subtitle: Text(
-                      p.second == null
-                          ? "None. With one, the first turns into it"
-                          : colorCode(p.second!),
-                    ),
-                    trailing: p.second == null
-                        ? null
-                        : IconButton(
-                            tooltip: "Remove the second color",
-                            onPressed: () => _change(() => p.second = null),
-                            icon: const Icon(Icons.close),
-                          ),
-                    onTap: () =>
-                        _pick(p.second ?? p.color, (c) => p.second = c),
-                  ),
-                  Toggle(
-                    title: const Text("Round shapes"),
-                    value: p.round,
-                    onChanged: (v) => _change(() => p.round = v),
-                  ),
-                ],
-                Toggle(
-                  title: const Text("Show the number"),
-                  value: p.number,
-                  onChanged: (v) => _change(() => p.number = v),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
-    },
-  );
+                trailing: p.second == null
+                    ? null
+                    : IconButton(
+                        tooltip: "Remove the second color",
+                        onPressed: () => _change(() => p.second = null),
+                        icon: const Icon(Icons.close),
+                      ),
+                onTap: () => _pick(p.second ?? p.color, (c) => p.second = c),
+              ),
+              Toggle(
+                title: const Text("Round shapes"),
+                value: p.round,
+                onChanged: (v) => _change(() => p.round = v),
+              ),
+              Toggle(
+                title: const Text("Show the number"),
+                value: p.number,
+                onChanged: (v) => _change(() => p.number = v),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

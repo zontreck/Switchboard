@@ -23,6 +23,7 @@ All, in order.
 | 5 | Yes or no |
 | 6 | List of colors. In the app since 0.4.3 |
 | 7 | Progress bar. In the app since 0.4.3 |
+| 8 | Seal of Astara. In the app since 0.4.4. Only employees of Astara Studios can make it, and there is one at most. Its name and type can't be changed |
 
 Treat types that you don't know as unknown, and keep what is in them.
 

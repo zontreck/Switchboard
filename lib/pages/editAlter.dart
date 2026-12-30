@@ -17,6 +17,8 @@ import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/pages/permissions.dart';
 import 'package:switchboard/pages/profile.dart';
 import 'package:switchboard/pages/progress_bar.dart';
+import 'package:switchboard/pages/seal_field.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/session.dart';
 import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
@@ -452,7 +454,10 @@ class _EditAlterState extends State<EditAlterPage> {
   List<Widget> _fields(SystemData system, {required bool custom}) => [
     for (final field in [
       for (final f in system.fields)
-        if (f.fieldType.value() >= 0 == custom) f,
+        if (f.fieldType.value() >= 0 == custom &&
+            // Only for employees.
+            (f.fieldType != ServerFieldType.Seal || Atlantis.A.isEmployee))
+          f,
     ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
       Padding(
         padding: const EdgeInsets.only(bottom: 16),
@@ -732,7 +737,8 @@ enum FieldStorageType {
   Number(3),
   Boolean(4),
   ColorList(5),
-  ProgressBar(6);
+  ProgressBar(6),
+  Seal(7);
 
   const FieldStorageType(int id) : _id = id;
 
@@ -756,6 +762,8 @@ enum FieldStorageType {
       return ColorListFieldStorage();
     } else if (this == ProgressBar) {
       return ProgressFieldStorage();
+    } else if (this == Seal) {
+      return SealFieldStorage();
     } else {
       return BooleanFieldStorage();
     }
@@ -946,6 +954,19 @@ class ProgressFieldStorage extends FieldStorage {
   void decode(Map<String, dynamic> js) => data = Progress.read(js['data']);
 }
 
+class SealFieldStorage extends FieldStorage {
+  SealLook data = SealLook();
+
+  @override
+  FieldStorageType get dataType => FieldStorageType.Seal;
+
+  @override
+  Map<String, dynamic> toJson() => {...super.toJson(), "data": data.toJson()};
+
+  @override
+  void decode(Map<String, dynamic> js) => data = SealLook.read(js['data']);
+}
+
 /// For a long text, with Markdown and images.
 class MarkdownField extends StatelessWidget {
   final String label;
@@ -1029,6 +1050,7 @@ class _AlterFieldState extends State<AlterFieldData> {
       ServerFieldType.ColorSys => FieldStorageType.Color,
       ServerFieldType.ColorList => FieldStorageType.ColorList,
       ServerFieldType.ProgressBar => FieldStorageType.ProgressBar,
+      ServerFieldType.Seal => FieldStorageType.Seal,
       ServerFieldType.Date => FieldStorageType.Date,
       ServerFieldType.Number => FieldStorageType.Number,
       ServerFieldType.Boolean => FieldStorageType.Boolean,
@@ -1122,6 +1144,8 @@ class _AlterFieldState extends State<AlterFieldData> {
           progress: store.data,
           onChanged: _write,
         );
+      case final SealFieldStorage store:
+        return SealField(look: store.data, onChanged: _write);
       case final ColorListFieldStorage store:
         return ColorListField(
           label: name,

@@ -1,3 +1,14 @@
+# 0.4.4
+
+## ADD:
+
+- [x] Accessibility settings. One switch turns off the shatter animation when a Seal of Astara is tapped, so that the seal is only drawn anew in its place. Another turns off the animation of seals altogether. The switch for the fronting glow animations is there too
+- [x] A new type of field, only for employees: the Seal of Astara. There is one at most, and it is shown without a title. Each alter can have it in four sizes, at the top, below the name, among the fields or at the bottom, and on the left, in the middle or on the right
+
+## CHANGE:
+
+- [x] Progress bars no longer have the Atlantis logo as a style. Those that had it are bars now, with the same progress
+
 # 0.4.3
 
 ## ADD:

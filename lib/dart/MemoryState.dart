@@ -30,6 +30,12 @@ class MemoryState {
   bool roundedBorder = true;
   bool squarePicture = false;
   bool disableGlowAnimations = false;
+
+  /// Whether tapping a Seal of Astara leaves the app whole.
+  bool disableSealShatter = false;
+
+  /// Whether seals never move at all.
+  bool disableSealAnimation = false;
   String applicationVersion = "";
 
   /// Liquid glass, instead of plain cards.
@@ -349,6 +355,8 @@ class MemoryState {
     } else {
       disableGlowAnimations = false;
     }
+    disableSealShatter = js['seal_shatter'] == false;
+    disableSealAnimation = js['seal_anim'] == false;
 
     if (js.containsKey("overflow_dots")) {
       overflowDots = false;
@@ -510,6 +518,8 @@ class MemoryState {
     if (disableGlowAnimations) {
       js['glow_anims'] = disableGlowAnimations;
     }
+    if (disableSealShatter) js['seal_shatter'] = false;
+    if (disableSealAnimation) js['seal_anim'] = false;
 
     if (!overflowDots) {
       js['overflow_dots'] = 0;

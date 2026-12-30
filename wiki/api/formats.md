@@ -22,6 +22,7 @@ A field that isn't filled in can be missing. This is what `value` has:
 | Yes or no | 4 | `true` or `false` |
 | List of colors | 5 | Rows of colors: `[[[255, 91, 206, 250, "Sky"], [255, 255, 255, 255]]]`. A fifth part is the name of a color. With `"names": true` next to `data`, the names are listed |
 | Progress bar | 6 | `[percent, {how it looks}]` |
+| Seal of Astara | 7 | `[size, {"place": ..., "side": ...}]`, or `[]` for none |
 
 > [!IMPORTANT]
 > This `type` says how the value is stored. It is **not** the number that the [field](/api/fields) has as its type.
@@ -34,11 +35,13 @@ A progress bar looks like this:
 
 | | |
 |---|---|
-| `style` | `bar`, `blocks`, `dots`, `liquid`, `ring`, or `seal` for employees |
+| `style` | `bar`, `blocks`, `dots`, `liquid` or `ring` |
 | `motion` | `none`, `fill`, `shine`, `pulse`, `stripes` |
 | `size` | `small`, `medium`, `large` |
 | `color`, `second` | `second` is what the color turns into, and can be missing |
 | `round`, `number` | Round ends, and whether the number is shown |
+
+A seal has the size `small`, `medium`, `large` or `huge`. Its `place` on the page of the alter is `top`, `name`, `fields` or `bottom`, and its `side` is `left`, `middle` or `right`.
 
 ## Backgrounds
 

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:switchboard/dart/MemoryState.dart';
 import 'package:switchboard/pages/drawn_seal.dart';
 
 /// Around the whole app, so that it can break into pieces: they fall away, the
@@ -23,7 +24,7 @@ class ShatterStageState extends State<ShatterStage>
     with SingleTickerProviderStateMixin {
   static const _breaking = 1700,
       _fading = 700,
-      _drawing = 8200,
+      drawing = 8200,
       _returning = 1700;
 
   final _app = GlobalKey();
@@ -43,7 +44,11 @@ class ShatterStageState extends State<ShatterStage>
     required Rect? Function(RenderBox stage) place,
     required void Function(bool hidden) hide,
   }) async {
-    if (playing) return;
+    if (playing ||
+        MemoryState.A.disableSealShatter ||
+        MemoryState.A.disableSealAnimation) {
+      return;
+    }
     _starting = true;
     // It is needed at once when the last line is drawn.
     unawaited(precacheImage(DrawnSeal.picture, context));
@@ -76,7 +81,7 @@ class ShatterStageState extends State<ShatterStage>
         );
       });
       _time.duration = Duration(
-        milliseconds: _breaking + _fading + _drawing + rewind + _returning,
+        milliseconds: _breaking + _fading + drawing + rewind + _returning,
       );
       unawaited(_time.forward(from: 0));
     } catch (_) {
@@ -117,6 +122,16 @@ class ShatterStageState extends State<ShatterStage>
   static const _dim = Interval(7.45 / 8.2, 8 / 8.2, curve: Curves.easeInOut);
   static const _settle = Interval(8 / 8.2, 1);
 
+  /// The seal while it is drawn anew, where [t] is from 0 to 1.
+  static DrawnSeal draw(double t, double size) => DrawnSeal(
+    size: size,
+    drawn: _lines.transform(t),
+    written: _letters.transform(t),
+    settled: _settle.transform(t),
+    lit: _light.transform(t) - _dim.transform(t),
+    drift: t * .14,
+  );
+
   Widget _frame(_Show show, Size room) {
     final now = _time.value * _time.duration!.inMilliseconds;
     double part(num from, num long) => ((now - from) / long).clamp(0.0, 1.0);
@@ -124,9 +139,9 @@ class ShatterStageState extends State<ShatterStage>
     // What was there of the seal goes, so that all of it is drawn anew.
     final faded = part(_breaking, _fading);
     const start = _breaking + _fading;
-    final draw = part(start, _drawing);
-    final rewound = part(start + _drawing, show.rewinding);
-    final back = part(start + _drawing + show.rewinding, _returning);
+    final draw = part(start, drawing);
+    final rewound = part(start + drawing, show.rewinding);
+    final back = part(start + drawing + show.rewinding, _returning);
 
     final big = room.shortestSide * .78;
     final middle = Rect.fromCenter(
@@ -142,13 +157,7 @@ class ShatterStageState extends State<ShatterStage>
 
     final rest = show.drawn;
     var drawn = rest, written = rest, settled = rest >= 1 ? 1.0 : 0.0;
-    var lit = 0.0;
-    if (draw > 0 && draw < 1) {
-      drawn = _lines.transform(draw);
-      written = _letters.transform(draw);
-      settled = _settle.transform(draw);
-      lit = _light.transform(draw) - _dim.transform(draw);
-    } else if (draw >= 1 && rewound < 1 && rest < 1) {
+    if (draw >= 1 && rewound < 1 && rest < 1) {
       settled = 1 - const Interval(0, .15).transform(rewound);
       final t = const Interval(
         .1,
@@ -172,14 +181,14 @@ class ShatterStageState extends State<ShatterStage>
           rect: at,
           child: Opacity(
             opacity: draw > 0 ? 1 : 1 - Curves.easeInOut.transform(faded),
-            child: DrawnSeal(
-              size: at.width,
-              drawn: drawn,
-              written: written,
-              settled: settled,
-              lit: lit,
-              drift: draw * .14,
-            ),
+            child: draw > 0 && draw < 1
+                ? ShatterStageState.draw(draw, at.width)
+                : DrawnSeal(
+                    size: at.width,
+                    drawn: drawn,
+                    written: written,
+                    settled: settled,
+                  ),
           ),
         ),
       ],

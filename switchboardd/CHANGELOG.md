@@ -11,6 +11,7 @@
 - Replies say how long they are, so that the app can show how much has arrived
 - `/wipe` only takes `DELETE`
 - Whoever has another ID in Atlantis than here gets their old account when they sign in, if the username is the same. `--migrate-images` moves their images on the CDN too
+- A type of field for the Seal of Astara, which only employees can make, and only once. Imports leave it out for everybody else
 - People see in Atlantis how much data they have here, and can have it deleted without deleting their account. `ATLANTIS_DATA` says whether a server does this
 - Added tests
 

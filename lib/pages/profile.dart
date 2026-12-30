@@ -9,6 +9,7 @@ import 'package:switchboard/pages/color_list.dart';
 import 'package:switchboard/pages/elements.dart';
 import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/pages/progress_bar.dart';
+import 'package:switchboard/pages/seal_field.dart';
 import 'package:switchboard/glass.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboardd/payloads.dart';
@@ -155,9 +156,23 @@ class AlterProfile extends StatelessWidget {
     final color = system.color(alter);
     final pronouns = system.pronouns(alter);
     final front = system.fronting[alter.id.toString()];
+    final look = _seal();
+    Widget? seal(SealPlace place) => look?.place != place
+        ? null
+        : Padding(
+            padding: EdgeInsets.only(
+              top: place == SealPlace.top ? 0 : 24,
+              bottom: place == SealPlace.top ? 24 : 0,
+            ),
+            child: Align(
+              alignment: look!.side.alignment,
+              child: SealView(look),
+            ),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        ?seal(SealPlace.top),
         ProfileHeader(
           avatar: alter.avatarAddress,
           banner: alter.bannerAddress,
@@ -171,12 +186,15 @@ class AlterProfile extends StatelessWidget {
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
         if (front != null) FrontTimer(since: front.front.start),
+        ?seal(SealPlace.name),
         if (actions != null)
           Padding(padding: const EdgeInsets.only(top: 16), child: actions),
         for (final field in [
           ...system.fields,
         ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
-          if (_value(field) case final value?)
+          if (field.fieldType == ServerFieldType.Seal)
+            ?seal(SealPlace.fields)
+          else if (_value(field) case final value?)
             Padding(
               padding: const EdgeInsets.only(top: 24),
               child: Column(
@@ -213,8 +231,22 @@ class AlterProfile extends StatelessWidget {
               ],
             ),
           ),
+        ?seal(SealPlace.bottom),
       ],
     );
+  }
+
+  /// Null if there is none. Only employees of Astara Studios can have it.
+  SealLook? _seal() {
+    if (!(system.employee ?? Atlantis.A.isEmployee)) return null;
+    final field = system.fields
+        .where((f) => f.fieldType == ServerFieldType.Seal)
+        .firstOrNull;
+    if (field == null) return null;
+    final look = SealLook.read(
+      alter.getDataByFieldID(field.fieldID).data["data"],
+    );
+    return look.on ? look : null;
   }
 
   /// Null if there is nothing to show.
@@ -244,10 +276,7 @@ class AlterProfile extends StatelessWidget {
         return colors.rows.isEmpty ? null : ColorRows(colors);
       case ServerFieldType.ProgressBar:
         if (value is! List || value.isEmpty) return null;
-        return ProgressView(
-          Progress.read(value),
-          employee: system.employee ?? Atlantis.A.isEmployee,
-        );
+        return ProgressView(Progress.read(value));
       case ServerFieldType.Date:
         if (value is! num) return null;
         final d = DateTime.fromMillisecondsSinceEpoch(value.round() * 1000);

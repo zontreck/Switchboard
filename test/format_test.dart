@@ -14,6 +14,7 @@ import 'package:libac_dart/nbt/impl/CompoundTag.dart';
 import 'package:libac_dart/nbt/impl/LongTag.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:switchboard/pages/progress_bar.dart';
+import 'package:switchboard/pages/seal_field.dart';
 import 'package:switchboard/dart/codecs/switchboard_format.dart';
 
 const cdn = "https://cdn.example.com";
@@ -216,7 +217,7 @@ void main() {
       Progress(percent: 42).toJson(),
       Progress(
         percent: 100,
-        style: ProgressStyle.seal,
+        style: ProgressStyle.ring,
         motion: ProgressMotion.stripes,
         second: const Color(0xFF112233),
         round: false,
@@ -224,6 +225,26 @@ void main() {
     ].indexed) {
       final fields = alters[i]["fields"] as Map;
       fields[fields.keys.first] = {"type": 6, "data": data};
+    }
+    same(SwitchboardFormat.decode(file.toJson()), file);
+    same(SwitchboardFormat.decode(file.toNbt()), file);
+  });
+
+  test("seals stay as they are", () {
+    final file = example();
+    final alters = file.data["alters"] as List;
+    for (final (i, look) in [
+      SealLook(),
+      SealLook(on: true),
+      SealLook(
+        on: true,
+        size: SealSize.huge,
+        place: SealPlace.top,
+        side: SealSide.right,
+      ),
+    ].indexed) {
+      final fields = alters[i]["fields"] as Map;
+      fields[fields.keys.first] = {"type": 7, "data": look.toJson()};
     }
     same(SwitchboardFormat.decode(file.toJson()), file);
     same(SwitchboardFormat.decode(file.toNbt()), file);

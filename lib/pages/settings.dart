@@ -49,6 +49,12 @@ class _SettingsPageState extends State<SettingsPage> {
             "/settings/appearance",
           ),
           _link(
+            Icons.accessibility_new,
+            "Accessibility",
+            "Turn off what moves",
+            "/settings/accessibility",
+          ),
+          _link(
             Icons.view_list,
             "Alters list",
             "Folders, and who comes first",

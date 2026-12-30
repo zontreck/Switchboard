@@ -33,6 +33,7 @@ import 'package:switchboard/pages/images.dart';
 import 'package:switchboard/pages/organize.dart';
 import 'package:switchboard/dart/organize.dart';
 import 'package:switchboard/session.dart';
+import 'package:switchboard/pages/settings_categories/accessibility.dart';
 import 'package:switchboard/pages/shatter.dart';
 import 'package:switchboard/theme.dart';
 import 'package:switchboard/pages/settings_categories/text_overflow.dart';
@@ -96,6 +97,7 @@ class _switchboard extends State<Switchboard> {
             "/settings": (ctx) => SettingsPage(),
             "/settings/font": (ctx) => FontPage(),
             "/settings/appearance": (ctx) => AppearanceSettings(),
+            "/settings/accessibility": (ctx) => AccessibilitySettings(),
             "/settings/list": (ctx) => AlterListSettings(),
             "/settings/notifications": (ctx) => NotificationSettings(),
             "/settings/developer": (ctx) => DevelopmentSettings(),

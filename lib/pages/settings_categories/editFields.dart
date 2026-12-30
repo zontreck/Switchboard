@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:switchboard/dart/atlantis.dart';
 import 'package:switchboard/dart/storage.dart';
 import 'package:switchboard/session.dart';
 import 'package:switchboard/glass.dart';
@@ -34,6 +35,11 @@ import 'package:switchboardd/payloads.dart';
     icon: Icons.linear_scale,
     name: "Progress bar",
     text: "How far something is, with a look for each alter",
+  ),
+  ServerFieldType.Seal => (
+    icon: Icons.auto_awesome,
+    name: ServerFieldType.sealName,
+    text: "Only for employees. Without a title, with a size for each alter",
   ),
   ServerFieldType.Date => (
     icon: Icons.event,
@@ -158,6 +164,9 @@ class _EditFieldsState extends State<EditFieldsPage> {
         builder: (_) => EditFieldPage(
           field: field,
           order: orders.reduce((a, b) => a > b ? a : b) + 1,
+          canHaveSeal:
+              Atlantis.A.isEmployee &&
+              !_fields!.any((f) => f.fieldType == ServerFieldType.Seal),
         ),
       ),
     );
@@ -270,7 +279,15 @@ class EditFieldPage extends StatefulWidget {
 
   /// Where a new one goes.
   final int order;
-  const EditFieldPage({super.key, this.field, this.order = 999});
+
+  /// Whether a new one can be the Seal of Astara, of which there is only one.
+  final bool canHaveSeal;
+  const EditFieldPage({
+    super.key,
+    this.field,
+    this.order = 999,
+    this.canHaveSeal = false,
+  });
 
   @override
   State<StatefulWidget> createState() => _EditFieldState();
@@ -295,6 +312,8 @@ class _EditFieldState extends State<EditFieldPage> {
 
   /// Saved or given up, so leaving needs no question.
   bool _done = false;
+
+  bool get _isSeal => _type == ServerFieldType.Seal;
 
   bool get _changed =>
       _name.text.trim() != (widget.field?.fieldName ?? "") ||
@@ -327,7 +346,7 @@ class _EditFieldState extends State<EditFieldPage> {
 
   Future<void> _save() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final name = _name.text.trim();
+    final name = _isSeal ? ServerFieldType.sealName : _name.text.trim();
     if (name.isEmpty) return showMessage(context, "A field needs a name.");
     final field = widget.field;
     if (field != null &&
@@ -391,35 +410,38 @@ class _EditFieldState extends State<EditFieldPage> {
       child: SimplePage(
         title: field == null ? "New field" : "Edit field",
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: _busy ? null : _save,
-              child: Text(
-                _busy
-                    ? "Saving…"
-                    : field == null
-                    ? "Add"
-                    : "Save",
+          // An existing seal has nothing to save here.
+          if (field == null || !_isSeal)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton(
+                onPressed: _busy ? null : _save,
+                child: Text(
+                  _busy
+                      ? "Saving…"
+                      : field == null
+                      ? "Add"
+                      : "Save",
+                ),
               ),
             ),
-          ),
         ],
         children: [
-          TextField(
-            controller: _name,
-            autofocus: field == null,
-            textCapitalization: TextCapitalization.sentences,
-            inputFormatters: [LengthLimitingTextInputFormatter(255)],
-            decoration: const InputDecoration(
-              labelText: "Name",
-              hintText: "Such as Role, Birthday or Likes",
+          if (!_isSeal)
+            TextField(
+              controller: _name,
+              autofocus: field == null,
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [LengthLimitingTextInputFormatter(255)],
+              decoration: const InputDecoration(
+                labelText: "Name",
+                hintText: "Such as Role, Birthday or Likes",
+              ),
+              // Whether leaving needs a question depends on it.
+              onChanged: (_) => setState(() {}),
             ),
-            // Whether leaving needs a question depends on it.
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 24),
-          if (builtIn)
+          if (!_isSeal) const SizedBox(height: 24),
+          if (builtIn || field != null && _isSeal)
             Section(
               title: "Type",
               children: [
@@ -428,21 +450,25 @@ class _EditFieldState extends State<EditFieldPage> {
                   title: Text(describeField(_type).name),
                   subtitle: Text(describeField(_type).text),
                 ),
-                const ListTile(
-                  leading: Icon(Icons.lock),
-                  title: Text("Built in"),
-                  subtitle: Text(
-                    "Switchboard needs this field. You can rename and move it, "
-                    "but not delete it or change its type.",
+                if (builtIn)
+                  const ListTile(
+                    leading: Icon(Icons.lock),
+                    title: Text("Built in"),
+                    subtitle: Text(
+                      "Switchboard needs this field. You can rename and move it, "
+                      "but not delete it or change its type.",
+                    ),
                   ),
-                ),
               ],
             )
           else
             Section(
               title: "Type",
               children: [
-                for (final type in _types)
+                for (final type in [
+                  ..._types,
+                  if (widget.canHaveSeal && field == null) ServerFieldType.Seal,
+                ])
                   ListTile(
                     leading: Icon(describeField(type).icon),
                     title: Text(describeField(type).name),

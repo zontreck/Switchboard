@@ -6,6 +6,7 @@ import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/db.dart';
 import 'package:switchboardd/errors.dart';
 import 'package:switchboardd/network.dart';
+import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/context.dart';
 import 'package:switchboardd/server/routes/alter.dart';
 import 'package:switchboardd/server/permissions.dart';
@@ -580,6 +581,17 @@ class _Importer {
     }
     final next = await _next("Fields", "User");
     final rows = <List<dynamic>>[];
+    // Only employees can have the seal, and only once.
+    final seal = ServerFieldType.Seal.value();
+    final account = await conn.execute(
+      "SELECT `Employee` FROM `users` WHERE `ID` = :user;",
+      _user,
+    );
+    final employee = dbInt(account.rows.first.colByName('Employee')) != 0;
+    String? sealed;
+    for (final MapEntry(:key, :value) in named.entries) {
+      if (key.$2 == seal) sealed = value;
+    }
     for (final (i, f) in data.fields.indexed) {
       if (f.type < 0) {
         // Everybody has these. An unknown one is of no use here.
@@ -594,6 +606,17 @@ class _Importer {
         continue;
       }
       if (own.contains(at[f.id])) continue;
+      if (f.type == seal) {
+        if (sealed != null) {
+          at[f.id] = sealed;
+          continue;
+        }
+        if (!employee) {
+          at.remove(f.id);
+          continue;
+        }
+        sealed = at[f.id];
+      }
       if (named.remove((f.name, f.type)) case final id? when !replace) {
         at[f.id] = id;
         continue;
@@ -601,7 +624,7 @@ class _Importer {
       rows.add([
         user.toString(),
         at[f.id],
-        f.name,
+        f.type == seal ? ServerFieldType.sealName : f.name,
         f.type,
         replace ? f.order : next + i,
       ]);

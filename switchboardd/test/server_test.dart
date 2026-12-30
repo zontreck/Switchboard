@@ -466,6 +466,75 @@ void main() {
     await refused("E1A03", "eve2", "GET", "/alters");
   });
 
+  test("only employees can have the seal as a field, and only once", () async {
+    who["sia"] = (uuid(820), "user", null);
+    await ok("sia", "GET", "/user");
+    Future<List<dynamic>> seals() async => [
+      for (final f in await ok("sia", "GET", "/fields") as List)
+        if (f["type"] == 8) f,
+    ];
+    Future<void> employee(int on) => sql(
+      "UPDATE users SET Employee = $on WHERE ID = :id;",
+      {"id": uuid(820)},
+    );
+    const seal = {"name": "Mine", "type": 8, "order": 7};
+    Future<void> import(String mode) => ok("sia", "POST", "/import", {
+      "mode": mode,
+      "data": {
+        "format": "switchboard",
+        "version": 1,
+        "fields": [
+          {"id": uuid(821), "name": "Mine", "type": 8, "order": 0},
+          {"id": uuid(822), "name": "Again", "type": 8, "order": 1},
+          {"id": uuid(823), "name": "Role", "type": 0, "order": 2},
+        ],
+        "alters": [
+          {
+            "id": uuid(824),
+            "name": "A",
+            "fields": {
+              uuid(822): {"type": 7, "data": ["small"]},
+            },
+          },
+        ],
+      },
+    });
+    await refused("E1A04", "sia", "POST", "/field/new", seal);
+    await import("merge");
+    expect(await seals(), isEmpty);
+    final role = (await ok("sia", "GET", "/fields") as List).firstWhere(
+      (f) => f["name"] == "Role",
+    )["id"];
+
+    await employee(1);
+    // Both at once: only one gets through.
+    final both = await Future.wait([
+      for (var i = 0; i < 2; i++) call("sia", "POST", "/field/new", seal),
+    ]);
+    expect([for (final r in both) r["success"]], unorderedEquals([true, false]));
+    final mine = (await seals()).single;
+    expect(mine["name"], "Seal of Astara");
+    await refused("E0B00", "sia", "POST", "/field/$role", seal);
+    await refused("E0B00", "sia", "POST", "/field/${mine["id"]}", {
+      "name": "x",
+      "type": 0,
+    });
+
+    // It can still be moved and deleted by who doesn't work there any more.
+    await employee(0);
+    await ok("sia", "POST", "/field/${mine["id"]}", {...seal, "order": 2});
+    expect((await seals()).single["order"], 2);
+    await ok("sia", "DELETE", "/field/${mine["id"]}");
+    expect(await seals(), isEmpty);
+
+    await employee(1);
+    await import("replace");
+    final back = (await seals()).single;
+    expect(back["name"], "Seal of Astara");
+    final alter = ((await ok("sia", "GET", "/alters"))["alters"] as List).single;
+    expect(ServerAlter.parseFields(alter["fields"]).single["id"], back["id"]);
+  });
+
   test("a name that somebody else still has is left to them", () async {
     // Banned, so it isn't moved.
     who["amy"] = (uuid(5), "user", null);

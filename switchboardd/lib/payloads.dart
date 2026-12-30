@@ -375,7 +375,13 @@ enum ServerFieldType {
   Number(4),
   Boolean(5),
   ColorList(6),
-  ProgressBar(7);
+  ProgressBar(7),
+
+  /// The Seal of Astara, only for employees. There is one at most, and it has no
+  /// name of its own.
+  Seal(8);
+
+  static const sealName = "Seal of Astara";
 
   const ServerFieldType(int type) : _type = type;
 
@@ -393,6 +399,7 @@ enum ServerFieldType {
     if (Boolean._type == type) return Boolean;
     if (ColorList._type == type) return ColorList;
     if (ProgressBar._type == type) return ProgressBar;
+    if (Seal._type == type) return Seal;
 
     return Unknown;
   }
@@ -428,6 +435,8 @@ enum ServerFieldType {
         return "List of Colors";
       case ProgressBar:
         return "Progress Bar";
+      case Seal:
+        return sealName;
     }
   }
 }

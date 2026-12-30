@@ -23,7 +23,7 @@ A `read` token may only make `GET` requests (`E1A04` otherwise). **Admin** below
 | `GET /alters[/{user}]?skip&count` | Another `{user}`: admin. A page can have fewer than `count` and not be the last: go on until `done` |
 | `PUT /alters/order` | `{ids: [...]}`: every listed alter in its new order |
 | `GET, PATCH, DELETE /alter/{id}`, `PUT /alter/new` | `{alter: {...}}`. `GET` of somebody else's: admin |
-| `GET /fields`, `GET, POST, DELETE /field/{id}` | `{name, type, order}`. Types: 0 short text, 1 Markdown, 2 color, 3 date, 4 number, 5 yes or no, 6 list of colors, 7 progress bar. A color is `[alpha, red, green, blue]`, and a list has rows of them, each with a name as a fifth part if it was given one. A progress bar is `[percent, {how it looks}]` |
+| `GET /fields`, `GET, POST, DELETE /field/{id}` | `{name, type, order}`. Types: 0 short text, 1 Markdown, 2 color, 3 date, 4 number, 5 yes or no, 6 list of colors, 7 progress bar, 8 Seal of Astara. Only employees can make the last one, there is one at most, and its name and type can't be changed. A color is `[alpha, red, green, blue]`, and a list has rows of them, each with a name as a fifth part if it was given one. A progress bar is `[percent, {how it looks}]`, and a seal is `[size, {place, side}]`, or empty for none |
 | `GET, POST, PUT, DELETE, PATCH /fronting` | `GET ?user={id}`: admin. `PATCH {id: alter ID}` takes an alter out of front, `PATCH {front, start, end?}` corrects when a front was, with an `end` only if it is over |
 
 ## Import
