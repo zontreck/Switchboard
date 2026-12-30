@@ -18,3 +18,17 @@ Under *Settings → Appearance*. Apart from backgrounds, which are the same on a
 
 > [!NOTE]
 > Backgrounds, the navigation bar and lists of colors need version 0.4.3.
+
+## Accessibility
+
+Under Settings, Accessibility, you can turn off what moves:
+
+| | |
+|---|---|
+| Turn off the shatter animation | Tapping a Seal of Astara no longer breaks the app to pieces. The seal is only drawn anew, in its place |
+| Turn off the seal animation | Seals never move, and tapping them does nothing |
+| Turn off the fronting glow animations | The glow around whoever is fronting stays still |
+
+If your device is set to reduce motion, all of these are off anyway.
+
+> These settings need version 0.4.4.
