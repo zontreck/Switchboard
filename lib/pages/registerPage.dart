@@ -98,12 +98,12 @@ class _RegisterState extends State<SBRegisterPage> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: "Username",
-                    helperText: "3 to 16 letters, digits and underscores",
+                    helperText: "5 to 16 letters, digits and underscores",
                   ),
                   validator: (v) =>
-                      RegExp(r'^[A-Za-z0-9_]{3,16}$').hasMatch(v!.trim())
+                      RegExp(r'^[A-Za-z0-9_]{5,16}$').hasMatch(v!.trim())
                       ? null
-                      : "Use 3 to 16 letters, digits and underscores",
+                      : "Use 5 to 16 letters, digits and underscores",
                 ),
                 TextFormField(
                   controller: _email,

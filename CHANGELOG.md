@@ -28,6 +28,7 @@
 
 ## CHANGE:
 
+- [x] Creating an account asks for a username of at least 5 characters, as Atlantis does
 - [x] With Liquid Glass, buttons, switches, sliders, chips and choosers are glass too, check boxes in the settings are switches, and the cards in the settings no longer have a dark shadow around them
 - [x] Choosing a color works fully again everywhere, also by typing its code
 - [x] In permission groups, what is allowed is green, and what isn't is red
