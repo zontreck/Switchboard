@@ -5,6 +5,7 @@ import 'package:libac_dart/utils/TimeUtils.dart';
 import 'package:libac_dart/utils/uuid/UUID.dart';
 import 'package:mysql_dart/mysql_dart.dart';
 import 'package:switchboardd/payloads.dart';
+import 'package:switchboardd/users.dart';
 import 'package:switchboardd/db.dart';
 
 class NetworkCache {
@@ -245,17 +246,44 @@ Future<void> wipeAccount(MySQLConnectionPool pool, UUID userID) async {
 /// account itself. Answers whether it was here.
 Future<bool> eraseAccount(MySQLConnectionPool pool, UUID userID) async {
   final id = {"id": userID.toString()};
+  // Their name can also be in what others imported.
+  await pool.execute("DELETE FROM `ImportedFriends` WHERE `Friend` = :id;", id);
   final known = await pool.execute(
     "SELECT 1 FROM `users` WHERE `ID` = :id LIMIT 1;",
     id,
   );
   if (known.rows.isEmpty) return false;
   await wipeAccount(pool, userID);
-  // Their name can also be in what others imported.
-  await pool.execute("DELETE FROM `ImportedFriends` WHERE `Friend` = :id;", id);
   // Whatever else there is goes along with it.
   await pool.execute("DELETE FROM `users` WHERE `ID` = :id;", id);
   return true;
+}
+
+/// Erases everything about somebody who asked for that in Atlantis, but still has
+/// their account there. If they come back, they start anew.
+///
+/// Whoever is banned stays banned: their ID is kept for that, and nothing else.
+Future<void> eraseData(MySQLConnectionPool pool, UUID userID) async {
+  final id = {"id": userID.toString()};
+  await wipeAccount(pool, userID);
+  await pool.transactional((conn) async {
+    await conn.execute(
+      "DELETE FROM `ImportedFriends` WHERE `Friend` = :id;",
+      id,
+    );
+    final banned = await conn.execute(
+      "SELECT 1 FROM `users` WHERE `ID` = :id AND `AccountLevel` & $USER_LEVEL_BANNED <> 0 FOR UPDATE;",
+      id,
+    );
+    // Whatever else there is goes along with it.
+    await conn.execute("DELETE FROM `users` WHERE `ID` = :id;", id);
+    if (banned.rows.isNotEmpty) {
+      await conn.execute(
+        "INSERT INTO `users` (`ID`, `AccountLevel`) VALUES (:id, $USER_LEVEL_BANNED);",
+        id,
+      );
+    }
+  });
 }
 
 List<String> _decodeProxies(dynamic raw) {

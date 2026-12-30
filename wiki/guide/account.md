@@ -30,9 +30,10 @@ Tokens let a script or a bot use Switchboard as you, without your password. Give
 |---|---|
 | Sign out | Your system stays on the server |
 | Erase my system | Deletes all alters, front history, folders, custom fields, images, friends and Discord links. Your account stays |
+| Delete my data in Atlantis | Under [Your data](https://atlantis.zontreck.com/account/data), which also shows how much each app has of you. Erases everything Switchboard has about you, and you keep your Atlantis account |
 | Delete account | On Atlantis, for all apps. Your system in Switchboard is erased too, usually within an hour. You don't have to contact anybody |
 
-Neither of the last two can be undone. [Export](/guide/import-export) first if you may want your system back.
+None of these but signing out can be undone. [Export](/guide/import-export) first if you may want your system back.
 
 ## Support Us
 

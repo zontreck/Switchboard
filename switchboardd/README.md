@@ -41,6 +41,7 @@ Accounts, passwords and tokens belong to Atlantis, and images to its sub-CDN. Th
 | `ATLANTIS_URL` | `https://atlantis.zontreck.com` unless set |
 | `ATLANTIS_PRODUCT` | `switchboard` unless set |
 | `CDN_URL` | `https://cdn.systemswitchboard.com` unless set |
+| `ATLANTIS_DATA` | `true` or `false`: whether this server tells Atlantis how much data people have here, and deletes it when they ask for that there. Unless set, builds of `develop` don't, and all others do. See below |
 | `APNS_KEY`, `APNS_KEY_ID` | For notifications on iPhones, see below |
 | `APNS_TEAM_ID` | `74RFEKP7R5` unless set |
 | `FCM_ACCOUNT`, `FCM_APP` | For notifications on Android, see below |
@@ -90,6 +91,18 @@ The server asks Atlantis every ten minutes who did, and erases everything that i
 **The first time, that also goes for everyone who deleted their account before, and it can't be undone.** To see who that would be, stop the server first and run this version once with `--list-deleted`, which erases nothing.
 
 Images are on the sub-CDN, which has to be told to do the same: update it to 0.28.0, and start it with `DELETE_FILES_WITH_ACCOUNT=true`. See `docs/SUB-CDN.md` in Atlantis.
+
+# When somebody has their data deleted, but keeps their account
+
+Under Account, "Your data", Atlantis shows people how much each app has of them, and lets them delete it for one app. This needs Atlantis 0.36.0 or later; with an older one the server says so in its log, and tries again every ten minutes.
+
+- **How much there is:** the server measures it in the database, and tells Atlantis everything when it starts and once a day, and every hour what changed. The size is that of all values, without what the database needs around them. Items are alters, fronts, folders, and fields that people made themselves. Images aren't in it, as the sub-CDN tells of those itself.
+- **Deleting:** the server always has a question open at Atlantis, so it hears of a request within seconds. It erases the same as for a deleted account, and then confirms it. What fails isn't confirmed, and is tried again every minute. Whoever comes back starts anew. Of somebody who is banned, the ID is kept, so that the ban stays.
+- The request log can't be told apart by people. It is deleted after a day, as always.
+
+**Only one server may do this for a product**, as Atlantis can't tell them apart: a second one would replace what the first says, and confirm deletions that the first hasn't heard of. So the testing server, which has the same product, leaves it to the other, and **keeps what somebody has there**. The server says at its start whether it does this. Whoever runs another server with an Atlantis that already has one for this product has to set `ATLANTIS_DATA=false`, or give theirs a product of its own.
+
+After restoring a backup, whoever had their data deleted since it was made is back, and Atlantis doesn't ask again. Atlantis shows them that there is data again, and they can have it deleted once more.
 
 # After moving to Atlantis
 

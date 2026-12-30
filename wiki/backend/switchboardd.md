@@ -78,6 +78,7 @@ The server makes and updates its tables when it starts. `docker compose logs swi
 | `ATLANTIS_URL` | Where accounts are. The official Atlantis unless set |
 | `ATLANTIS_PRODUCT` | The short name of the product in Atlantis. `switchboard` unless set |
 | `CDN_URL` | Where images are. The official CDN unless set |
+| `ATLANTIS_DATA` | `true` or `false`: whether this server tells Atlantis how much data people have, and deletes it when they ask for that there. On unless set, except in `dev` images. Only one server for each product may do this |
 | `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `FCM_ACCOUNT`, `FCM_APP` | For [notifications](/backend/notifications) |
 
 It always listens on port 80 in the container. Change the left side of `ports` for another one outside.
@@ -94,6 +95,8 @@ It always listens on port 80 in the container. Change the left side of `ports` f
 | When | |
 |---|---|
 | Every 30 seconds | Sends notifications that are due |
+| All the time | Hears from Atlantis who wants their data here deleted, deletes it, and confirms that. Needs Atlantis 0.36.0 |
+| Every hour | Tells Atlantis for whom the amount of data changed, and once a day everything |
 | Every 5 minutes | Looks for new notices in Atlantis |
 | Every 10 minutes | Erases accounts that were deleted in Atlantis |
 | Every hour | Deletes log entries older than a day, records of proxied messages older than 90 days, and phones that weren't used for about half a year |

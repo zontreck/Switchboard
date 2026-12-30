@@ -24,6 +24,7 @@
 - [x] Notifications when the front of a friend changes. Both have to want it: whoever fronts shares it, and the friend turns it on. Each can be turned on and off for all friends, and for single ones in their profile or in the notification settings. They only have what permission groups let the friend see, and come once nothing changed for a minute
 - [x] The notification settings tell system alerts from app updates, and can also be opened on computers
 - [x] Server Endpoint : `PUT /background`
+- [x] Atlantis shows people how much data they have in Switchboard, and can delete it for them while they keep their account, under Account, Your data. Whoever is banned stays banned
 - [x] Website: a link to BugVault in the menu, on the features page and in the FAQ, for bugs and requests
 
 ## CHANGE:

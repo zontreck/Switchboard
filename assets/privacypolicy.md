@@ -80,6 +80,8 @@ Nobody else gets your data, and we never sell it. Our servers, and those of the 
 
 We keep your system until you delete it. You can delete single alters, images and folders, or everything at once under **Settings, Account, Erase my system**. That removes your alters, front history, folders, tags, custom fields, images and Discord links from our servers right away, and can't be undone. What you sent before can remain in the request log for about a day. The ID and username of your account stay, so that you can go on using it.
 
+You can also have it deleted in [Atlantis](https://atlantis.zontreck.com/account/data), which shows how much data each app has of you. That erases your ID and username here too, and you keep your Atlantis account. If you use Switchboard again, you start anew. If your account is banned from Switchboard, we keep its ID, so that the ban stays.
+
 You can also delete your Atlantis account yourself, without contacting us, in the [Atlantis account manager](https://atlantis.zontreck.com/account/delete). That deletes it for all apps that use it, and Switchboard erases everything it has about you too, usually within an hour: your system, your images, your Discord link, and the ID and username. It can't be undone either.
 
 Uninstalling the app doesn't erase anything on our servers either.

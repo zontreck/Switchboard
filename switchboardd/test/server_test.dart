@@ -19,6 +19,7 @@ import 'package:switchboardd/network.dart';
 import 'package:switchboardd/payloads.dart';
 import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/data.dart';
 import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
 import 'package:switchboardd/server/news.dart';
@@ -2462,6 +2463,227 @@ void main() {
       expect(await arrives(200), isEmpty);
       await ok("mio", "DELETE", "/wipe");
       expect(await arrives(), isEmpty);
+    });
+  });
+
+  group("what people have here", () {
+    final cleo = uuid(801), dan = uuid(802), eve = uuid(803);
+    late List<(String, Map<String, Object>)> told;
+    late List<Map<String, String>> wanted;
+    Object? broken;
+
+    Atlantis asking() => Atlantis(
+      (_) async => {
+        "active": true,
+        "account_id": cleo,
+        "username": "cleopatra",
+        "role": "user",
+      },
+      onSeen: (who) => syncAccount(pool, who),
+      data: (path, body) async {
+        // Read again, as what comes out has to be JSON.
+        told.add((path, json.decode(json.encode(body)).cast<String, Object>()));
+        if (broken != null) throw broken!;
+        if (path != "deletions") return {"usage": 0};
+        wanted.removeWhere((w) => (body["done"] as List).contains(w["id"]));
+        return {"deletions": [...wanted]};
+      },
+    );
+
+    Map<String, (int, int)> usage((String, Map<String, Object>) said) => {
+      for (final u in said.$2["usage"] as List)
+        u["account_id"]: (u["bytes"], u["items"]),
+    };
+
+    Future<int> rows(String table, String column, String user) async => int.parse(
+      "${(await pool.execute("SELECT COUNT(*) AS n FROM `$table` WHERE `$column` = :u;", {"u": user})).rows.first.colByName('n')}",
+    );
+
+    setUp(() async {
+      told = [];
+      wanted = [];
+      broken = null;
+      for (final (id, name) in [(cleo, "cleopatra"), (dan, "dante"), (eve, "evelyn")]) {
+        await sql("DELETE FROM users WHERE ID = :id;", {"id": id});
+        await sql(
+          "INSERT INTO users (ID, UserName, DisplayName) VALUES (:id, :n, :n);",
+          {"id": id, "n": name},
+        );
+      }
+      await sql(
+        "INSERT INTO Alters (User, ID, Name) VALUES (:u, :a, 'Ada');",
+        {"u": cleo, "a": uuid(811)},
+      );
+      await sql(
+        "INSERT INTO Fronting (ID, User, AlterID, StartTime) VALUES (:f, :u, :a, 5);",
+        {"f": uuid(812), "u": cleo, "a": uuid(811)},
+      );
+      await sql(
+        "INSERT INTO Friends (User, Friend, `Groups`, Since) VALUES (:u, :f, '[]', 1), (:f, :u, '[]', 1);",
+        {"u": cleo, "f": dan},
+      );
+      await sql(
+        "INSERT INTO ImportedFriends (User, Friend, Name, `Groups`) VALUES (:u, :f, 'cleo', '[]');",
+        {"u": eve, "f": cleo},
+      );
+      await sql(
+        "INSERT INTO DiscordMessages (MessageID, ChannelID, DiscordID, AlterID, SentAt) VALUES ('801', '1', '2', :a, 1);",
+        {"a": uuid(811)},
+      );
+    });
+
+    test("is measured in every table", () async {
+      final before = (await measureUsage(pool))[cleo]!;
+      expect(before.items, 2);
+      await sql("UPDATE users SET Bio = REPEAT('a', 5000) WHERE ID = :u;", {
+        "u": cleo,
+      });
+      await sql("UPDATE Alters SET Fields = REPEAT('b', 70000) WHERE ID = :a;", {
+        "a": uuid(811),
+      });
+      await sql("UPDATE DiscordMessages SET ChannelID = '12345' WHERE MessageID = '801';");
+      final after = (await measureUsage(pool))[cleo]!;
+      expect(after.bytes - before.bytes, 5000 + 70000 + 4);
+      expect(after.items, 2);
+    });
+
+    test("is told whole once a day, and otherwise when it changes", () async {
+      var now = DateTime(2030);
+      final keeper = DataKeeper(pool, asking(), now: () => now);
+      expect(await keeper.report(), greaterThanOrEqualTo(3));
+      expect(told.single.$1, "usage");
+      expect(told.single.$2["all"], isTrue);
+      expect(usage(told.single)[cleo]!.$2, 2);
+
+      told.clear();
+      expect(await keeper.report(), 0);
+      expect(told, isEmpty);
+
+      await sql("DELETE FROM Fronting WHERE User = :u;", {"u": cleo});
+      await sql("DELETE FROM users WHERE ID = :u;", {"u": eve});
+      expect(await keeper.report(), 2);
+      expect(told.single.$2["all"], isFalse);
+      expect(usage(told.single)[cleo]!.$2, 1);
+      expect(usage(told.single)[eve], (0, 0));
+
+      // What didn't arrive is told whole the next time.
+      told.clear();
+      await sql("UPDATE users SET Bio = 'x' WHERE ID = :u;", {"u": cleo});
+      broken = const HttpException("away");
+      await expectLater(keeper.report(), throwsException);
+      broken = null;
+      await keeper.report();
+      expect(told.last.$2["all"], isTrue);
+
+      told.clear();
+      now = now.add(const Duration(days: 1));
+      await keeper.report();
+      expect(told.single.$2["all"], isTrue);
+    });
+
+    test("is deleted when they ask for it, and then confirmed", () async {
+      final atlantis = asking();
+      final keeper = DataKeeper(pool, atlantis);
+      expect(await keeper.honor(), 0);
+      await atlantis.identify("cleo.x.y");
+      told.clear();
+
+      wanted = [
+        {"id": "request-1", "account_id": cleo},
+        // Somebody who never was here.
+        {"id": "request-2", "account_id": uuid(899)},
+      ];
+      expect(await keeper.honor(wait: 25), 2);
+      expect(told.map((t) => t.$1), ["deletions", "deletions", "usage"]);
+      expect(told[0].$2["wait"], 25);
+      expect(told[0].$2["done"], isEmpty);
+      expect(told[1].$2["done"], ["request-1", "request-2"]);
+      expect(usage(told[2])[cleo], (0, 0));
+      for (final (table, column) in [
+        ("users", "ID"),
+        ("Alters", "User"),
+        ("Fronting", "User"),
+        ("Friends", "User"),
+        ("Friends", "Friend"),
+        ("ImportedFriends", "Friend"),
+        ("DiscordMessages", "AlterID"),
+      ]) {
+        final whose = table == "DiscordMessages" ? uuid(811) : cleo;
+        expect(await rows(table, column, whose), 0, reason: table);
+      }
+      expect(await rows("users", "ID", dan), 1);
+      expect(await rows("users", "ID", eve), 1);
+      expect(await measureUsage(pool), isNot(contains(cleo)));
+      expect(await keeper.honor(), 0);
+
+      // They still have their account, and start anew with the same token.
+      await atlantis.identify("cleo.x.y");
+      expect(await rows("users", "ID", cleo), 1);
+      expect(await rows("Alters", "User", cleo), 0);
+    });
+
+    test("isn't confirmed if it couldn't be deleted", () async {
+      final keeper = DataKeeper(pool, asking());
+      wanted = [
+        {"id": "request-1", "account_id": "nonsense"},
+        {"id": "request-2", "account_id": cleo},
+      ];
+      await expectLater(keeper.honor(), throwsFormatException);
+      expect(told[1].$2["done"], ["request-2"]);
+      expect(await rows("users", "ID", cleo), 0);
+      expect(wanted.single["id"], "request-1");
+    });
+
+    test("doesn't lift a ban", () async {
+      await sql("UPDATE users SET AccountLevel = 9 WHERE ID = :u;", {"u": cleo});
+      final atlantis = asking();
+      wanted = [
+        {"id": "request-1", "account_id": cleo},
+      ];
+      expect(await DataKeeper(pool, atlantis).honor(), 1);
+      expect(await rows("Alters", "User", cleo), 0);
+      final left = (await pool.execute(
+        "SELECT UserName, DisplayName, AccountLevel FROM users WHERE ID = :u;",
+        {"u": cleo},
+      )).rows.single.assoc();
+      expect(left["UserName"], isNull);
+      expect(left["DisplayName"], isNull);
+      expect("${left["AccountLevel"]}", "8");
+      await expectLater(
+        atlantis.identify("cleo.x.y"),
+        throwsA(isA<BannedException>()),
+      );
+    });
+
+    test("is asked for the way Atlantis takes it", () async {
+      final bodies = <(String, String?, Object?)>[];
+      final fake = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      fake.listen((r) async {
+        bodies.add((
+          r.uri.path,
+          r.headers.value("authorization"),
+          json.decode(await utf8.decoder.bind(r).join()),
+        ));
+        if (r.uri.path.endsWith("usage")) r.response.statusCode = 404;
+        r.response.write('{"deletions": []}');
+        await r.response.close();
+      });
+      addTearDown(() => fake.close(force: true));
+      final atlantis = Atlantis.http(
+        url: Uri.parse("http://127.0.0.1:${fake.port}"),
+        serverToken: "secret",
+        product: "switchboard",
+        onSeen: (_) async {},
+      );
+      expect(await atlantis.askDeletions(wait: 1, done: ["x"]), isEmpty);
+      await expectLater(
+        atlantis.sayUsage({}, all: true),
+        throwsA(isA<AtlantisRefused>().having((e) => e.status, "status", 404)),
+      );
+      expect(bodies[0].$1, "/auth/data/deletions");
+      expect(bodies[0].$2, "Bearer secret");
+      expect(bodies[0].$3, {"wait": 1, "done": ["x"], "product": "switchboard"});
+      expect(bodies[1].$3, {"all": true, "usage": [], "product": "switchboard"});
     });
   });
 

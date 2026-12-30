@@ -91,6 +91,18 @@ typedef Introspect = Future<Map<String, dynamic>> Function(String token);
 /// The accounts that were deleted, after what an earlier answer had as `next`.
 typedef Deleted = Future<Map<String, dynamic>> Function(int after);
 
+/// A question about what this server has of people: `POST /auth/data/...`.
+typedef AskData = Future<Map<String, dynamic>> Function(
+  String path,
+  Map<String, Object> body,
+);
+
+/// Atlantis answered, but not with what it was asked for.
+class AtlantisRefused extends HttpException {
+  final int status;
+  AtlantisRefused(String path, this.status) : super("$path answered $status");
+}
+
 /// Asks Atlantis whose token a request came with, and remembers the answer for
 /// a minute.
 class Atlantis {
@@ -101,6 +113,7 @@ class Atlantis {
 
   final Introspect _introspect;
   final Deleted? _deleted;
+  final AskData? _data;
   final DateTime Function() _now;
 
   /// Runs once for each fresh answer, before it is used.
@@ -113,6 +126,7 @@ class Atlantis {
     this._introspect, {
     required this.onSeen,
     this._deleted,
+    this._data,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -138,7 +152,7 @@ class Atlantis {
       final response = await request.close();
       final text = await utf8.decoder.bind(response).join();
       if (response.statusCode != 200) {
-        throw HttpException("$path answered ${response.statusCode}");
+        throw AtlantisRefused(path, response.statusCode);
       }
       return json.decode(text) as Map<String, dynamic>;
     }
@@ -146,6 +160,7 @@ class Atlantis {
     return Atlantis(
       (token) => post('/auth/introspect', {"token": token, "personal": true}),
       deleted: (after) => post('/auth/deleted', {"after": after}),
+      data: (path, body) => post('/auth/data/$path', body),
       onSeen: onSeen,
     );
   }
@@ -164,14 +179,51 @@ class Atlantis {
           .timeout(const Duration(seconds: 30));
       for (final id in js['deleted'] as List) {
         if (id is! String || !UUID.validate(id)) continue;
-        _answers.removeWhere(
-          (_, a) => a.who?.id.toString() == id.toLowerCase(),
-        );
-        await erase(UUID.parse(id));
+        final account = UUID.parse(id);
+        forget(account);
+        await erase(account);
       }
       _deletedUntil = js['next'] as int;
       if (js['more'] != true) return;
     }
+  }
+
+  /// Asks anew the next time that [account] makes a request.
+  void forget(UUID account) {
+    final id = account.toString().toLowerCase();
+    _answers.removeWhere((_, a) => a.who?.id.toString().toLowerCase() == id);
+  }
+
+  /// Says how much this server has of these accounts. With [all], nobody else
+  /// has anything here.
+  Future<void> sayUsage(
+    Map<String, ({int bytes, int items})> usage, {
+    bool all = false,
+  }) async {
+    await _data
+        ?.call("usage", {
+          "all": all,
+          "usage": [
+            for (final MapEntry(:key, :value) in usage.entries)
+              {"account_id": key, "bytes": value.bytes, "items": value.items},
+          ],
+        })
+        .timeout(const Duration(seconds: 30));
+  }
+
+  /// Who wants their data deleted. If that is nobody, it waits for up to [wait]
+  /// seconds. The requests in [done] don't come again.
+  Future<List<({String request, String account})>> askDeletions({
+    int wait = 0,
+    List<String> done = const [],
+  }) async {
+    final js = await _data
+        ?.call("deletions", {"wait": wait, "done": done})
+        .timeout(Duration(seconds: wait + 30));
+    return [
+      for (final d in js?['deletions'] as List? ?? const [])
+        (request: "${d['id']}", account: "${d['account_id']}"),
+    ];
   }
 
   Future<Identity?> identify(String token) {
@@ -377,15 +429,16 @@ Future<bool> _adopt(MySQLConnectionPool pool, Identity who) async {
           column = dbString(t.colByName('c'));
       // There is one row of these for each person, or two of them, and the
       // newer one stays.
-      final ignore = const {
-        "PushSettings",
-        "DiscordSettings",
-        "FrontNews",
-        "RequestNews",
-        "Friends",
-        "FriendRequests",
-        "ImportedFriends",
-      }.contains(table)
+      final ignore =
+          const {
+            "PushSettings",
+            "DiscordSettings",
+            "FrontNews",
+            "RequestNews",
+            "Friends",
+            "FriendRequests",
+            "ImportedFriends",
+          }.contains(table)
           ? "IGNORE "
           : "";
       await conn.execute(

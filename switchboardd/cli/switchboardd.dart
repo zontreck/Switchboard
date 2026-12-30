@@ -11,6 +11,7 @@ import 'package:switchboardd/dart/sbproj.dart';
 import 'package:switchboardd/migrations.dart';
 import 'package:switchboardd/server/atlantis.dart';
 import 'package:switchboardd/server/context.dart';
+import 'package:switchboardd/server/data.dart';
 import 'package:switchboardd/server/image_migration.dart';
 import 'package:switchboardd/server/maintenance.dart';
 import 'package:switchboardd/server/push.dart';
@@ -172,6 +173,20 @@ Future<void> main(List<String> arguments) async {
   scheduleCronJobs(conn);
   scheduleErasing(conn, state.atlantis);
   print("[OK]  Maintenance jobs scheduled");
+
+  // The testing server has the same product in Atlantis, which only knows one
+  // server for each.
+  final keepsData = switch (_orElse(env['ATLANTIS_DATA'], "").toLowerCase()) {
+    "true" => true,
+    "false" => false,
+    _ => SBProject.BRANCH != "develop",
+  };
+  if (keepsData) DataKeeper(conn, state.atlantis).start();
+  print(
+    keepsData
+        ? "[OK]  People see in Atlantis how much data they have here, and can have it deleted"
+        : "[WARN] This server doesn't tell Atlantis what it has, and doesn't delete what people ask for there. See ATLANTIS_DATA in README.md",
+  );
 
   if (push.enabled) {
     PushService(
